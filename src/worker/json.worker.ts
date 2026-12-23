@@ -151,12 +151,15 @@ const handleFormat = (
 
   const result = formatJson(stored.text, request.operation, stored.revision);
 
-  if (result === null) {
+  if (result.kind !== "formatted") {
     return {
       response: {
         id: request.id,
         kind: "failed",
-        message: "Cannot format invalid JSON.",
+        message:
+          result.kind === "output-too-large"
+            ? "Beautify would produce more than 50 MB. Use Minify, or reduce the nesting."
+            : "Cannot format invalid JSON.",
         revision: stored.revision,
       },
       state,
@@ -167,7 +170,7 @@ const handleFormat = (
     response: {
       id: request.id,
       kind: "format-complete",
-      result,
+      result: result.document,
       revision: stored.revision,
     },
     state,

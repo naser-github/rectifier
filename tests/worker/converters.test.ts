@@ -20,47 +20,53 @@ function assertRows(
 // Format
 // ---------------------------------------------------------------------------
 
+function format(text: string, operation: "beautify" | "minify", revision: number) {
+  const result = formatJson(text, operation, revision);
+  if (result.kind !== "formatted") throw new Error(result.kind);
+  return result.document;
+}
+
 describe("formatJson", () => {
   it("beautifies an object", () => {
-    const r = formatJson('{"a":1,"b":2}', "beautify", 1);
-    expect(r?.text).toBe('{\n  "a": 1,\n  "b": 2\n}');
-    expect(r?.action).toBe("beautify");
-    expect(r?.format).toBe("json");
+    const r = format('{"a":1,"b":2}', "beautify", 1);
+    expect(r.text).toBe('{\n  "a": 1,\n  "b": 2\n}');
+    expect(r.action).toBe("beautify");
+    expect(r.format).toBe("json");
   });
 
   it("beautifies a top-level array", () => {
-    const r = formatJson("[1,2,3]", "beautify", 1);
-    expect(r?.text).toBe("[\n  1,\n  2,\n  3\n]");
+    const r = format("[1,2,3]", "beautify", 1);
+    expect(r.text).toBe("[\n  1,\n  2,\n  3\n]");
   });
 
   it("beautifies a top-level string", () => {
-    const r = formatJson('"hello"', "beautify", 1);
-    expect(r?.text).toBe('"hello"');
+    const r = format('"hello"', "beautify", 1);
+    expect(r.text).toBe('"hello"');
   });
 
   it("beautifies a top-level number", () => {
-    const r = formatJson("42", "beautify", 1);
-    expect(r?.text).toBe("42");
+    const r = format("42", "beautify", 1);
+    expect(r.text).toBe("42");
   });
 
   it("beautifies a top-level boolean", () => {
-    const r = formatJson("true", "beautify", 1);
-    expect(r?.text).toBe("true");
+    const r = format("true", "beautify", 1);
+    expect(r.text).toBe("true");
   });
 
   it("beautifies null", () => {
-    const r = formatJson("null", "beautify", 1);
-    expect(r?.text).toBe("null");
+    const r = format("null", "beautify", 1);
+    expect(r.text).toBe("null");
   });
 
   it("minifies", () => {
-    const r = formatJson('{\n  "a": 1\n}', "minify", 2);
-    expect(r?.text).toBe('{"a":1}');
-    expect(r?.action).toBe("minify");
+    const r = format('{\n  "a": 1\n}', "minify", 2);
+    expect(r.text).toBe('{"a":1}');
+    expect(r.action).toBe("minify");
   });
 
-  it("returns null for invalid JSON", () => {
-    expect(formatJson("{bad", "beautify", 1)).toBeNull();
+  it("refuses invalid JSON", () => {
+    expect(formatJson("{bad", "beautify", 1)).toEqual({ kind: "invalid-json" });
   });
 });
 

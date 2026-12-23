@@ -63,15 +63,33 @@ export function generateInvalidJson(targetBytes: number, seed = 1): LargeFixture
 }
 
 /**
- * Deeply nested JSON fixture.
+ * Deeply nested JSON fixture. Built as compact text: recursive
+ * `JSON.stringify` overflows the stack at the depths the tests need.
  */
 export function generateDeepNestedJson(depth: number): LargeFixture {
-  let current: unknown = "leaf";
-  for (let i = 0; i < depth; i++) {
-    current = { nested: current };
-  }
-  const text = JSON.stringify(current, null, 2);
+  const text = '{"nested":'.repeat(depth) + '"leaf"' + "}".repeat(depth);
   return { text, byteSize: new Blob([text]).size };
+}
+
+/**
+ * Compact array of small objects, as close to `targetBytes` as whole entries
+ * allow without passing it. ASCII only.
+ */
+export function generateSmallObjectArray(targetBytes: number): LargeFixture {
+  const entries: string[] = [];
+  let byteSize = 2;
+
+  for (let i = 0; ; i += 1) {
+    const entry = `{"id":${String(i)},"name":"item","ok":true}`;
+    const next = byteSize + entry.length + (i === 0 ? 0 : 1);
+    if (next > targetBytes) {
+      break;
+    }
+    entries.push(entry);
+    byteSize = next;
+  }
+
+  return { text: `[${entries.join(",")}]`, byteSize };
 }
 
 /**

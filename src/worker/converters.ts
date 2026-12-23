@@ -3,6 +3,7 @@ import { XMLBuilder } from "fast-xml-parser";
 import Papa from "papaparse";
 import type { ResultDocument } from "../domain/result";
 import type { FormatOperation } from "../domain/workerProtocol";
+import { formatJsonText, type FormatTextResult } from "../engine/json/format";
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -16,27 +17,25 @@ function parseJson(text: string): unknown {
 // Format (beautify / minify)
 // ---------------------------------------------------------------------------
 
+export type FormatResult =
+  | { readonly kind: "formatted"; readonly document: ResultDocument }
+  | Exclude<FormatTextResult, { kind: "formatted" }>;
+
 export function formatJson(
   text: string,
   operation: FormatOperation,
   revision: number,
-): ResultDocument | null {
-  try {
-    const parsed = parseJson(text);
-    const resultText =
-      operation === "beautify"
-        ? JSON.stringify(parsed, null, 2)
-        : JSON.stringify(parsed);
+): FormatResult {
+  const formatted = formatJsonText(text, operation);
 
-    return {
-      action: operation === "beautify" ? "beautify" : "minify",
-      format: "json",
-      revision,
-      text: resultText,
-    };
-  } catch {
-    return null;
+  if (formatted.kind !== "formatted") {
+    return formatted;
   }
+
+  return {
+    kind: "formatted",
+    document: { action: operation, format: "json", revision, text: formatted.text },
+  };
 }
 
 // ---------------------------------------------------------------------------

@@ -1,6 +1,7 @@
 import { parse, type ParseError } from "jsonc-parser";
 
 import type { Diagnostic, DiagnosticReliability } from "../domain/diagnostics";
+import { readJson, type JsonReadFailure } from "../engine/json/reader";
 
 // ---------------------------------------------------------------------------
 // ParseErrorCode numeric values (const enum — not available at runtime from
@@ -176,6 +177,59 @@ const computePosition = (
 };
 
 // ---------------------------------------------------------------------------
+// Deep nesting: the jsonc-parser is recursive and overflows the stack, so for
+// deep documents the one diagnostic comes from the iterative reader instead.
+// ---------------------------------------------------------------------------
+const MAX_RECURSIVE_DEPTH = 500;
+
+const isDeeplyNested = (text: string): boolean => {
+  const scanner = /"(?:[^"\\]|\\[^])*"?|[[\]{}]/gu;
+  let depth = 0;
+
+  for (let match = scanner.exec(text); match !== null; match = scanner.exec(text)) {
+    const token = match[0];
+    if (token === "{" || token === "[") {
+      depth += 1;
+      if (depth > MAX_RECURSIVE_DEPTH) return true;
+    } else if (token === "}" || token === "]") {
+      depth -= 1;
+    }
+  }
+
+  return false;
+};
+
+const READ_FAILURE_CODES: Readonly<Record<JsonReadFailure, number>> = {
+  "value-expected": PC.ValueExpected,
+  "property-name-expected": PC.PropertyNameExpected,
+  "colon-expected": PC.ColonExpected,
+  "comma-expected": PC.CommaExpected,
+  "object-not-closed": PC.CloseBraceExpected,
+  "array-not-closed": PC.CloseBracketExpected,
+  "content-after-end": PC.EndOfFileExpected,
+};
+
+const collectErrors = (
+  text: string,
+  failure: JsonReadFailure,
+  offset: number,
+): readonly { readonly error: number; readonly offset: number }[] => {
+  if (isDeeplyNested(text)) {
+    return [{ error: READ_FAILURE_CODES[failure], offset }];
+  }
+
+  const errors: ParseError[] = [];
+  parse(text, errors, {
+    allowEmptyContent: false,
+    allowTrailingComma: false,
+    disallowComments: true,
+  });
+  // The reader is the authority on validity: never report a refused text as
+  // valid.
+  return errors.length > 0 ? errors : [{ error: READ_FAILURE_CODES[failure], offset }];
+};
+
+// ---------------------------------------------------------------------------
 // Public API
 // ---------------------------------------------------------------------------
 
@@ -189,17 +243,13 @@ const computePosition = (
  * This function maps ONLY confirmed parser errors to Diagnostics.
  */
 export const parseDiagnostics = (text: string): readonly Diagnostic[] => {
-  const errors: ParseError[] = [];
+  const read = readJson(text);
 
-  parse(text, errors, {
-    allowEmptyContent: false,
-    allowTrailingComma: false,
-    disallowComments: true,
-  });
-
-  if (errors.length === 0) {
+  if (read.ok) {
     return [];
   }
+
+  const errors = collectErrors(text, read.failure, read.offset);
 
   // The first error is always the most reliable root cause. Subsequent errors
   // from the fault-tolerant parser may be follow-ons caused by recovery.
@@ -220,7 +270,7 @@ export const parseDiagnostics = (text: string): readonly Diagnostic[] => {
   let seenConfirmed = false;
 
   for (const error of errors) {
-    const errorCode: number = error.error;
+    const errorCode = error.error;
     const offset = error.offset;
 
     // Check if this is a trailing comma situation:

@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
 import type { BrowserContext } from "@playwright/test";
 import type { Page } from "@playwright/test";
+import { generateSmallObjectArray } from "../tests/fixtures/createLargeJson";
 
 test.describe("Large file and responsiveness", () => {
   // Generate deterministic large JSON in Node before the test
@@ -295,5 +296,24 @@ test.describe("Large file and responsiveness", () => {
     await expect(page.getByRole("button", { name: /collapse/i }).first()).toBeVisible({
       timeout: 5000,
     });
+  });
+  test("shows a Beautify of a 10 MB array of small objects", async ({ page }) => {
+    test.setTimeout(120000);
+    await page.goto("/");
+
+    const { text } = generateSmallObjectArray(10 * 1024 * 1024);
+    await uploadJson(page, text);
+    await expect(page.getByText("JSON is valid")).toBeVisible({ timeout: 60000 });
+    const beautify = page.locator("button", { hasText: "Beautify" });
+    await expect(beautify).toBeEnabled({ timeout: 60000 });
+
+    const start = Date.now();
+    await beautify.click();
+    await expect(page.locator(".cm-content").nth(1)).toContainText('"id": 0,', {
+      timeout: 60000,
+    });
+    console.log(
+      `10 MB Beautify shown in editor after: ${String(Date.now() - start)} ms`,
+    );
   });
 });

@@ -43,6 +43,20 @@
 | --- | --- | --- |
 | 10 MB valid | 142,758,736 B used JS heap | Recorded |
 
+### Beautify of 10 MB
+
+Fixture: compact array of small objects (`generateSmallObjectArray`), input
+10,485,723 B, output 17,178,460 B. Measured 2026-12-24 on a loaded machine
+(load average 38 to 60).
+
+| Measure | Budget | Measured | Where |
+| --- | --- | --- | --- |
+| Worker finishes Beautify | ≤ 5 s | 2,130 ms (Node, test run alone) | `tests/worker/exactFormat.test.ts` |
+| Click Beautify until the editor shows it | Recorded only | 1,532 ms (Chrome) | `e2e/performance.spec.ts` |
+
+The Node time exceeded 5 s when the whole unit suite ran in parallel with other
+heavy work on the same machine.
+
 ## How to Run
 
 ```bash
