@@ -1,10 +1,11 @@
-import { useCallback, useEffect, useReducer, useRef } from "react";
+import { useCallback, useEffect, useReducer, useRef, useState } from "react";
 import {
   INITIAL_WORKSPACE_STATE,
   type WorkspaceAction,
   type WorkspaceState,
 } from "../domain/workspace";
 import type { ResultDocument } from "../domain/result";
+import type { TreeRow } from "../domain/tree";
 import { workspaceReducer } from "../state/workspaceReducer";
 import type { WorkerClient } from "./useWorkerClient";
 import type { LoadResult } from "./useWorkspacePersistence";
@@ -13,8 +14,16 @@ import { checkPasteSize } from "../lib/files";
 
 const DEBOUNCE_MS = 300;
 
+/** View rows together with the result text they were built from. */
+export interface ResultTree {
+  readonly text: string;
+  readonly rows: readonly TreeRow[] | null;
+}
+
 export interface WorkspaceController {
   readonly state: WorkspaceState;
+  readonly tree: ResultTree | null;
+  readonly requestTree: (text: string) => void;
   readonly dispatch: React.Dispatch<WorkspaceAction>;
   readonly handleInputChange: (text: string) => void;
   readonly handleUpload: (text: string) => void;
@@ -41,6 +50,11 @@ export function useWorkspaceController(client: WorkerClient): WorkspaceControlle
   const debounceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const loadedRef = useRef(false);
   const pendingEditedResultValidationIdRef = useRef<string | null>(null);
+
+  const [tree, setTree] = useState<ResultTree | null>(null);
+  const pendingTreeRef = useRef<{ readonly id: string; readonly text: string } | null>(
+    null,
+  );
 
   // -----------------------------------------------------------------------
   // Apply persisted state when load completes
@@ -98,6 +112,11 @@ export function useWorkspaceController(client: WorkerClient): WorkspaceControlle
               valid: response.valid,
               id: response.id,
             });
+          }
+          break;
+        case "tree-rows-complete":
+          if (response.id === pendingTreeRef.current?.id) {
+            setTree({ text: pendingTreeRef.current.text, rows: response.rows });
           }
           break;
         case "format-complete":
@@ -219,6 +238,13 @@ export function useWorkspaceController(client: WorkerClient): WorkspaceControlle
     [client, markEdited],
   );
 
+  const requestTree = useCallback(
+    (text: string): void => {
+      pendingTreeRef.current = { id: client.buildTree(text), text };
+    },
+    [client],
+  );
+
   // -----------------------------------------------------------------------
   // Save state on changes (debounced via persistence hook)
   // -----------------------------------------------------------------------
@@ -241,6 +267,8 @@ export function useWorkspaceController(client: WorkerClient): WorkspaceControlle
 
   return {
     state,
+    tree,
+    requestTree,
     dispatch,
     handleInputChange,
     handleUpload,

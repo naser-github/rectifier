@@ -49,6 +49,7 @@ const createFakeClient = () => {
   let handler: WorkerResponseHandler = () => undefined;
 
   return {
+    buildTree: vi.fn(() => "tree-job"),
     analyzeRepair: vi.fn<(source: WorkerSourceRevision) => string>(
       () => "job-analysis",
     ),

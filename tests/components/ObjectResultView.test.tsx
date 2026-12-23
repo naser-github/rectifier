@@ -3,11 +3,20 @@ import "@testing-library/jest-dom/vitest";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
+import { buildTreeRows } from "../../src/engine/json/rows";
+import { readJson } from "../../src/engine/json/reader";
+
 import { ObjectResultView } from "../../src/components/result/ObjectResultView";
+
+const rowsOf = (json: string) => {
+  const read = readJson(json);
+  if (!read.ok) throw new Error("invalid fixture");
+  return buildTreeRows(read.root);
+};
 
 describe("ObjectResultView", () => {
   it("renders the scroll container with correct total height", () => {
-    const { container } = render(<ObjectResultView json='{"name":"John"}' />);
+    const { container } = render(<ObjectResultView rows={rowsOf('{"name":"John"}')} />);
 
     const inner = container.querySelector("[style]");
     expect(inner).toBeInTheDocument();
@@ -15,7 +24,7 @@ describe("ObjectResultView", () => {
   });
 
   it("renders with nested objects", () => {
-    const { container } = render(<ObjectResultView json='{"a":{"b":1}}' />);
+    const { container } = render(<ObjectResultView rows={rowsOf('{"a":{"b":1}}')} />);
 
     const inner = container.querySelector("[style]");
     expect(inner).toBeInTheDocument();
@@ -24,7 +33,9 @@ describe("ObjectResultView", () => {
 
   it("handles deeply nested structures without crashing", () => {
     const deep = { a: { b: { c: { d: { e: { f: { g: 1 } } } } } } };
-    const { container } = render(<ObjectResultView json={JSON.stringify(deep)} />);
+    const { container } = render(
+      <ObjectResultView rows={rowsOf(JSON.stringify(deep))} />,
+    );
 
     const inner = container.querySelector("[style]");
     expect(inner).toBeInTheDocument();
@@ -34,7 +45,9 @@ describe("ObjectResultView", () => {
 
   it("renders large arrays efficiently", () => {
     const large = Array.from({ length: 50 }, (_, i) => ({ index: i }));
-    const { container } = render(<ObjectResultView json={JSON.stringify(large)} />);
+    const { container } = render(
+      <ObjectResultView rows={rowsOf(JSON.stringify(large))} />,
+    );
 
     const inner = container.querySelector("[style]");
     expect(inner).toBeInTheDocument();
@@ -42,7 +55,7 @@ describe("ObjectResultView", () => {
   });
 
   it("collapses and expands object rows by click", () => {
-    render(<ObjectResultView json='{"a":{"b":1}}' />);
+    render(<ObjectResultView rows={rowsOf('{"a":{"b":1}}')} />);
 
     const collapseButtons = screen.getAllByRole("button", { name: "Collapse" });
     const firstCollapseButton = collapseButtons[0];
@@ -58,7 +71,7 @@ describe("ObjectResultView", () => {
   });
 
   it("supports keyboard activation for collapse", () => {
-    render(<ObjectResultView json='{"a":1}' />);
+    render(<ObjectResultView rows={rowsOf('{"a":1}')} />);
 
     fireEvent.keyDown(screen.getByRole("button", { name: "Collapse" }), {
       key: " ",

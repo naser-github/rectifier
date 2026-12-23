@@ -1,82 +1,46 @@
-import { useVirtualizer } from "@tanstack/react-virtual";
-import {
-  useCallback,
-  useMemo,
-  useRef,
-  useState,
-  type KeyboardEvent,
-  type ReactNode,
-} from "react";
-import { jsonToTreeRows, type TreeRow } from "./treeRows";
+import { useCallback, useRef, type KeyboardEvent, type ReactNode } from "react";
+import type { TreeRow } from "../../domain/tree";
+import { useTreeRows } from "./treeRows";
 import { cn } from "../../lib/cn";
 
 interface ObjectResultViewProps {
-  readonly json: string;
+  readonly rows: readonly TreeRow[];
 }
 
-export function ObjectResultView({ json }: ObjectResultViewProps): ReactNode {
-  const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
+export function ObjectResultView({ rows }: ObjectResultViewProps): ReactNode {
   const parentRef = useRef<HTMLDivElement>(null);
-
-  const toggle = useCallback((id: string): void => {
-    setCollapsed((prev) => {
-      const next = new Set(prev);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
-      return next;
-    });
-  }, []);
+  const { collapsed, toggle, totalSize, items } = useTreeRows(rows, parentRef, 32);
 
   const handleToggleKeyDown = useCallback(
-    (event: KeyboardEvent<HTMLButtonElement>, id: string): void => {
+    (event: KeyboardEvent<HTMLButtonElement>, index: number): void => {
       if (event.key !== "Enter" && event.key !== " ") return;
       event.preventDefault();
-      toggle(id);
+      toggle(index);
     },
     [toggle],
   );
 
-  const rows = useMemo<TreeRow[]>(() => {
-    try {
-      return jsonToTreeRows(JSON.parse(json), collapsed);
-    } catch {
-      return [];
-    }
-  }, [json, collapsed]);
-
-  // TanStack Virtual returns mutable instance functions; React Compiler cannot safely memoize this hook.
-  // eslint-disable-next-line react-hooks/incompatible-library
-  const virtualizer = useVirtualizer({
-    count: rows.length,
-    getScrollElement: () => parentRef.current,
-    estimateSize: () => 32,
-    overscan: 10,
-  });
-  const virtualItems = virtualizer.getVirtualItems();
-  const visibleItems =
-    virtualItems.length > 0
-      ? virtualItems
-      : rows.map((_, index) => ({
-          index,
-          size: 32,
-          start: index * 32,
-        }));
-
   return (
-    <div ref={parentRef} className="h-full min-h-[320px] overflow-auto bg-white/50 p-2">
+    <div
+      ref={parentRef}
+      className="h-full min-h-0 flex-1 overflow-auto bg-white/50 p-2"
+    >
       <div
         style={{
-          height: String(virtualizer.getTotalSize()) + "px",
+          height: String(totalSize) + "px",
           position: "relative" as const,
         }}
       >
-        {visibleItems.map((virtualRow) => {
+        {items.map((virtualRow) => {
           const row = rows[virtualRow.index];
           if (!row) return null;
+          const isContainer = row.kind !== "value";
+          const isCollapsed = collapsed.has(virtualRow.index);
 
           return (
             <div
-              key={row.id}
+              key={virtualRow.index}
+              data-testid="result-row"
               style={{
                 position: "absolute" as const,
                 top: 0,
@@ -91,19 +55,19 @@ export function ObjectResultView({ json }: ObjectResultViewProps): ReactNode {
                 style={{ paddingLeft: String(row.depth * 20) + "px", minWidth: "20px" }}
                 className="flex-shrink-0 select-none"
               >
-                {row.isObject ? (
+                {isContainer ? (
                   <button
                     type="button"
                     onClick={function () {
-                      toggle(row.id);
+                      toggle(virtualRow.index);
                     }}
                     onKeyDown={(event) => {
-                      handleToggleKeyDown(event, row.id);
+                      handleToggleKeyDown(event, virtualRow.index);
                     }}
                     className="size-4 rounded-sm border border-line text-xs leading-none hover:bg-paper focus-visible:outline-2 focus-visible:outline-red-accent"
-                    aria-label={row.isCollapsed ? "Expand" : "Collapse"}
+                    aria-label={isCollapsed ? "Expand" : "Collapse"}
                   >
-                    {row.isCollapsed ? "+" : "\u2212"}
+                    {isCollapsed ? "+" : "\u2212"}
                   </button>
                 ) : (
                   <span className="inline-block size-4" />
@@ -117,14 +81,14 @@ export function ObjectResultView({ json }: ObjectResultViewProps): ReactNode {
                   </span>
                 ) : null}
                 <span
-                  className={cn("text-xs", row.isObject ? "text-muted" : "text-black")}
+                  className={cn("text-xs", isContainer ? "text-muted" : "text-black")}
                 >
-                  {row.isObject
-                    ? row.isCollapsed
+                  {isContainer
+                    ? isCollapsed
                       ? "{ " +
-                        String(row.childrenCount) +
+                        String(row.childCount) +
                         " item" +
-                        (row.childrenCount === 1 ? "" : "s") +
+                        (row.childCount === 1 ? "" : "s") +
                         " }"
                       : ""
                     : row.value}

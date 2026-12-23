@@ -1,72 +1,78 @@
-export interface TreeRow {
-  readonly id: string;
-  readonly depth: number;
-  readonly key: string;
-  readonly value: string;
-  readonly isCollapsed: boolean;
-  readonly isObject: boolean;
-  readonly isArray: boolean;
-  readonly childrenCount: number;
+import { useVirtualizer } from "@tanstack/react-virtual";
+import { useCallback, useMemo, useState, type RefObject } from "react";
+
+import type { TreeRow } from "../../domain/tree";
+
+/** Rows mounted before the scroll box has a measured size. */
+const UNMEASURED_ROW_LIMIT = 30;
+
+/** Indices of the rows that are not inside a collapsed object or array. */
+export function visibleRowIndices(
+  rows: readonly TreeRow[],
+  collapsed: ReadonlySet<number>,
+): number[] {
+  const visible: number[] = [];
+  let index = 0;
+  while (index < rows.length) {
+    visible.push(index);
+    index = collapsed.has(index) ? (rows[index]?.end ?? index + 1) : index + 1;
+  }
+  return visible;
 }
 
-type CollapsedSet = ReadonlySet<string>;
+const NONE: ReadonlySet<number> = new Set();
 
-export function jsonToTreeRows(data: unknown, collapsed: CollapsedSet): TreeRow[] {
-  const rows: TreeRow[] = [];
-  const stack: { value: unknown; depth: number; key: string; path: string }[] = [
-    { value: data, depth: 0, key: "", path: "$" },
-  ];
+/**
+ * Collapse state and virtual rows for a result view. A row is identified by its
+ * position, so equal or dotted keys never share state. New rows start open.
+ */
+export function useTreeRows(
+  rows: readonly TreeRow[],
+  parentRef: RefObject<HTMLDivElement | null>,
+  rowHeight: number,
+) {
+  const [state, setState] = useState({ rows, collapsed: NONE });
+  const collapsed = state.rows === rows ? state.collapsed : NONE;
 
-  while (stack.length > 0) {
-    const entry = stack.pop();
-    if (!entry) continue;
-    const { value, depth, key, path } = entry;
-
-    if (typeof value !== "object" || value === null) {
-      rows.push({
-        id: path,
-        depth,
-        key,
-        value: JSON.stringify(value),
-        isCollapsed: false,
-        isObject: false,
-        isArray: false,
-        childrenCount: 0,
+  const toggle = useCallback(
+    (index: number): void => {
+      setState((previous) => {
+        const next = new Set(previous.rows === rows ? previous.collapsed : NONE);
+        if (!next.delete(index)) next.add(index);
+        return { rows, collapsed: next };
       });
-      continue;
-    }
+    },
+    [rows],
+  );
 
-    const isArray = Array.isArray(value);
-    const entries = isArray
-      ? (value as unknown[]).map((v, i) => [String(i), v] as [string, unknown])
-      : Object.entries(value as Record<string, unknown>);
+  const visible = useMemo(() => visibleRowIndices(rows, collapsed), [rows, collapsed]);
 
-    const collapsedId = path;
-    const isCollapsed = collapsed.has(collapsedId);
+  // TanStack Virtual returns mutable instance functions; React Compiler cannot safely memoize this hook.
+  // eslint-disable-next-line react-hooks/incompatible-library
+  const virtualizer = useVirtualizer({
+    count: visible.length,
+    getScrollElement: () => parentRef.current,
+    estimateSize: () => rowHeight,
+    overscan: 10,
+  });
+  const measured = virtualizer.getVirtualItems();
+  const placed =
+    measured.length > 0
+      ? measured
+      : visible.slice(0, UNMEASURED_ROW_LIMIT).map((_, position) => ({
+          index: position,
+          size: rowHeight,
+          start: position * rowHeight,
+        }));
 
-    rows.push({
-      id: collapsedId,
-      depth,
-      key,
-      value: isArray
-        ? "Array(" + String(entries.length) + ")"
-        : "Object(" + String(entries.length) + ")",
-      isCollapsed,
-      isObject: true,
-      isArray,
-      childrenCount: entries.length,
-    });
-
-    if (!isCollapsed) {
-      for (let i = entries.length - 1; i >= 0; i--) {
-        const pair = entries[i];
-        if (!pair) continue;
-        const [subKey, subValue] = pair;
-        const childPath = path + "." + subKey;
-        stack.push({ value: subValue, depth: depth + 1, key: subKey, path: childPath });
-      }
-    }
-  }
-
-  return rows;
+  return {
+    collapsed,
+    toggle,
+    totalSize: virtualizer.getTotalSize(),
+    items: placed.map(({ index, size, start }) => ({
+      index: visible[index] ?? 0,
+      size,
+      start,
+    })),
+  };
 }

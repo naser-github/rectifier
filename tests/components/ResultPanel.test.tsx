@@ -210,3 +210,26 @@ describe("ResultPanel", () => {
     expect(screen.getByText("Fix the JSON in Code view first.")).toBeInTheDocument();
   });
 });
+
+describe("ResultPanel tree rows", () => {
+  const tree = { text: '{"old":1}', rows: [] };
+
+  it("asks the worker for rows instead of reading the text itself", () => {
+    const onRequestTree = vi.fn();
+    r(<ResultPanel result={jsonResult} tree={tree} onRequestTree={onRequestTree} />);
+    expect(onRequestTree).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole("button", { name: "tree view" }));
+
+    expect(onRequestTree).toHaveBeenCalledWith(jsonResult.text);
+    expect(screen.getByText("Building view…")).toBeInTheDocument();
+  });
+
+  it("says to fix the JSON when the worker could not read it", () => {
+    r(<ResultPanel result={jsonResult} tree={{ text: jsonResult.text, rows: null }} />);
+
+    fireEvent.click(screen.getByRole("button", { name: "object view" }));
+
+    expect(screen.getByText("Fix the JSON in Code view first.")).toBeInTheDocument();
+  });
+});

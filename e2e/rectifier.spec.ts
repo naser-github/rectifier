@@ -314,3 +314,74 @@ test.describe("Result text on screen is the result", () => {
     }
   });
 });
+
+test.describe("Tree and Object views", () => {
+  test("never mount more than 200 rows of a 100,000-item array", async ({ page }) => {
+    test.setTimeout(120000);
+    await page.goto("/");
+    await expect(page.locator(".cm-content")).toContainText("John");
+    const chooser = page.waitForEvent("filechooser");
+    await page.getByRole("button", { name: "Upload JSON" }).click();
+    await (
+      await chooser
+    ).setFiles({
+      name: "large.json",
+      mimeType: "application/json",
+      buffer: Buffer.from(
+        `[${Array.from({ length: 100_000 }, (_, i) => `[${String(i)}]`).join(",")}]`,
+      ),
+    });
+    const beautify = page.locator("button", { hasText: "Beautify" });
+    await expect(beautify).toBeEnabled({ timeout: 60000 });
+    await beautify.click();
+    await expect(page.locator(".cm-content").nth(1)).toContainText("[", {
+      timeout: 60000,
+    });
+
+    // Counts every row element that is created, also one that React removes
+    // again before the browser paints.
+    await page.evaluate(() => {
+      const state = window as unknown as { createdRows: number };
+      state.createdRows = 0;
+      // eslint-disable-next-line @typescript-eslint/unbound-method -- called on its element below
+      const original = Element.prototype.setAttribute;
+      Element.prototype.setAttribute = function (name: string, value: string) {
+        if (name === "data-testid" && value === "result-row") state.createdRows += 1;
+        original.call(this, name, value);
+      };
+    });
+    const rows = page.getByTestId("result-row");
+    /** Checks the rows created since the last check and those still mounted. */
+    const expectBounded = async () => {
+      await expect(rows.first()).toBeVisible({ timeout: 60000 });
+      const created = await page.evaluate(() => {
+        const state = window as unknown as { createdRows: number };
+        const count = state.createdRows;
+        state.createdRows = 0;
+        return count;
+      });
+      expect(created).toBeLessThanOrEqual(200);
+      expect(await rows.count()).toBeLessThanOrEqual(200);
+    };
+
+    for (const view of ["tree view", "object view", "tree view"]) {
+      await page.getByRole("button", { name: view }).click();
+      await expectBounded();
+
+      const scroller = rows.first().locator("xpath=../..");
+      await scroller.evaluate((element) => {
+        element.scrollTop = element.scrollHeight;
+      });
+      await expect(rows.filter({ hasText: "99999" }).first()).toBeVisible();
+      await expectBounded();
+
+      await scroller.evaluate((element) => {
+        element.scrollTop = 0;
+      });
+      await page.getByRole("button", { name: "Collapse" }).first().click();
+      await expect(rows).toHaveCount(1);
+      await page.getByRole("button", { name: "Expand" }).click();
+      await expectBounded();
+    }
+  });
+});

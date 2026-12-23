@@ -5,6 +5,8 @@ import type {
   WorkerResponse,
   WorkerSourceRevision,
 } from "../domain/workerProtocol";
+import { readJson } from "../engine/json/reader";
+import { buildTreeRows } from "../engine/json/rows";
 import {
   analyzeJsonRepair,
   classifyRepairEligibility,
@@ -46,6 +48,8 @@ export const handleWorkerRequest = (
       return handleValidateSchema(state, request);
     case "validate-result":
       return handleValidateResult(state, request);
+    case "tree-rows":
+      return { response: buildRowsResponse(request), state };
     default:
       return {
         response: {
@@ -348,6 +352,17 @@ const handleValidateResult = (
     },
     // State is unchanged: validate-result must not replace the stored source.
     state,
+  };
+};
+
+const buildRowsResponse = (
+  request: Extract<WorkerRequest, { kind: "tree-rows" }>,
+): WorkerResponse => {
+  const read = readJson(request.text);
+  return {
+    id: request.id,
+    kind: "tree-rows-complete",
+    rows: read.ok ? buildTreeRows(read.root) : null,
   };
 };
 

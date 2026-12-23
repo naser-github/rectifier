@@ -28,6 +28,7 @@ function createClient(): WorkerClient & {
 } {
   let handler: WorkerResponseHandler = () => undefined;
   return {
+    buildTree: vi.fn(() => "tree-job"),
     analyzeRepair: vi.fn(() => "repair-job"),
     convert: vi.fn(() => "convert-job"),
     dispose: vi.fn(),

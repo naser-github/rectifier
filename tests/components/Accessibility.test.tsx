@@ -51,6 +51,7 @@ function createFakeClient(): WorkerClient & {
     formatSpy,
     validateSchemaSpy,
     setSource: vi.fn(() => "job-source"),
+    buildTree: vi.fn(() => "tree-job"),
     analyzeRepair: analyzeRepairSpy,
     validateResult: vi.fn(() => "job-validation"),
     format: formatSpy,

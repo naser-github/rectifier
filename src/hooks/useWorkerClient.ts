@@ -28,12 +28,14 @@ type JobKind =
   | "analysis"
   | "schema"
   | "edit-check"
-  | "repair-check";
+  | "repair-check"
+  | "tree";
 
 export type WorkerResponseHandler = (response: WorkerResponse) => void;
 
 export interface WorkerClient {
   analyzeRepair(source: WorkerSourceRevision): string;
+  buildTree(text: string): string;
   convert(revision: number, format: ConversionFormat): string;
   dispose(): void;
   format(revision: number, operation: FormatOperation): string;
@@ -128,6 +130,11 @@ export const createWorkerClient = (
     analyzeRepair(source: WorkerSourceRevision): string {
       const id = allocateJobId("analysis");
       post({ id, kind: "analyze-repair", source });
+      return id;
+    },
+    buildTree(text: string): string {
+      const id = allocateJobId("tree");
+      post({ id, kind: "tree-rows", text });
       return id;
     },
     validateResult(result: ResultDocument, purpose = "edit"): string {

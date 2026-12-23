@@ -1,6 +1,7 @@
 import type { Diagnostic } from "./diagnostics";
 import type { RepairAnalysisResult, RepairEligibility } from "./repair";
 import type { ResultDocument, ResultFormat } from "./result";
+import type { TreeRow } from "./tree";
 
 export interface WorkerSourceRevision {
   readonly revision: number;
@@ -44,6 +45,11 @@ export type WorkerRequest =
       readonly id: string;
       readonly kind: "validate-result";
       readonly result: ResultDocument;
+    }
+  | {
+      readonly id: string;
+      readonly kind: "tree-rows";
+      readonly text: string;
     };
 
 export type WorkerResponse =
@@ -83,6 +89,12 @@ export type WorkerResponse =
       readonly kind: "result-validation-complete";
       readonly result: ResultDocument;
       readonly valid: boolean;
+    }
+  | {
+      readonly id: string;
+      readonly kind: "tree-rows-complete";
+      /** Null when the text is not valid JSON. */
+      readonly rows: readonly TreeRow[] | null;
     }
   | {
       readonly id: string;

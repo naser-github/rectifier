@@ -1,6 +1,7 @@
 import { Copy, Download } from "lucide-react";
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import type { ResultDocument } from "../../domain/result";
+import type { TreeRow } from "../../domain/tree";
 import { useDownload } from "../../hooks/useDownload";
 import { cn } from "../../lib/cn";
 import { IconButton } from "../ui/IconButton";
@@ -18,6 +19,12 @@ interface ResultPanelProps {
   readonly isResultInvalid?: boolean;
   readonly documentGeneration?: number;
   readonly onResultEdit?: (result: ResultDocument) => void;
+  /** Rows of Tree and Object views, and the result text they belong to. */
+  readonly tree?: {
+    readonly text: string;
+    readonly rows: readonly TreeRow[] | null;
+  } | null;
+  readonly onRequestTree?: (text: string) => void;
 }
 
 /**
@@ -31,6 +38,8 @@ export function ResultPanel({
   isResultInvalid = false,
   documentGeneration = 0,
   onResultEdit,
+  tree = null,
+  onRequestTree,
 }: ResultPanelProps): ReactNode {
   const [viewMode, setViewMode] = useState<ViewMode>("code");
   const [copied, setCopied] = useState(false);
@@ -50,6 +59,17 @@ export function ResultPanel({
     </p>
   );
 
+  // Only JSON has Tree and Object views.
+  const isJson = result?.format === "json";
+  const shownView = isJson ? viewMode : "code";
+  const viewSource = lastValidJson ?? (isResultInvalid ? null : (result?.text ?? null));
+  const wantedText = shownView === "code" ? null : viewSource;
+  const builtText = tree?.text ?? null;
+
+  useEffect(() => {
+    if (wantedText !== null && wantedText !== builtText) onRequestTree?.(wantedText);
+  }, [wantedText, builtText, onRequestTree]);
+
   if (!result) {
     return (
       <Panel title="Result" className="h-full min-h-0">
@@ -66,16 +86,18 @@ export function ResultPanel({
     );
   }
 
-  const isJson = result.format === "json";
-
-  // Only JSON has Tree and Object views.
-  const shownView = isJson ? viewMode : "code";
-  const viewSource = lastValidJson ?? (isResultInvalid ? null : result.text);
-  const fixFirst = (
+  const rows = wantedText !== null && tree?.text === wantedText ? tree.rows : undefined;
+  const notice = (text: string) => (
     <p className="min-h-0 flex-1 bg-white/50 p-6 text-center text-xs text-muted">
-      Fix the JSON in Code view first.
+      {text}
     </p>
   );
+  const renderRows = (view: (built: readonly TreeRow[]) => ReactNode): ReactNode => {
+    if (viewSource === null || rows === null) {
+      return notice("Fix the JSON in Code view first.");
+    }
+    return rows === undefined ? notice("Building view\u2026") : view(rows);
+  };
 
   const handleCopy = (): void => {
     navigator.clipboard.writeText(result.text).catch(() => undefined);
@@ -148,10 +170,9 @@ export function ResultPanel({
           onChange={handleCodeChange}
         />
       )}
-      {shownView === "tree" &&
-        (viewSource === null ? fixFirst : <TreeResultView json={viewSource} />)}
+      {shownView === "tree" && renderRows((built) => <TreeResultView rows={built} />)}
       {shownView === "object" &&
-        (viewSource === null ? fixFirst : <ObjectResultView json={viewSource} />)}
+        renderRows((built) => <ObjectResultView rows={built} />)}
       {errorMessage}
     </Panel>
   );

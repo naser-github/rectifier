@@ -187,6 +187,8 @@ function RectifierApp({ workerClient }: { readonly workerClient: WorkerClient })
                 isResultInvalid={controller.state.isResultInvalid}
                 documentGeneration={controller.state.resultGeneration}
                 onResultEdit={controller.handleResultEdit}
+                tree={controller.tree}
+                onRequestTree={controller.requestTree}
               />
             </div>
           }

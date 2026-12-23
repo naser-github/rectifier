@@ -55,6 +55,7 @@ const createFakeClient = (): WorkerClient & {
 
   return {
     setSourceSpy,
+    buildTree: vi.fn(() => "tree-job"),
     analyzeRepair: vi.fn(() => "job-repair"),
     dispose: vi.fn(),
     setResponseHandler(nextHandler): void {
