@@ -1,19 +1,28 @@
+/** Turns the fixes of one token pass into unverified repair candidates. */
 import type { SyntaxEdit } from "../../domain/repair";
-import type { RepairDataToken, RepairToken } from "./tokenizer";
-import { hasMalformedToken, tokenizeRepairInput } from "./tokenizer";
+import type { Fix, Lexeme, SyntaxRepairRuleId } from "./scan";
+import { findFirstFix, quoteFixes, readLexemes, scanRepairs } from "./scan";
+import type { RepairToken } from "./tokenizer";
+import { tokenizeRepairInput } from "./tokenizer";
 
-export type SyntaxRepairRuleId =
-  | "missing-closing-delimiter"
-  | "missing-colon"
-  | "missing-comma"
-  | "single-quote-delimiters"
-  | "trailing-comma";
+export type { SyntaxRepairRuleId } from "./scan";
 
 export interface SyntaxRepairCandidate {
   readonly edits: readonly SyntaxEdit[];
-  readonly ruleId: SyntaxRepairRuleId;
+  /** "combined" when more than one rule was needed. */
+  readonly ruleId: SyntaxRepairRuleId | "combined";
   readonly summary: string;
+  /** Closers were added at the end, so the input may be cut there. */
+  readonly warning?: "cut-file";
 }
+
+export type SyntaxRepairSearch =
+  | {
+      readonly kind: "found";
+      readonly candidates: readonly SyntaxRepairCandidate[];
+    }
+  | { readonly kind: "none" }
+  | { readonly kind: "too-many" };
 
 const RULE_SUMMARIES = {
   "missing-closing-delimiter": "Insert the missing closing JSON delimiter.",
@@ -28,166 +37,213 @@ export const createSyntaxRepairCandidates = (
   input: string,
   tokens: readonly RepairToken[] = tokenizeRepairInput(input),
 ): readonly SyntaxRepairCandidate[] => {
-  // No rule may work around a malformed token, so there is nothing to offer.
-  if (hasMalformedToken(tokens)) {
-    return [];
-  }
-
-  return [
-    ...findMissingCommaCandidates(input, tokens),
-    ...findTrailingCommaCandidates(input),
-    ...findMissingColonCandidates(input, tokens),
-    ...findMissingClosingDelimiterCandidates(input),
-    ...findSingleQuoteDelimiterCandidates(input, tokens),
-  ];
+  const search = searchSyntaxRepairs(input, tokens);
+  return search.kind === "found" ? search.candidates : [];
 };
 
-const findMissingCommaCandidates = (
+export const searchSyntaxRepairs = (
   input: string,
   tokens: readonly RepairToken[],
-): readonly SyntaxRepairCandidate[] => {
-  const dataTokens = tokens.filter(isDataToken);
-  const candidates: SyntaxRepairCandidate[] = [];
+): SyntaxRepairSearch => {
+  const lexemes = readLexemes(input, tokens);
+  if (lexemes === null) return { kind: "none" };
 
-  for (let index = 0; index < dataTokens.length - 1; index += 1) {
-    const current = dataTokens[index];
-    const next = dataTokens[index + 1];
+  if (isUnstructuredPair(lexemes)) return found(pairCandidates(lexemes));
 
-    if (current === undefined || next === undefined) {
-      continue;
-    }
-
-    const currentEnd = getCompleteDataEndOffset(input, current);
-    const nextStart = getCompleteDataStartOffset(input, next);
-
-    if (
-      currentEnd === null ||
-      nextStart === null ||
-      !isOnlyWhitespace(input, currentEnd, nextStart) ||
-      !hasPreviousColon(input, current)
-    ) {
-      continue;
-    }
-
-    candidates.push(createCandidate("missing-comma", [insertEdit(currentEnd, ",")]));
+  const scan = scanRepairs(input, lexemes);
+  if (scan.kind === "too-many") return scan;
+  if (scan.kind === "none") {
+    return isAdjacentLastValue(lexemes)
+      ? found(adjacentValueCandidates(lexemes))
+      : scan;
   }
 
-  return candidates;
+  const hasChoice = scan.paths.length > 1;
+  return found(
+    scan.paths
+      .filter((fixes) => fixes.length > 0)
+      .map((fixes) => toCandidate(input, fixes, hasChoice)),
+  );
 };
 
-const findTrailingCommaCandidates = (
-  input: string,
-): readonly SyntaxRepairCandidate[] => {
-  const candidates: SyntaxRepairCandidate[] = [];
+/**
+ * Says whether a supported rule may apply, without building any candidate. It
+ * answers yes for every input that the full search can repair.
+ */
+export const findRepairRule = (input: string): SyntaxRepairRuleId | null => {
+  const lexemes = readLexemes(input, tokenizeRepairInput(input));
+  if (lexemes === null) return null;
+  if (isUnstructuredPair(lexemes)) return "missing-colon";
 
-  for (let offset = 0; offset < input.length; offset += 1) {
-    if (input[offset] !== ",") {
-      continue;
-    }
+  const first = findFirstFix(input, lexemes);
+  if (first !== null) return first.ruleId;
+  if (isAdjacentLastValue(lexemes)) return "missing-comma";
 
-    const nextMeaningful = findNextMeaningfulOffset(input, offset + 1);
-
-    const previous = findPreviousMeaningfulOffset(input, offset - 1);
-
-    // A comma with no value before it may stand for a missing value.
-    if (
-      nextMeaningful !== null &&
-      (input[nextMeaningful] === "}" || input[nextMeaningful] === "]") &&
-      previous !== null &&
-      !"[{,:".includes(input.charAt(previous))
-    ) {
-      candidates.push(
-        createCandidate("trailing-comma", [removeEdit(offset, offset + 1)]),
-      );
-    }
-  }
-
-  return candidates;
+  return lexemes.some((lexeme) => lexeme.isSingleQuoted)
+    ? "single-quote-delimiters"
+    : null;
 };
 
-const findMissingColonCandidates = (
-  input: string,
-  tokens: readonly RepairToken[],
-): readonly SyntaxRepairCandidate[] => {
-  const dataTokens = tokens.filter(isDataToken);
-  const candidates: SyntaxRepairCandidate[] = [];
+const found = (candidates: readonly SyntaxRepairCandidate[]): SyntaxRepairSearch => ({
+  candidates,
+  kind: "found",
+});
 
-  for (let index = 0; index < dataTokens.length - 1; index += 1) {
-    const current = dataTokens[index];
-    const next = dataTokens[index + 1];
-
-    if (
-      current === undefined ||
-      next === undefined ||
-      current.kind !== "string" ||
-      !isObjectKeyContext(input, current)
-    ) {
-      continue;
-    }
-
-    const currentEnd = getCompleteDataEndOffset(input, current);
-    const nextStart = getCompleteDataStartOffset(input, next);
-
-    if (
-      currentEnd === null ||
-      nextStart === null ||
-      !isOnlyWhitespace(input, currentEnd, nextStart)
-    ) {
-      continue;
-    }
-
-    candidates.push(createCandidate("missing-colon", [insertEdit(currentEnd, ":")]));
-  }
-
-  return candidates;
+/** Exactly a string and one more scalar, with no structure around them. */
+const isUnstructuredPair = (lexemes: readonly Lexeme[]): boolean => {
+  const [first, second] = lexemes;
+  return (
+    lexemes.length === 2 &&
+    first?.kind === "value" &&
+    first.isString &&
+    second?.kind === "value" &&
+    first.endOffset < second.startOffset
+  );
 };
 
-const findMissingClosingDelimiterCandidates = (
-  input: string,
+const pairCandidates = (
+  lexemes: readonly Lexeme[],
 ): readonly SyntaxRepairCandidate[] => {
-  const closers = getMissingClosingDelimiters(input);
-
-  if (closers.length === 0 || endsWithIncompleteSyntax(input)) {
-    return [];
-  }
-
-  return [
-    createCandidate("missing-closing-delimiter", [
-      insertEdit(input.length, closers.join("")),
+  const [first, second] = lexemes as readonly [Lexeme, Lexeme];
+  const wrap = (
+    opener: string,
+    separator: SyntaxEdit,
+    closer: string,
+    summary: string,
+    ruleId: SyntaxRepairRuleId,
+  ): SyntaxRepairCandidate => ({
+    edits: mergeEdits([
+      insertEdit(first.startOffset, opener),
+      ...quoteFixes(first).map(toEdit),
+      separator,
+      ...quoteFixes(second).map(toEdit),
+      insertEdit(second.endOffset, closer),
     ]),
+    ruleId,
+    summary,
+  });
+
+  return [
+    wrap(
+      "{",
+      insertEdit(first.endOffset, ":"),
+      "}",
+      "Make an object: the first string is the key.",
+      "missing-colon",
+    ),
+    wrap(
+      "[",
+      insertEdit(first.endOffset, ","),
+      "]",
+      "Make an array with both values.",
+      "missing-comma",
+    ),
   ];
 };
 
-const findSingleQuoteDelimiterCandidates = (
-  input: string,
-  tokens: readonly RepairToken[],
-): readonly SyntaxRepairCandidate[] => {
-  const edits = tokens
-    .filter(
-      (token): token is RepairToken => token.kind === "syntax" && token.source === "'",
-    )
-    .map((token) => replaceEdit(token.startOffset, token.endOffset, '"'));
-
-  if (edits.length === 0) {
-    return [];
-  }
-
-  const repaired = applyEdits(input, edits);
-
-  if (!isStrictJson(repaired)) {
-    return [];
-  }
-
-  return [createCandidate("single-quote-delimiters", edits)];
+/** An object that ends with `: value value}`. */
+const isAdjacentLastValue = (lexemes: readonly Lexeme[]): boolean => {
+  const [colon, first, second, closer] = lexemes.slice(-4);
+  return (
+    lexemes[0]?.kind === "{" &&
+    colon?.kind === ":" &&
+    first?.kind === "value" &&
+    second?.kind === "value" &&
+    closer?.kind === "}" &&
+    first.endOffset < second.startOffset
+  );
 };
 
-const createCandidate = (
-  ruleId: SyntaxRepairRuleId,
-  edits: readonly SyntaxEdit[],
-): SyntaxRepairCandidate => ({
-  edits,
-  ruleId,
-  summary: RULE_SUMMARIES[ruleId],
+const adjacentValueCandidates = (
+  lexemes: readonly Lexeme[],
+): readonly SyntaxRepairCandidate[] => {
+  const [, first, second, closer] = lexemes.slice(-4) as [
+    Lexeme,
+    Lexeme,
+    Lexeme,
+    Lexeme,
+  ];
+  const quotes = lexemes.flatMap(quoteFixes).map(toEdit);
+  const candidate = (
+    edits: readonly SyntaxEdit[],
+    summary: string,
+  ): SyntaxRepairCandidate => ({
+    edits: mergeEdits([...edits, ...quotes].sort(byStartOffset)),
+    ruleId: "combined",
+    summary,
+  });
+
+  return [
+    candidate(
+      [
+        insertEdit(first.startOffset, "["),
+        insertEdit(first.endOffset, ","),
+        insertEdit(second.endOffset, "]"),
+      ],
+      "Treat adjacent values as an array value for the existing key.",
+    ),
+    candidate(
+      [
+        insertEdit(0, "["),
+        insertEdit(first.endOffset, "},"),
+        {
+          endOffset: closer.endOffset,
+          replacement: "]",
+          startOffset: closer.startOffset,
+          type: "replace",
+        },
+      ],
+      "Treat the object and adjacent value as separate array items.",
+    ),
+  ];
+};
+
+const toCandidate = (
+  input: string,
+  fixes: readonly Fix[],
+  hasChoice: boolean,
+): SyntaxRepairCandidate => {
+  const rules = new Set(fixes.map((fix) => fix.ruleId));
+  const [onlyRule] = rules;
+  const ruleId = rules.size === 1 && onlyRule !== undefined ? onlyRule : "combined";
+  const summary = hasChoice
+    ? describeClosers(input, fixes)
+    : ruleId === "combined"
+      ? `Fix ${String(fixes.length)} syntax errors. No keys or values change.`
+      : RULE_SUMMARIES[ruleId];
+  const isCut = fixes.some(
+    (fix) =>
+      fix.ruleId === "missing-closing-delimiter" && fix.startOffset === input.length,
+  );
+
+  return {
+    edits: mergeEdits(fixes.map(toEdit)),
+    ruleId,
+    summary,
+    ...(isCut && { warning: "cut-file" as const }),
+  };
+};
+
+/** Choices differ only in where the missing closers go. */
+const describeClosers = (input: string, fixes: readonly Fix[]): string =>
+  fixes
+    .filter((fix) => fix.ruleId === "missing-closing-delimiter")
+    .map((fix) => {
+      if (fix.startOffset === input.length) {
+        return `Add ${fix.replacement} at the end.`;
+      }
+      const lines = input.slice(0, fix.startOffset).split(/\r\n|\r|\n/u);
+      const column = (lines.at(-1)?.length ?? 0) + 1;
+      return `Add ${fix.replacement} at line ${String(lines.length)}, column ${String(column)}.`;
+    })
+    .join(" ");
+
+const toEdit = ({ endOffset, replacement, startOffset }: Fix): SyntaxEdit => ({
+  endOffset,
+  replacement,
+  startOffset,
+  type:
+    startOffset === endOffset ? "insert" : replacement === "" ? "remove" : "replace",
 });
 
 const insertEdit = (offset: number, replacement: string): SyntaxEdit => ({
@@ -197,210 +253,26 @@ const insertEdit = (offset: number, replacement: string): SyntaxEdit => ({
   type: "insert",
 });
 
-const removeEdit = (startOffset: number, endOffset: number): SyntaxEdit => ({
-  endOffset,
-  replacement: "",
-  startOffset,
-  type: "remove",
-});
+const byStartOffset = (first: SyntaxEdit, second: SyntaxEdit): number =>
+  first.startOffset - second.startOffset;
 
-const replaceEdit = (
-  startOffset: number,
-  endOffset: number,
-  replacement: string,
-): SyntaxEdit => ({
-  endOffset,
-  replacement,
-  startOffset,
-  type: "replace",
-});
-
-const isDataToken = (token: RepairToken): token is RepairDataToken =>
-  token.kind !== "syntax";
-
-const getCompleteDataStartOffset = (
-  input: string,
-  token: RepairDataToken,
-): number | null => {
-  if (token.kind !== "string") {
-    return token.startOffset;
-  }
-
-  const openingOffset = token.startOffset - 1;
-  const openingDelimiter = input[openingOffset];
-
-  return openingDelimiter === "'" || openingDelimiter === '"' ? openingOffset : null;
-};
-
-const getCompleteDataEndOffset = (
-  input: string,
-  token: RepairDataToken,
-): number | null => {
-  if (token.kind !== "string") {
-    return token.endOffset;
-  }
-
-  const closingDelimiter = input[token.endOffset];
-
-  return closingDelimiter === "'" || closingDelimiter === '"'
-    ? token.endOffset + 1
-    : null;
-};
-
-const hasPreviousColon = (input: string, token: RepairDataToken): boolean => {
-  const startOffset = getCompleteDataStartOffset(input, token) ?? token.startOffset;
-  const previousOffset = findPreviousMeaningfulOffset(input, startOffset - 1);
-
-  return previousOffset !== null && input[previousOffset] === ":";
-};
-
-const isObjectKeyContext = (input: string, token: RepairDataToken): boolean => {
-  const startOffset = getCompleteDataStartOffset(input, token) ?? token.startOffset;
-  const previousOffset = findPreviousMeaningfulOffset(input, startOffset - 1);
-
-  return (
-    previousOffset !== null &&
-    (input[previousOffset] === "{" || input[previousOffset] === ",")
-  );
-};
-
-const isOnlyWhitespace = (
-  input: string,
-  startOffset: number,
-  endOffset: number,
-): boolean => input.slice(startOffset, endOffset).trim().length === 0;
-
-const findNextMeaningfulOffset = (
-  input: string,
-  startOffset: number,
-): number | null => {
-  for (let offset = startOffset; offset < input.length; offset += 1) {
-    if (input[offset]?.trim() !== "") {
-      return offset;
+/** Joins two insertions at one place, such as a closer and a missing comma. */
+const mergeEdits = (edits: readonly SyntaxEdit[]): readonly SyntaxEdit[] => {
+  const merged: SyntaxEdit[] = [];
+  for (const edit of edits) {
+    const last = merged.at(-1);
+    if (
+      last?.type === "insert" &&
+      edit.type === "insert" &&
+      last.startOffset === edit.startOffset
+    ) {
+      merged[merged.length - 1] = insertEdit(
+        edit.startOffset,
+        last.replacement + edit.replacement,
+      );
+    } else {
+      merged.push(edit);
     }
   }
-
-  return null;
-};
-
-const findPreviousMeaningfulOffset = (
-  input: string,
-  startOffset: number,
-): number | null => {
-  for (let offset = startOffset; offset >= 0; offset -= 1) {
-    if (input[offset]?.trim() !== "") {
-      return offset;
-    }
-  }
-
-  return null;
-};
-
-const getMissingClosingDelimiters = (input: string): readonly string[] => {
-  const stack: string[] = [];
-  let offset = 0;
-
-  while (offset < input.length) {
-    const char = input[offset];
-
-    if (char === undefined) {
-      break;
-    }
-
-    if (char === '"' || char === "'") {
-      offset = skipString(input, offset, char);
-      continue;
-    }
-
-    if (char === "{") {
-      stack.push("}");
-    } else if (char === "[") {
-      stack.push("]");
-    } else if (char === "}" || char === "]") {
-      const expected = stack.pop();
-
-      if (expected !== char) {
-        return [];
-      }
-    }
-
-    offset += 1;
-  }
-
-  return stack.reverse();
-};
-
-const skipString = (
-  input: string,
-  openingOffset: number,
-  delimiter: "'" | '"',
-): number => {
-  let offset = openingOffset + 1;
-  let isEscaped = false;
-
-  while (offset < input.length) {
-    const char = input[offset];
-
-    if (char === undefined) {
-      return input.length;
-    }
-
-    if (isEscaped) {
-      isEscaped = false;
-      offset += 1;
-      continue;
-    }
-
-    if (char === "\\") {
-      isEscaped = true;
-      offset += 1;
-      continue;
-    }
-
-    if (char === delimiter) {
-      return offset + 1;
-    }
-
-    offset += 1;
-  }
-
-  return input.length;
-};
-
-const endsWithIncompleteSyntax = (input: string): boolean => {
-  const previousOffset = findPreviousMeaningfulOffset(input, input.length - 1);
-
-  return (
-    previousOffset === null ||
-    input[previousOffset] === "," ||
-    input[previousOffset] === ":" ||
-    input[previousOffset] === "{" ||
-    input[previousOffset] === "["
-  );
-};
-
-const applyEdits = (input: string, edits: readonly SyntaxEdit[]): string => {
-  let output = "";
-  let currentOffset = 0;
-
-  for (const edit of [...edits].sort(
-    (first, second) => first.startOffset - second.startOffset,
-  )) {
-    output += input.slice(currentOffset, edit.startOffset);
-    output += edit.replacement;
-    currentOffset = edit.endOffset;
-  }
-
-  output += input.slice(currentOffset);
-
-  return output;
-};
-
-const isStrictJson = (input: string): boolean => {
-  try {
-    JSON.parse(input);
-    return true;
-  } catch {
-    return false;
-  }
+  return merged;
 };

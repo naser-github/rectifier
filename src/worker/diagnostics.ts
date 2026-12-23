@@ -155,26 +155,32 @@ const isTrailingComma = (text: string, offset: number): boolean => {
 };
 
 // ---------------------------------------------------------------------------
-// Position: compute 1-based line and column from a 0-based character offset.
-// LF, CRLF and CR each end a line, as in the editor.
+// Position: 1-based line and column from a 0-based character offset. LF, CRLF
+// and CR each end a line, as in the editor. The text is read once for all
+// errors.
 // ---------------------------------------------------------------------------
-const computePosition = (
+const createPositionFinder = (
   text: string,
-  offset: number,
-): { readonly line: number; readonly column: number } => {
-  let line = 1;
-  let column = 1;
-
-  for (let i = 0; i < offset && i < text.length; i++) {
+): ((offset: number) => { readonly line: number; readonly column: number }) => {
+  const lineStarts = [0];
+  for (let i = 0; i < text.length; i++) {
     if (text[i] === "\n" || (text[i] === "\r" && text[i + 1] !== "\n")) {
-      line += 1;
-      column = 1;
-    } else {
-      column += 1;
+      lineStarts.push(i + 1);
     }
   }
 
-  return { line, column };
+  return (offset) => {
+    // The last line that starts at or before the offset.
+    let low = 0;
+    let high = lineStarts.length - 1;
+    while (low < high) {
+      const middle = Math.ceil((low + high) / 2);
+      if ((lineStarts[middle] ?? 0) <= offset) low = middle;
+      else high = middle - 1;
+    }
+    const end = Math.min(offset, text.length);
+    return { column: end - (lineStarts[low] ?? 0) + 1, line: low + 1 };
+  };
 };
 
 // ---------------------------------------------------------------------------
@@ -269,6 +275,7 @@ export const parseDiagnostics = (text: string): readonly Diagnostic[] => {
   const diagnostics: Diagnostic[] = [];
 
   let seenConfirmed = false;
+  const positionOf = createPositionFinder(text);
 
   for (const error of errors) {
     const errorCode = error.error;
@@ -327,7 +334,7 @@ export const parseDiagnostics = (text: string): readonly Diagnostic[] => {
       reliability = "uncertain-follow-on";
     }
 
-    const { line, column } = computePosition(text, offset);
+    const { line, column } = positionOf(offset);
 
     diagnostics.push({
       code: diagnosticCode,

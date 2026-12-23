@@ -113,12 +113,12 @@ const handleAnalyzeRepair = (
     };
   }
 
-  if (request.source.revision !== stored.revision) {
+  if (request.revision !== stored.revision) {
     return {
       response: {
         id: request.id,
         kind: "failed",
-        message: `Stale revision ${String(request.source.revision)} ignored; the stored revision is ${String(stored.revision)}.`,
+        message: `Stale revision ${String(request.revision)} ignored; the stored revision is ${String(stored.revision)}.`,
         revision: stored.revision,
       },
       state,
@@ -296,11 +296,8 @@ const handleValidateSchema = (
 };
 
 /**
- * Derive eligibility and annotate repair state using the engine's
- * `classifyRepairEligibility`. The top confirmed diagnostic's code drives
- * the top-level eligibility. Each confirmed diagnostic's repair state is
- * also set by the engine. The engine is the sole authority; the worker never
- * derives eligibility or repair state independently.
+ * Classify the document once, with the code of the first confirmed error. The
+ * engine is the sole authority on eligibility and repair state.
  */
 const resolveEligibility = (
   rawDiagnostics: readonly Diagnostic[],
@@ -309,41 +306,23 @@ const resolveEligibility = (
   readonly diagnostics: readonly Diagnostic[];
   readonly eligibility: RepairEligibility;
 } => {
-  const confirmed = rawDiagnostics.filter((d) => d.reliability === "confirmed");
-  const topConfirmed = confirmed[0];
+  const topConfirmed = rawDiagnostics.find((d) => d.reliability === "confirmed");
 
-  // When there are no confirmed errors, the input is valid JSON. Use a
-  // recognized rule code so the engine's `isStrictJson` short-circuit fires
-  // and returns `valid-json`. The engine checks the rule table first, then
-  // `isStrictJson`, so any recognized code reaches the validity check.
-  const eligibilityCode =
-    topConfirmed !== undefined ? topConfirmed.code : "json.missing-comma";
-
+  // Without a confirmed error the input is valid JSON, and the engine says so.
   const eligibility = classifyRepairEligibility({
-    diagnosticCode: eligibilityCode,
+    diagnosticCode: topConfirmed?.code ?? "json.missing-comma",
     input: text,
   });
 
-  if (rawDiagnostics.length === 0) {
-    return { diagnostics: [], eligibility };
-  }
-
-  // Annotate each diagnostic's repairState via the engine.
-  const diagnostics = rawDiagnostics.map((diagnostic): Diagnostic => {
-    if (diagnostic.reliability !== "confirmed") {
-      return { ...diagnostic, repairState: "manual" };
-    }
-
-    const thisEligibility = classifyRepairEligibility({
-      diagnosticCode: diagnostic.code,
-      input: text,
-    });
-
-    return {
+  const diagnostics = rawDiagnostics.map(
+    (diagnostic): Diagnostic => ({
       ...diagnostic,
-      repairState: thisEligibility.isEligible ? "eligible" : "manual",
-    };
-  });
+      repairState:
+        diagnostic.reliability === "confirmed" && eligibility.isEligible
+          ? "eligible"
+          : "manual",
+    }),
+  );
 
   return { diagnostics, eligibility };
 };

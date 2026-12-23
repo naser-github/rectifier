@@ -51,7 +51,7 @@ describe("architecture import boundaries", () => {
     const requests = [
       { id: "set-source", kind: "set-source", source },
       { id: "format", kind: "format", operation: "beautify", revision: 1 },
-      { id: "analyze-repair", kind: "analyze-repair", source },
+      { id: "analyze-repair", kind: "analyze-repair", revision: 1 },
       { format: "yaml", id: "convert", kind: "convert", revision: 1 },
       {
         id: "validate-schema",

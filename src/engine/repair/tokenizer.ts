@@ -163,6 +163,11 @@ const readStringToken = (
 };
 
 const decodeStringSource = (source: string): string => {
+  // Only an escape changes the text, and most strings have none.
+  if (!source.includes("\\")) {
+    return source;
+  }
+
   try {
     return JSON.parse(`"${source}"`) as string;
   } catch {

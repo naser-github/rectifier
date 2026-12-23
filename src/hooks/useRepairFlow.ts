@@ -130,7 +130,7 @@ export function useRepairFlow(
 
     dispatch({ type: "CLEAR_RESULT_ERROR" });
     dispatch({ type: "SET_ANALYZING" });
-    client.analyzeRepair({ revision: state.revision, text: state.input });
+    client.analyzeRepair(state.revision);
   }, [state.input, state.revision, client, dispatch]);
 
   const validateAndApply = useCallback(

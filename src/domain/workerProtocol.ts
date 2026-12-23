@@ -37,7 +37,7 @@ export type WorkerRequest =
   | {
       readonly id: string;
       readonly kind: "analyze-repair";
-      readonly source: WorkerSourceRevision;
+      readonly revision: number;
     }
   | {
       readonly id: string;

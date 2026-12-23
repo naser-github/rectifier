@@ -2,6 +2,7 @@ import { useCallback, useState, type ReactNode } from "react";
 import type { RepairCandidate } from "../../domain/repair";
 import { Button } from "../ui/Button";
 import { Dialog } from "../ui/Dialog";
+import { CutFileWarning } from "./CutFileWarning";
 
 interface RepairChoiceDialogProps {
   readonly choices: readonly RepairCandidate[];
@@ -85,6 +86,7 @@ export function RepairChoiceDialog({
               }`}
             >
               <p className="text-sm font-semibold">{choice.summary}</p>
+              {choice.warning === "cut-file" && <CutFileWarning />}
               <pre className="mt-2 overflow-auto rounded-sm bg-paper p-2 font-code text-xs leading-relaxed">
                 {choice.repairedText}
               </pre>

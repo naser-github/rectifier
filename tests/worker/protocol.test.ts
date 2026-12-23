@@ -3,11 +3,7 @@ import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 
 import { analyzeJsonRepair } from "../../src/engine/repair/analyzeJson";
-import type {
-  WorkerRequest,
-  WorkerResponse,
-  WorkerSourceRevision,
-} from "../../src/domain/workerProtocol";
+import type { WorkerRequest, WorkerResponse } from "../../src/domain/workerProtocol";
 import {
   createInitialWorkerState,
   handleWorkerRequest,
@@ -21,10 +17,10 @@ const setSource = (revision: number, text: string): WorkerRequest => ({
   source: { revision, text },
 });
 
-const analyzeRepair = (id: string, source: WorkerSourceRevision): WorkerRequest => ({
+const analyzeRepair = (id: string, revision: number): WorkerRequest => ({
   id,
   kind: "analyze-repair",
-  source,
+  revision,
 });
 
 describe("handleWorkerRequest set-source", () => {
@@ -79,7 +75,7 @@ describe("handleWorkerRequest analyze-repair", () => {
 
     const { response } = handleWorkerRequest(
       stored.state,
-      analyzeRepair("job-analyze", { revision: 3, text }),
+      analyzeRepair("job-analyze", 3),
     );
 
     expect(response.kind).toBe("repair-analysis-complete");
@@ -97,7 +93,7 @@ describe("handleWorkerRequest analyze-repair", () => {
 
     const { response } = handleWorkerRequest(
       stored.state,
-      analyzeRepair("job-stale", { revision: 4, text: "{'a': 1}" }),
+      analyzeRepair("job-stale", 4),
     );
 
     expect(response.kind).toBe("failed");
@@ -111,7 +107,7 @@ describe("handleWorkerRequest analyze-repair", () => {
   it("rejects an unknown revision before any source was stored", () => {
     const { state, response } = handleWorkerRequest(
       createInitialWorkerState(),
-      analyzeRepair("job-unknown", { revision: 9, text: "{'a': 1}" }),
+      analyzeRepair("job-unknown", 9),
     );
 
     expect(response.kind).toBe("failed");
@@ -127,7 +123,7 @@ describe("handleWorkerRequest analyze-repair", () => {
 
     const { response } = handleWorkerRequest(
       stored.state,
-      analyzeRepair("job-delegate", { revision: 2, text }),
+      analyzeRepair("job-delegate", 2),
     );
 
     if (response.kind !== "repair-analysis-complete") {
@@ -137,29 +133,21 @@ describe("handleWorkerRequest analyze-repair", () => {
     expect(response.analysis).toEqual(analyzeJsonRepair(text));
   });
 
-  it("delegates to analyzeJsonRepair against the stored text, not the request text", () => {
+  it("analyzes the stored text; the request holds only the revision", () => {
     const storedText = "{'a': 1}";
-    // A different text at the SAME revision: it must be ignored in favor of the
-    // stored document. The two texts also yield different engine results, so a
-    // regression that analyzed request.source.text would be caught.
-    const requestText = '{"a":1}';
-    expect(analyzeJsonRepair(requestText)).not.toEqual(analyzeJsonRepair(storedText));
-
     const stored = handleWorkerRequest(
       createInitialWorkerState(),
       setSource(7, storedText),
     );
+    const request = analyzeRepair("job-stored-text", 7);
 
-    const { response } = handleWorkerRequest(
-      stored.state,
-      analyzeRepair("job-stored-text", { revision: 7, text: requestText }),
-    );
+    const { response } = handleWorkerRequest(stored.state, request);
 
+    expect(request).not.toHaveProperty("source");
     if (response.kind !== "repair-analysis-complete") {
       throw new Error("expected repair-analysis-complete response");
     }
     expect(response.analysis).toEqual(analyzeJsonRepair(storedText));
-    expect(response.analysis).not.toEqual(analyzeJsonRepair(requestText));
   });
 });
 
@@ -245,7 +233,7 @@ describe("createWorkerClient stale handling", () => {
     });
 
     client.setSource({ revision: 1, text: "{'a': 1}" });
-    const analyzeId = client.analyzeRepair({ revision: 1, text: "{'a': 1}" });
+    const analyzeId = client.analyzeRepair(1);
     client.setSource({ revision: 2, text: "{'a': 2}" });
 
     // A response carrying the old revision must be dropped.
@@ -264,7 +252,7 @@ describe("createWorkerClient stale handling", () => {
     const client = createWorkerClient(worker, () => undefined);
 
     const first = client.setSource({ revision: 1, text: "{}" });
-    const second = client.analyzeRepair({ revision: 1, text: "{}" });
+    const second = client.analyzeRepair(1);
 
     expect(worker.posted).toHaveLength(2);
     expect(worker.posted[0]?.id).toBe(first);

@@ -38,6 +38,8 @@ export interface RepairCandidate {
   readonly repairedText: string;
   readonly summary: string;
   readonly verification: RepairVerificationResult;
+  /** "cut-file": closers were added at the end of the input. */
+  readonly warning?: "cut-file";
 }
 
 export type RepairAnalysisResult =

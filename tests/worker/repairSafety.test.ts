@@ -3,10 +3,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 import { analyzeJsonRepair } from "../../src/engine/repair/analyzeJson";
-import type {
-  WorkerRequest,
-  WorkerSourceRevision,
-} from "../../src/domain/workerProtocol";
+import type { WorkerRequest } from "../../src/domain/workerProtocol";
 import {
   createInitialWorkerState,
   handleWorkerRequest,
@@ -18,10 +15,10 @@ const setSource = (revision: number, text: string): WorkerRequest => ({
   source: { revision, text },
 });
 
-const analyzeRepair = (id: string, source: WorkerSourceRevision): WorkerRequest => ({
+const analyzeRepair = (id: string, revision: number): WorkerRequest => ({
   id,
   kind: "analyze-repair",
-  source,
+  revision,
 });
 
 describe("repair-safety: set-source automatic path", () => {
@@ -104,7 +101,7 @@ describe("repair-safety: analyze-repair is sole repair-analysis-complete path", 
 
     const { response } = handleWorkerRequest(
       stored.state,
-      analyzeRepair("job-analyze", { revision: 3, text }),
+      analyzeRepair("job-analyze", 3),
     );
 
     expect(response.kind).toBe("repair-analysis-complete");
@@ -124,7 +121,7 @@ describe("repair-safety: analyze-repair is sole repair-analysis-complete path", 
 
     const { response } = handleWorkerRequest(
       stored.state,
-      analyzeRepair("job-stale", { revision: 4, text: "{'a': 1}" }),
+      analyzeRepair("job-stale", 4),
     );
 
     expect(response.kind).toBe("failed");

@@ -29,7 +29,7 @@ export type WorkerResponseHandler = (response: WorkerResponse) => void;
 export const WORKER_STOPPED_MESSAGE = "The background worker stopped. Try again.";
 
 export interface WorkerClient {
-  analyzeRepair(source: WorkerSourceRevision): string;
+  analyzeRepair(revision: number): string;
   buildTree(text: string): string;
   convert(revision: number, format: ConversionFormat): string;
   dispose(): void;
@@ -161,9 +161,9 @@ export const createWorkerClient = (
 
   return {
     setSource: sendSource,
-    analyzeRepair(source: WorkerSourceRevision): string {
+    analyzeRepair(revision: number): string {
       const id = allocateJobId("analysis");
-      post({ id, kind: "analyze-repair", source });
+      post({ id, kind: "analyze-repair", revision });
       return id;
     },
     buildTree(text: string): string {

@@ -12,6 +12,8 @@ export const verifyRepairCandidate = (
   originalText: string,
   repairedText: string,
   edits: readonly SyntaxEdit[],
+  /** The caller's tokens of the original, so that it is read only once. */
+  tokens?: readonly RepairToken[],
 ): RepairVerificationResult => {
   if (
     !areWellFormed(originalText, edits) ||
@@ -24,7 +26,7 @@ export const verifyRepairCandidate = (
     return rejected("candidate-is-not-strict-json", true);
   }
 
-  const originalTokens = tokenizeRepairInput(originalText);
+  const originalTokens = tokens ?? tokenizeRepairInput(originalText);
 
   if (overlapsProtectedData(originalTokens, edits)) {
     return rejected("syntax-edit-overlaps-protected-data", true);

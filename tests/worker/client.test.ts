@@ -47,7 +47,7 @@ describe("worker client job kinds", () => {
     const ids = [
       client.setSource(source),
       client.validateResult(result),
-      client.analyzeRepair(source),
+      client.analyzeRepair(source.revision),
       client.convert(1, "yaml"),
       client.validateSchema(1, "{}"),
       client.validateResult(result, "repair"),

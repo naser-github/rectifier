@@ -383,7 +383,7 @@ describe("handleWorkerRequest validate-result", () => {
     const { response: repairResponse } = handleWorkerRequest(afterValidate, {
       id: "job-analyze",
       kind: "analyze-repair",
-      source: { revision: 1, text: '{"a":1,}' },
+      revision: 1,
     });
 
     expect(repairResponse.kind).toBe("repair-analysis-complete");

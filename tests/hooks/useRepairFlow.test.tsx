@@ -13,7 +13,6 @@ import {
 import { useRepairFlow } from "../../src/hooks/useRepairFlow";
 import type { WorkerResponseHandler } from "../../src/hooks/useWorkerClient";
 import { workspaceReducer } from "../../src/state/workspaceReducer";
-import type { WorkerSourceRevision } from "../../src/domain/workerProtocol";
 
 // ---------------------------------------------------------------------------
 // Fixtures
@@ -50,9 +49,7 @@ const createFakeClient = () => {
 
   return {
     buildTree: vi.fn(() => "tree-job"),
-    analyzeRepair: vi.fn<(source: WorkerSourceRevision) => string>(
-      () => "job-analysis",
-    ),
+    analyzeRepair: vi.fn<(revision: number) => string>(() => "job-analysis"),
     validateResult: vi.fn<(result: ResultDocument) => string>(() => "job-validation"),
     format: vi.fn(() => "job-format"),
     invalidate: vi.fn(),

@@ -430,6 +430,14 @@ When one clear repair exists:
 6. After acceptance, Rectifier validates the complete repaired JSON.
 7. Valid repaired JSON appears in the result panel.
 
+A repair that adds closing brackets or braces at the end of the input shows a
+warning before the user accepts it: the file may have been cut off, and the
+last value may be incomplete. Rectifier never closes an unfinished string.
+
+When a missing closing bracket or brace could belong in more than one place,
+the repair is not single: Rectifier shows each place as a choice, or manual
+guidance when there are more than four.
+
 A repair may combine several fixes only when exactly one meaning exists. The
 user still previews and accepts it.
 
