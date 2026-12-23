@@ -14,8 +14,10 @@ type ViewMode = "code" | "tree" | "object";
 interface ResultPanelProps {
   readonly result: ResultDocument | null;
   readonly resultError?: string | null;
+  readonly lastValidJson?: string | null;
+  readonly isResultInvalid?: boolean;
   readonly documentGeneration?: number;
-  readonly onJsonResultEdit?: (result: ResultDocument) => void;
+  readonly onResultEdit?: (result: ResultDocument) => void;
 }
 
 /**
@@ -25,18 +27,26 @@ interface ResultPanelProps {
 export function ResultPanel({
   result,
   resultError = null,
+  lastValidJson = null,
+  isResultInvalid = false,
   documentGeneration = 0,
-  onJsonResultEdit,
+  onResultEdit,
 }: ResultPanelProps): ReactNode {
   const [viewMode, setViewMode] = useState<ViewMode>("code");
   const [copied, setCopied] = useState(false);
   const download = useDownload();
-  const errorMessage = resultError !== null && (
+  const invalidEditMessage = !isResultInvalid
+    ? null
+    : lastValidJson !== null
+      ? "Edited result is invalid JSON. Tree and Object views still show the last valid result."
+      : "Edited result is invalid JSON. Fix it in Code view to use Tree and Object views.";
+  const message = resultError ?? invalidEditMessage;
+  const errorMessage = message !== null && (
     <p
       role="alert"
       className="border-t border-line bg-white/70 px-3 py-2 text-xs font-semibold text-red-accent"
     >
-      {resultError}
+      {message}
     </p>
   );
 
@@ -58,6 +68,15 @@ export function ResultPanel({
 
   const isJson = result.format === "json";
 
+  // Only JSON has Tree and Object views.
+  const shownView = isJson ? viewMode : "code";
+  const viewSource = lastValidJson ?? (isResultInvalid ? null : result.text);
+  const fixFirst = (
+    <p className="min-h-0 flex-1 bg-white/50 p-6 text-center text-xs text-muted">
+      Fix the JSON in Code view first.
+    </p>
+  );
+
   const handleCopy = (): void => {
     navigator.clipboard.writeText(result.text).catch(() => undefined);
     setCopied(true);
@@ -71,8 +90,7 @@ export function ResultPanel({
   };
 
   const handleCodeChange = (text: string): void => {
-    if (!isJson) return;
-    onJsonResultEdit?.({ ...result, text });
+    onResultEdit?.({ ...result, text });
   };
 
   return (
@@ -92,7 +110,7 @@ export function ResultPanel({
               }}
               className={cn(
                 "rounded-sm px-2 py-0.5 text-[11px] font-extrabold uppercase transition-colors",
-                viewMode === mode
+                shownView === mode
                   ? "bg-black text-white"
                   : "text-muted hover:bg-black/5 hover:text-black",
                 !isJson && mode !== "code" && "pointer-events-none opacity-40",
@@ -122,17 +140,18 @@ export function ResultPanel({
         </>
       }
     >
-      {viewMode === "code" && (
+      {shownView === "code" && (
         <CodeResultView
           key={documentGeneration}
           text={result.text}
           format={result.format}
-          readOnly={!isJson}
           onChange={handleCodeChange}
         />
       )}
-      {viewMode === "tree" && isJson && <TreeResultView json={result.text} />}
-      {viewMode === "object" && isJson && <ObjectResultView json={result.text} />}
+      {shownView === "tree" &&
+        (viewSource === null ? fixFirst : <TreeResultView json={viewSource} />)}
+      {shownView === "object" &&
+        (viewSource === null ? fixFirst : <ObjectResultView json={viewSource} />)}
       {errorMessage}
     </Panel>
   );

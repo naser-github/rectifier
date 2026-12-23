@@ -62,29 +62,51 @@ export function workspaceReducer(
     }
 
     case "SET_RESULT": {
+      const { result } = action;
       return {
         ...state,
-        result: action.result,
+        result,
+        lastValidJson: result.format === "json" ? result.text : null,
+        isResultInvalid: false,
         resultError: null,
         resultGeneration: state.resultGeneration + 1,
       };
     }
 
     // The editor already shows this text, so its undo history stays.
-    case "SET_EDITED_RESULT": {
-      return { ...state, result: action.result, resultError: null };
-    }
-
     case "SET_RESULT_TEXT": {
-      if (!state.result) return state;
+      const { result } = state;
+      if (!result) return state;
+      // A restored result has no recorded valid text before its first edit.
+      const previousValid =
+        result.format === "json" && !state.isResultInvalid ? result.text : null;
       return {
         ...state,
-        result: { ...state.result, text: action.text },
+        result: { ...result, text: action.text },
+        lastValidJson: state.lastValidJson ?? previousValid,
+      };
+    }
+
+    case "SET_RESULT_CHECK": {
+      // A check of text that is no longer on screen says nothing.
+      if (state.result?.format !== "json" || state.result.text !== action.text) {
+        return state;
+      }
+      return {
+        ...state,
+        lastValidJson: action.valid ? action.text : state.lastValidJson,
+        isResultInvalid: !action.valid,
       };
     }
 
     case "CLEAR_RESULT": {
-      return { ...state, result: null, resultError: null };
+      return {
+        ...state,
+        result: null,
+        lastValidJson: null,
+        isResultInvalid: false,
+        resultError: null,
+      };
     }
 
     case "SET_RESULT_ERROR": {
@@ -139,6 +161,7 @@ export function workspaceReducer(
       return {
         ...INITIAL_WORKSPACE_STATE,
         ...action.state,
+        lastValidJson: null,
         inputGeneration: state.inputGeneration + 1,
         resultGeneration: state.resultGeneration + 1,
       };

@@ -178,23 +178,35 @@ describe("ResultPanel", () => {
   });
 
   it("sends edited JSON result text for validation", () => {
-    const onJsonResultEdit = vi.fn();
-    r(<ResultPanel result={jsonResult} onJsonResultEdit={onJsonResultEdit} />);
+    const onResultEdit = vi.fn();
+    r(<ResultPanel result={jsonResult} onResultEdit={onResultEdit} />);
 
     fireEvent.change(screen.getByLabelText("result editor json"), {
       target: { value: '{"a":2}' },
     });
 
-    expect(onJsonResultEdit).toHaveBeenCalledWith({
+    expect(onResultEdit).toHaveBeenCalledWith({
       ...jsonResult,
       text: '{"a":2}',
     });
   });
 
-  it("does not edit converted output", () => {
-    const onJsonResultEdit = vi.fn();
-    r(<ResultPanel result={yamlResult} onJsonResultEdit={onJsonResultEdit} />);
+  it("edits converted output", () => {
+    const onResultEdit = vi.fn();
+    r(<ResultPanel result={yamlResult} onResultEdit={onResultEdit} />);
 
-    expect(screen.getByLabelText("result editor text")).toHaveAttribute("readonly");
+    fireEvent.change(screen.getByLabelText("result editor text"), {
+      target: { value: "a: 3\n" },
+    });
+
+    expect(onResultEdit).toHaveBeenCalledWith({ ...yamlResult, text: "a: 3\n" });
+  });
+
+  it("asks to fix an invalid result that has no valid version", () => {
+    r(<ResultPanel result={{ ...jsonResult, text: "[1," }} isResultInvalid />);
+
+    fireEvent.click(screen.getByRole("button", { name: "tree view" }));
+
+    expect(screen.getByText("Fix the JSON in Code view first.")).toBeInTheDocument();
   });
 });

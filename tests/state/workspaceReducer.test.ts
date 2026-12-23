@@ -524,6 +524,8 @@ describe("workspaceReducer — CLEAR_WORKSPACE", () => {
         ruleId: "insert-comma",
       },
       result: aResult(),
+      lastValidJson: null,
+      isResultInvalid: true,
       resultError: null,
       repairState: "ready",
       repairAnalysis: aRepairAnalysis(),

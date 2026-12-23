@@ -23,7 +23,12 @@ export interface WorkspaceState {
   readonly diagnostics: readonly Diagnostic[];
   readonly eligibility: RepairEligibility | null;
 
+  /** `result.text` is exactly what the editor shows, also when it is invalid. */
   readonly result: ResultDocument | null;
+  /** The newest JSON result text that passed validation. Never saved. */
+  readonly lastValidJson: string | null;
+  /** The edited JSON result failed its check. */
+  readonly isResultInvalid: boolean;
   readonly resultError: string | null;
 
   readonly repairState: RepairState;
@@ -47,8 +52,12 @@ export type WorkspaceAction =
       readonly revision: number;
     }
   | { readonly type: "SET_RESULT"; readonly result: ResultDocument }
-  | { readonly type: "SET_EDITED_RESULT"; readonly result: ResultDocument }
   | { readonly type: "SET_RESULT_TEXT"; readonly text: string }
+  | {
+      readonly type: "SET_RESULT_CHECK";
+      readonly text: string;
+      readonly valid: boolean;
+    }
   | { readonly type: "CLEAR_RESULT" }
   | { readonly type: "SET_RESULT_ERROR"; readonly error: string }
   | { readonly type: "CLEAR_RESULT_ERROR" }
@@ -94,6 +103,8 @@ export const INITIAL_WORKSPACE_STATE: WorkspaceState = {
   eligibility: null,
 
   result: null,
+  lastValidJson: null,
+  isResultInvalid: false,
   resultError: null,
 
   repairState: "idle",

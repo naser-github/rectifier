@@ -1,4 +1,6 @@
 import { expect, test } from "@playwright/test";
+import { readFile } from "node:fs/promises";
+import Papa from "papaparse";
 
 const VALID_JSON = '{"name":"Alice","active":true,"tags":["dev","lead"]}';
 const BROKEN_JSON = '{"name":"Alice" "active":true}';
@@ -274,5 +276,41 @@ test.describe("Rectifier user flows", () => {
 
     await expect(editor).toContainText("John");
     await expect(editor).not.toContainText("12345");
+  });
+});
+
+test.describe("Result text on screen is the result", () => {
+  test.use({ permissions: ["clipboard-read", "clipboard-write"] });
+
+  test("copies and downloads CSV cells with carriage returns after an edit", async ({
+    page,
+  }) => {
+    const row = { cr: "a\rb", lf: "c\nd", crlf: "e\r\nf", other: "x" };
+    await page.goto("/");
+    const input = page.locator(".cm-content").first();
+    await input.click();
+    await page.keyboard.press("Control+A");
+    await page.keyboard.insertText(JSON.stringify([row]));
+    await expect(page.getByText("JSON is valid")).toBeVisible({ timeout: 10000 });
+    await page.locator("button", { hasText: "Convert" }).click();
+    await page.locator("button", { hasText: /csv/i }).click();
+
+    // An edit at the end of the last record, far from the cells with breaks
+    const output = page.locator(".cm-content").nth(1);
+    await output.locator(".cm-line").last().click();
+    await page.keyboard.press("End");
+    await page.keyboard.type("y");
+
+    await page.getByRole("button", { name: "Copy result" }).click();
+    const copied = await page.evaluate(() => navigator.clipboard.readText());
+    const download = page.waitForEvent("download");
+    await page.getByRole("button", { name: "Download result" }).click();
+    const path = await (await download).path();
+    const saved = await readFile(path, "utf8");
+
+    for (const text of [copied, saved]) {
+      const parsed = Papa.parse<typeof row>(text, { header: true, newline: "\n" });
+      expect(parsed.data).toEqual([{ ...row, other: "xy" }]);
+    }
   });
 });

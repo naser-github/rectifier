@@ -87,15 +87,11 @@ export function useWorkspaceController(client: WorkerClient): WorkspaceControlle
         case "result-validation-complete":
           if (response.id === pendingEditedResultValidationIdRef.current) {
             pendingEditedResultValidationIdRef.current = null;
-            if (response.valid) {
-              dispatch({ type: "SET_EDITED_RESULT", result: response.result });
-            } else {
-              dispatch({
-                type: "SET_RESULT_ERROR",
-                error:
-                  "Edited result is invalid JSON. Tree and Object views still show the last valid result.",
-              });
-            }
+            dispatch({
+              type: "SET_RESULT_CHECK",
+              text: response.result.text,
+              valid: response.valid,
+            });
           } else {
             dispatch({
               type: "SET_REPAIR_VALIDATION",
@@ -215,7 +211,10 @@ export function useWorkspaceController(client: WorkerClient): WorkspaceControlle
   const handleResultEdit = useCallback(
     (result: ResultDocument): void => {
       markEdited();
-      pendingEditedResultValidationIdRef.current = client.validateResult(result);
+      dispatch({ type: "SET_RESULT_TEXT", text: result.text });
+      if (result.format === "json") {
+        pendingEditedResultValidationIdRef.current = client.validateResult(result);
+      }
     },
     [client, markEdited],
   );

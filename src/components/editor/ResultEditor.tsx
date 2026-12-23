@@ -1,7 +1,7 @@
 import { useEffect, useRef, forwardRef, useImperativeHandle } from "react";
 import { defaultKeymap, history, historyKeymap } from "@codemirror/commands";
 import { EditorView, keymap, lineNumbers } from "@codemirror/view";
-import { EditorState } from "@codemirror/state";
+import { Annotation, EditorState } from "@codemirror/state";
 import { json } from "@codemirror/lang-json";
 import {
   codeFolding,
@@ -20,6 +20,9 @@ export interface ResultEditorProps {
 export interface ResultEditorHandle {
   focus(): void;
 }
+
+/** Marks a document that the app put there, which is not a user edit. */
+const fromOutside = Annotation.define<boolean>();
 
 export const ResultEditor = forwardRef<ResultEditorHandle, ResultEditorProps>(
   function ResultEditor({ value, language, readOnly = false, onChange }, ref) {
@@ -41,6 +44,8 @@ export const ResultEditor = forwardRef<ResultEditorHandle, ResultEditorProps>(
       if (container === null) return;
 
       const extensions = [
+        // Keeps a carriage return inside a CSV cell as part of its line.
+        EditorState.lineSeparator.of("\n"),
         lineNumbers(),
         foldGutter(),
         codeFolding(),
@@ -58,7 +63,10 @@ export const ResultEditor = forwardRef<ResultEditorHandle, ResultEditorProps>(
       if (onChange && !readOnly) {
         extensions.push(
           EditorView.updateListener.of((update) => {
-            if (update.docChanged) {
+            const isOutside = update.transactions.some((tr) =>
+              tr.annotation(fromOutside),
+            );
+            if (update.docChanged && !isOutside) {
               onChangeRef.current?.(update.state.doc.toString());
             }
           }),
@@ -86,6 +94,7 @@ export const ResultEditor = forwardRef<ResultEditorHandle, ResultEditorProps>(
       if (current === value) return;
       view.dispatch({
         changes: { from: 0, to: view.state.doc.length, insert: value },
+        annotations: fromOutside.of(true),
       });
     }, [value]);
 

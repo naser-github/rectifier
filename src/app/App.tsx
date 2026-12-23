@@ -183,8 +183,10 @@ function RectifierApp({ workerClient }: { readonly workerClient: WorkerClient })
               <ResultPanel
                 result={controller.state.result}
                 resultError={controller.state.resultError}
+                lastValidJson={controller.state.lastValidJson}
+                isResultInvalid={controller.state.isResultInvalid}
                 documentGeneration={controller.state.resultGeneration}
-                onJsonResultEdit={controller.handleResultEdit}
+                onResultEdit={controller.handleResultEdit}
               />
             </div>
           }

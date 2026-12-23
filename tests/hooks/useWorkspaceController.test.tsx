@@ -50,7 +50,7 @@ describe("useWorkspaceController edited result validation", () => {
     vi.useFakeTimers();
   });
 
-  it("updates the result only after edited JSON validation succeeds", () => {
+  it("holds the edited text at once and records it as valid after the check", () => {
     const client = createClient();
     const { result } = renderHook(() => useWorkspaceController(client));
     const editedResult = { ...baseResult, text: '{"a":2}' };
@@ -63,7 +63,8 @@ describe("useWorkspaceController edited result validation", () => {
     });
 
     expect(client.validateResult).toHaveBeenCalledWith(editedResult);
-    expect(result.current.state.result?.text).toBe('{"a":1}');
+    expect(result.current.state.result?.text).toBe('{"a":2}');
+    expect(result.current.state.lastValidJson).toBe('{"a":1}');
 
     act(() => {
       client.emit({
@@ -74,11 +75,11 @@ describe("useWorkspaceController edited result validation", () => {
       });
     });
 
-    expect(result.current.state.result?.text).toBe('{"a":2}');
-    expect(result.current.state.resultError).toBeNull();
+    expect(result.current.state.lastValidJson).toBe('{"a":2}');
+    expect(result.current.state.isResultInvalid).toBe(false);
   });
 
-  it("keeps the previous result when edited JSON validation fails", () => {
+  it("keeps the last valid JSON when edited JSON validation fails", () => {
     const client = createClient();
     const { result } = renderHook(() => useWorkspaceController(client));
     const editedResult = { ...baseResult, text: '{"a":}' };
@@ -98,9 +99,8 @@ describe("useWorkspaceController edited result validation", () => {
       });
     });
 
-    expect(result.current.state.result?.text).toBe('{"a":1}');
-    expect(result.current.state.resultError).toBe(
-      "Edited result is invalid JSON. Tree and Object views still show the last valid result.",
-    );
+    expect(result.current.state.result?.text).toBe('{"a":}');
+    expect(result.current.state.lastValidJson).toBe('{"a":1}');
+    expect(result.current.state.isResultInvalid).toBe(true);
   });
 });

@@ -175,7 +175,7 @@ export function useWorkspacePersistence(): PersistenceAPI {
 
       const write = (): void => {
         void enqueueWrite(async () => {
-          await set(STORAGE_KEY, state);
+          await set(STORAGE_KEY, { ...state, lastValidJson: null });
           dropMarker();
         });
       };
