@@ -21,6 +21,7 @@ import { useProcessingActions } from "../hooks/useProcessingActions";
 import { useRepairFlow } from "../hooks/useRepairFlow";
 import { useWorkspaceController } from "../hooks/useWorkspaceController";
 import {
+  createLazyWorker,
   createWorkerClient,
   type WorkerClient,
   type WorkerLike,
@@ -45,7 +46,7 @@ export function App({ workerClient }: AppProps) {
 
 function ProductionRectifierApp() {
   const [workerClient] = useState<WorkerClient>(() =>
-    createWorkerClient(createJsonWorker(), () => undefined),
+    createWorkerClient(createLazyWorker(createJsonWorker), () => undefined),
   );
 
   useEffect(() => {

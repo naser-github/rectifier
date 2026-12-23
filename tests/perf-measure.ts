@@ -7,9 +7,9 @@
  * Used to fill in doc/performance.md with real measurements.
  */
 
-import type {Page} from "playwright";
-import {chromium} from "playwright";
-import {generateValidJson} from "./fixtures/createLargeJson";
+import type { Page } from "playwright";
+import { chromium } from "playwright";
+import { generateValidJson } from "./fixtures/createLargeJson";
 
 async function measureValidation(page: Page, jsonText: string): Promise<number> {
   // Upload file

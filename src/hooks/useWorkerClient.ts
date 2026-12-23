@@ -33,6 +33,35 @@ export interface WorkerClient {
 }
 
 /**
+ * Starts the worker on the first request and starts a new one after
+ * `terminate()`. React Strict Mode runs effect cleanup once and then keeps the
+ * same state, and it also runs state initializers twice. A lazy worker survives
+ * the first and leaves no orphan from the second.
+ */
+export const createLazyWorker = (createWorker: () => WorkerLike): WorkerLike => {
+  let worker: WorkerLike | null = null;
+
+  const lazy: WorkerLike = {
+    onmessage: null,
+    post(request: WorkerRequest): void {
+      if (worker === null) {
+        worker = createWorker();
+        worker.onmessage = (event): void => {
+          lazy.onmessage?.(event);
+        };
+      }
+      worker.post(request);
+    },
+    terminate(): void {
+      worker?.terminate();
+      worker = null;
+    },
+  };
+
+  return lazy;
+};
+
+/**
  * Creates a job- and revision-tracked client over an injected {@link WorkerLike}.
  * It assigns monotonically increasing job ids, tracks the current revision, and
  * drops responses from superseded jobs or revisions so only the latest result is
@@ -54,7 +83,7 @@ export const createWorkerClient = (
     return jobId;
   };
 
-  worker.onmessage = (event: { data: WorkerResponse }): void => {
+  const handleMessage = (event: { data: WorkerResponse }): void => {
     const response = event.data;
 
     if (response.id !== latestJobId) {
@@ -68,36 +97,42 @@ export const createWorkerClient = (
     responseHandler(response);
   };
 
+  // Attached on every post so that a client stays usable after `dispose()`.
+  const post = (request: WorkerRequest): void => {
+    worker.onmessage = handleMessage;
+    worker.post(request);
+  };
+
   return {
     setSource(source: WorkerSourceRevision): string {
       currentRevision = source.revision;
       const id = allocateJobId();
-      worker.post({ id, kind: "set-source", source });
+      post({ id, kind: "set-source", source });
       return id;
     },
     analyzeRepair(source: WorkerSourceRevision): string {
       const id = allocateJobId();
-      worker.post({ id, kind: "analyze-repair", source });
+      post({ id, kind: "analyze-repair", source });
       return id;
     },
     validateResult(result: ResultDocument): string {
       const id = allocateJobId();
-      worker.post({ id, kind: "validate-result", result });
+      post({ id, kind: "validate-result", result });
       return id;
     },
     format(revision: number, operation: FormatOperation): string {
       const id = allocateJobId();
-      worker.post({ id, kind: "format", operation, revision });
+      post({ id, kind: "format", operation, revision });
       return id;
     },
     convert(revision: number, conversionFormat: ConversionFormat): string {
       const id = allocateJobId();
-      worker.post({ id, kind: "convert", format: conversionFormat, revision });
+      post({ id, kind: "convert", format: conversionFormat, revision });
       return id;
     },
     validateSchema(revision: number, schemaText: string): string {
       const id = allocateJobId();
-      worker.post({ id, kind: "validate-schema", revision, schemaText });
+      post({ id, kind: "validate-schema", revision, schemaText });
       return id;
     },
     setResponseHandler(handler: WorkerResponseHandler): void {
@@ -126,7 +161,7 @@ export const useWorkerClient = ({
 }: UseWorkerClientOptions): WorkerClient => {
   // Lazy initializer runs once, giving one worker for the component lifetime.
   const [client] = useState<WorkerClient>(() =>
-    createWorkerClient(createWorker(), onResponse),
+    createWorkerClient(createLazyWorker(createWorker), onResponse),
   );
 
   // Keep the latest handler on the client without recreating the worker.
