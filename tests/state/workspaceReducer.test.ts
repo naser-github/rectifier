@@ -512,6 +512,7 @@ describe("workspaceReducer — CLEAR_WORKSPACE", () => {
       revision: 7,
       inputSize: 15,
       sizeError: null,
+      uploadError: null,
       isExample: false,
       isCleared: false,
       inputGeneration: 2,

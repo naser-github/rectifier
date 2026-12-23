@@ -12,6 +12,16 @@ export type FormatOperation = "beautify" | "minify";
 
 export type ConversionFormat = Extract<ResultFormat, "yaml" | "xml" | "csv">;
 
+/** A newer job replaces only an older job of the same kind. */
+export type JobKind =
+  | "source"
+  | "action"
+  | "analysis"
+  | "schema"
+  | "edit-check"
+  | "repair-check"
+  | "tree";
+
 export type WorkerRequest =
   | {
       readonly id: string;
@@ -101,4 +111,6 @@ export type WorkerResponse =
       readonly kind: "failed";
       readonly message: string;
       readonly revision?: number;
+      /** Added by the worker client: the job that ended. */
+      readonly job?: JobKind;
     };

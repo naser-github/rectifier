@@ -4,6 +4,7 @@ import type { ResultDocument } from "../domain/result";
 import type {
   ConversionFormat,
   FormatOperation,
+  JobKind,
   WorkerRequest,
   WorkerResponse,
   WorkerSourceRevision,
@@ -15,23 +16,17 @@ import type {
  */
 export interface WorkerLike {
   onmessage: ((event: { data: WorkerResponse }) => void) | null;
+  /** The worker died; its running jobs get no answer. */
+  onerror?: (() => void) | null;
   post(request: WorkerRequest): void;
   terminate(): void;
 }
 
 export type ValidationPurpose = "edit" | "repair";
 
-/** A newer job replaces only an older job of the same kind. */
-type JobKind =
-  | "source"
-  | "action"
-  | "analysis"
-  | "schema"
-  | "edit-check"
-  | "repair-check"
-  | "tree";
-
 export type WorkerResponseHandler = (response: WorkerResponse) => void;
+
+export const WORKER_STOPPED_MESSAGE = "The background worker stopped. Try again.";
 
 export interface WorkerClient {
   analyzeRepair(source: WorkerSourceRevision): string;
@@ -58,12 +53,19 @@ export const createLazyWorker = (createWorker: () => WorkerLike): WorkerLike => 
 
   const lazy: WorkerLike = {
     onmessage: null,
+    onerror: null,
     post(request: WorkerRequest): void {
       if (worker === null) {
-        worker = createWorker();
-        worker.onmessage = (event): void => {
+        const started = createWorker();
+        started.onmessage = (event): void => {
           lazy.onmessage?.(event);
         };
+        started.onerror = (): void => {
+          if (worker !== started) return;
+          lazy.terminate();
+          lazy.onerror?.();
+        };
+        worker = started;
       }
       worker.post(request);
     },
@@ -80,7 +82,8 @@ export const createLazyWorker = (createWorker: () => WorkerLike): WorkerLike => 
  * Creates a job- and revision-tracked client over an injected {@link WorkerLike}.
  * It assigns monotonically increasing job ids, tracks the current revision and
  * one pending job per kind, and drops responses from superseded jobs or
- * revisions so only the latest result is surfaced.
+ * revisions so only the latest result is surfaced. When the worker dies, every
+ * pending job ends with `failed` and a new worker gets the current source.
  */
 export const createWorkerClient = (
   worker: WorkerLike,
@@ -89,6 +92,8 @@ export const createWorkerClient = (
   let nextJobSequence = 0;
   const pendingJobs = new Map<JobKind, string>();
   let currentRevision = -1;
+  // What a new worker needs; null when the input changed or cannot be checked.
+  let currentSource: WorkerSourceRevision | null = null;
   let responseHandler = onResponse;
 
   const allocateJobId = (kind: JobKind): string => {
@@ -111,22 +116,51 @@ export const createWorkerClient = (
       return;
     }
 
-    responseHandler(response);
+    responseHandler(
+      response.kind === "failed"
+        ? {
+            ...response,
+            job: pending[0],
+            ...(pending[0] === "source" && { revision: currentRevision }),
+          }
+        : response,
+    );
+  };
+
+  const handleCrash = (): void => {
+    const crashed = [...pendingJobs];
+    pendingJobs.clear();
+    // Sending a source again that may have killed the worker could loop.
+    if (crashed.some(([job]) => job === "source")) currentSource = null;
+    else if (currentSource !== null) sendSource(currentSource);
+    for (const [job, id] of crashed) {
+      responseHandler({
+        id,
+        job,
+        kind: "failed",
+        message: WORKER_STOPPED_MESSAGE,
+        ...(job === "source" && { revision: currentRevision }),
+      });
+    }
   };
 
   // Attached on every post so that a client stays usable after `dispose()`.
   const post = (request: WorkerRequest): void => {
     worker.onmessage = handleMessage;
+    worker.onerror = handleCrash;
     worker.post(request);
   };
 
+  const sendSource = (source: WorkerSourceRevision): string => {
+    currentRevision = source.revision;
+    currentSource = source;
+    const id = allocateJobId("source");
+    post({ id, kind: "set-source", source });
+    return id;
+  };
+
   return {
-    setSource(source: WorkerSourceRevision): string {
-      currentRevision = source.revision;
-      const id = allocateJobId("source");
-      post({ id, kind: "set-source", source });
-      return id;
-    },
+    setSource: sendSource,
     analyzeRepair(source: WorkerSourceRevision): string {
       const id = allocateJobId("analysis");
       post({ id, kind: "analyze-repair", source });
@@ -159,12 +193,14 @@ export const createWorkerClient = (
     },
     invalidate(): void {
       pendingJobs.clear();
+      currentSource = null;
     },
     setResponseHandler(handler: WorkerResponseHandler): void {
       responseHandler = handler;
     },
     dispose(): void {
       worker.onmessage = null;
+      worker.onerror = null;
       worker.terminate();
     },
   };

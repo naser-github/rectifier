@@ -77,3 +77,82 @@ describe("worker client job kinds", () => {
     expect(received).toEqual([]);
   });
 });
+
+describe("worker client after a crash", () => {
+  const createCrashable = () => {
+    const posted: WorkerRequest[] = [];
+    const worker: WorkerLike = {
+      onmessage: null,
+      onerror: null,
+      post: (request) => void posted.push(request),
+      terminate: () => undefined,
+    };
+    const failed: WorkerResponse[] = [];
+    const client = createWorkerClient(worker, (response) => {
+      failed.push(response);
+    });
+    const crash = (): void => worker.onerror?.();
+    const kinds = () => posted.map((request) => request.kind);
+    return { client, crash, failed, kinds };
+  };
+
+  it("fails every running job once", () => {
+    const { client, crash, failed } = createCrashable();
+    client.setSource(source);
+    client.invalidate();
+    const ids = [client.format(1, "minify"), client.buildTree("1")];
+
+    crash();
+
+    crash();
+
+    expect(failed.map((response) => response.id)).toEqual(ids);
+  });
+
+  it("does not send again a source that was being checked", () => {
+    const { client, crash, failed, kinds } = createCrashable();
+    client.setSource(source);
+
+    crash();
+    crash();
+
+    expect(kinds()).toEqual(["set-source"]);
+    expect(failed).toEqual([
+      expect.objectContaining({ kind: "failed", job: "source", revision: 1 }),
+    ]);
+  });
+
+  it("sends the checked source again to the new worker", () => {
+    let state = createInitialWorkerState();
+    const posted: string[] = [];
+    const answers: WorkerResponse[] = [];
+    const worker: WorkerLike = {
+      onmessage: null,
+      onerror: null,
+      post(request) {
+        posted.push(request.kind);
+        const step = handleWorkerRequest(state, request);
+        state = step.state;
+        answers.push(step.response);
+      },
+      terminate: () => undefined,
+    };
+    const client = createWorkerClient(worker, () => undefined);
+    client.setSource(source);
+    answers.forEach((data) => worker.onmessage?.({ data }));
+
+    worker.onerror?.();
+
+    expect(posted).toEqual(["set-source", "set-source"]);
+  });
+
+  it("sends no stale source after the input changed", () => {
+    const { client, crash, kinds } = createCrashable();
+    client.setSource(source);
+    client.invalidate();
+
+    crash();
+
+    expect(kinds()).toEqual(["set-source"]);
+  });
+});

@@ -6,6 +6,7 @@ import {
 } from "../domain/workspace";
 import type { ResultDocument } from "../domain/result";
 import type { TreeRow } from "../domain/tree";
+import type { WorkerResponse } from "../domain/workerProtocol";
 import { workspaceReducer } from "../state/workspaceReducer";
 import type { WorkerClient } from "./useWorkerClient";
 import type { LoadResult } from "./useWorkspacePersistence";
@@ -15,10 +16,14 @@ import { exceedsSizeLimit } from "../lib/size";
 
 const DEBOUNCE_MS = 300;
 
+type FailedResponse = Extract<WorkerResponse, { kind: "failed" }>;
+
 /** View rows together with the result text they were built from. */
 export interface ResultTree {
   readonly text: string;
   readonly rows: readonly TreeRow[] | null;
+  /** Why the rows could not be built. */
+  readonly error?: string;
 }
 
 export interface WorkspaceController {
@@ -61,6 +66,7 @@ export function useWorkspaceController(client: WorkerClient): WorkspaceControlle
   const hasInputEditRef = useRef(false);
   const schemaEditRef = useRef<string | null>(null);
   const pendingEditedResultValidationIdRef = useRef<string | null>(null);
+  const hasEditCheckFailedRef = useRef(false);
 
   const [tree, setTree] = useState<ResultTree | null>(null);
   const pendingTreeRef = useRef<{ readonly id: string; readonly text: string } | null>(
@@ -93,6 +99,29 @@ export function useWorkspaceController(client: WorkerClient): WorkspaceControlle
       pendingEditedResultValidationIdRef.current = client.validateResult(loaded.result);
     }
   }, [loadResult, client]);
+
+  // -----------------------------------------------------------------------
+  // End the job that the worker could not finish
+  // -----------------------------------------------------------------------
+  const handleFailure = useCallback((response: FailedResponse): void => {
+    const { id, job, message } = response;
+    if (job === "source") {
+      dispatch({ type: "SET_VALIDATION_FAILED", revision: response.revision ?? -1 });
+      return;
+    }
+    if (job === "tree") {
+      const pending = pendingTreeRef.current;
+      if (id === pending?.id) {
+        setTree({ text: pending.text, rows: null, error: message });
+      }
+      return;
+    }
+    if (job === "analysis" || job === "repair-check") {
+      dispatch({ type: "CLEAR_REPAIR" });
+    }
+    if (job === "edit-check") hasEditCheckFailedRef.current = true;
+    dispatch({ type: "SET_RESULT_ERROR", error: message });
+  }, []);
 
   // -----------------------------------------------------------------------
   // Wire worker responses to the reducer
@@ -137,6 +166,8 @@ export function useWorkspaceController(client: WorkerClient): WorkspaceControlle
           }
           break;
         case "format-complete":
+          // A new result gets a new try at a view that failed
+          setTree((built) => (built?.error === undefined ? built : null));
           dispatch({
             type: "SET_RESULT",
             result: response.result,
@@ -155,13 +186,11 @@ export function useWorkspaceController(client: WorkerClient): WorkspaceControlle
           });
           break;
         case "failed":
-          // A failed repair analysis must not stay "analyzing".
-          dispatch({ type: "CLEAR_REPAIR" });
-          dispatch({ type: "SET_RESULT_ERROR", error: response.message });
+          handleFailure(response);
           break;
       }
     });
-  }, [client]);
+  }, [client, handleFailure]);
 
   // -----------------------------------------------------------------------
   // Send each new input document to the worker for validation
@@ -220,7 +249,11 @@ export function useWorkspaceController(client: WorkerClient): WorkspaceControlle
     (file: File): void => {
       const read = ++inputReadRef.current;
       void readJsonFile(file).then((result) => {
-        if (read !== inputReadRef.current || result.kind !== "accepted") return;
+        if (read !== inputReadRef.current) return;
+        if (result.kind === "rejected") {
+          dispatch({ type: "REJECT_UPLOAD", message: result.message });
+          return;
+        }
         startInputEdit();
         isTypedRef.current = false;
         dispatch({ type: "SET_INPUT", text: result.text, isUpload: true });
@@ -254,7 +287,11 @@ export function useWorkspaceController(client: WorkerClient): WorkspaceControlle
     (file: File): void => {
       const read = ++schemaReadRef.current;
       void readJsonFile(file).then((result) => {
-        if (read !== schemaReadRef.current || result.kind !== "accepted") return;
+        if (read !== schemaReadRef.current) return;
+        if (result.kind === "rejected") {
+          dispatch({ type: "REJECT_UPLOAD", message: result.message });
+          return;
+        }
         handleSchemaChange(result.text);
       });
     },
@@ -264,6 +301,10 @@ export function useWorkspaceController(client: WorkerClient): WorkspaceControlle
   const handleResultEdit = useCallback(
     (result: ResultDocument): void => {
       markEdited();
+      if (hasEditCheckFailedRef.current) {
+        hasEditCheckFailedRef.current = false;
+        dispatch({ type: "CLEAR_RESULT_ERROR" });
+      }
       dispatch({ type: "SET_RESULT_TEXT", text: result.text });
       if (result.format === "json") {
         pendingEditedResultValidationIdRef.current = client.validateResult(result);

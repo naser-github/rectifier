@@ -321,6 +321,9 @@ The following prototype behaviors must not be copied:
 - The limit counts UTF-8 bytes. A typed or pasted edit that would pass it is
   refused: the input and the result stay, and the Status and Error tray shows
   the message.
+- A refused upload, for the input or the schema, shows its reason in the Status
+  and Error tray and keeps the current document. This covers a wrong file type,
+  a file over the limit, and a file the browser cannot read.
 
 ### 6.3 Clear
 
@@ -365,6 +368,11 @@ The following prototype behaviors must not be copied:
 - Older validation jobs must not overwrite newer input results.
 - Validation reports all syntax errors that can be located reliably.
 - Uncertain follow-on errors must not be shown as confirmed errors.
+- When the background worker cannot finish a request, the request ends with a
+  visible error; nothing stays in a waiting state. A failed check of the input
+  shows in the Input panel, the Status and Error tray, and the reasons of the
+  disabled actions. A stopped worker is started again with the current input,
+  so the next action works without a reload.
 
 ### 7.2 Error Presentation
 

@@ -23,6 +23,7 @@ interface ResultPanelProps {
   readonly tree?: {
     readonly text: string;
     readonly rows: readonly TreeRow[] | null;
+    readonly error?: string;
   } | null;
   readonly onRequestTree?: (text: string) => void;
 }
@@ -93,6 +94,7 @@ export function ResultPanel({
     </p>
   );
   const renderRows = (view: (built: readonly TreeRow[]) => ReactNode): ReactNode => {
+    if (rows === null && tree?.error !== undefined) return notice(tree.error);
     if (viewSource === null || rows === null) {
       return notice("Fix the JSON in Code view first.");
     }

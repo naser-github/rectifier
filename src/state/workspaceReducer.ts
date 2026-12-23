@@ -47,6 +47,22 @@ export function workspaceReducer(
       return { ...state, sizeError: SIZE_ERROR_MESSAGE };
     }
 
+    case "REJECT_UPLOAD": {
+      return { ...state, uploadError: action.message };
+    }
+
+    case "SET_VALIDATION_FAILED": {
+      if (action.revision !== state.revision) {
+        return state;
+      }
+      return {
+        ...state,
+        validationState: "failed",
+        diagnostics: [],
+        eligibility: null,
+      };
+    }
+
     case "SET_VALIDATING": {
       return { ...state, validationState: "validating" };
     }
@@ -151,6 +167,7 @@ export function workspaceReducer(
       return {
         ...state,
         schemaText: action.text,
+        uploadError: null,
         schemaStatus: "not-checked",
         schemaDiagnostics: [],
       };

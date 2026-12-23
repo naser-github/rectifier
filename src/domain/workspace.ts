@@ -2,7 +2,7 @@ import type { Diagnostic } from "./diagnostics";
 import type { RepairAnalysisResult, RepairEligibility } from "./repair";
 import type { ResultDocument } from "./result";
 
-export type ValidationState = "idle" | "validating" | "validated";
+export type ValidationState = "idle" | "validating" | "validated" | "failed";
 export type RepairState = "idle" | "analyzing" | "ready" | "accepted";
 export type MobilePanel = "input" | "result" | "schema";
 /** A verdict exists only after a check of the current input and schema. */
@@ -22,6 +22,8 @@ export interface WorkspaceState {
   readonly revision: number;
   readonly inputSize: number | null;
   readonly sizeError: string | null;
+  /** Why the last upload, of input or schema, was refused. */
+  readonly uploadError: string | null;
   readonly isExample: boolean;
   /** The user emptied the input, so the sample must not come back. */
   readonly isCleared: boolean;
@@ -58,7 +60,10 @@ export type WorkspaceAction =
   | { readonly type: "CLEAR_INPUT" }
   /** An edit that would pass the size limit; the document did not change. */
   | { readonly type: "REJECT_INPUT" }
+  | { readonly type: "REJECT_UPLOAD"; readonly message: string }
   | { readonly type: "SET_VALIDATING" }
+  /** The check ended without an answer. */
+  | { readonly type: "SET_VALIDATION_FAILED"; readonly revision: number }
   | {
       readonly type: "SET_VALIDATION";
       readonly diagnostics: readonly Diagnostic[];
@@ -103,11 +108,15 @@ export const MAX_INPUT_SIZE = 10 * 1024 * 1024; // 10 MB
 export const SIZE_ERROR_MESSAGE =
   "Input larger than 10 MB is not supported. Reduce the size and try again.";
 
+export const VALIDATION_FAILED_MESSAGE =
+  "JSON could not be checked. Edit or upload the input to try again.";
+
 export const INITIAL_WORKSPACE_STATE: WorkspaceState = {
   input: "",
   revision: 0,
   inputSize: null,
   sizeError: null,
+  uploadError: null,
   isExample: false,
   isCleared: false,
   inputGeneration: 0,

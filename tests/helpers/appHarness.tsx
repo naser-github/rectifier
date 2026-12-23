@@ -19,11 +19,22 @@ import {
 /** Real request handler behind a Worker stand-in whose answers can be held back. */
 export class FakeWorker {
   static held = false;
+  /** Every worker the app started, oldest first. */
+  static instances: FakeWorker[] = [];
   private static queue: (() => void)[] = [];
 
   static reset(): void {
     FakeWorker.held = false;
     FakeWorker.queue = [];
+    FakeWorker.instances = [];
+  }
+
+  /** The running worker dies, as after an uncaught error. */
+  static async crash(): Promise<void> {
+    await act(async () => {
+      FakeWorker.instances.at(-1)?.onerror?.();
+      await Promise.resolve();
+    });
   }
 
   static async flush(): Promise<void> {
@@ -36,12 +47,19 @@ export class FakeWorker {
   }
 
   onmessage: ((event: { data: WorkerResponse }) => void) | null = null;
+  onerror: (() => void) | null = null;
   private state = createInitialWorkerState();
+  private isTerminated = false;
+
+  constructor() {
+    FakeWorker.instances.push(this);
+  }
 
   postMessage(request: WorkerRequest): void {
     const step = handleWorkerRequest(this.state, request);
     this.state = step.state;
     const deliver = (): void => {
+      if (this.isTerminated) return;
       this.onmessage?.({ data: step.response });
     };
     if (FakeWorker.held) FakeWorker.queue.push(deliver);
@@ -49,7 +67,7 @@ export class FakeWorker {
   }
 
   terminate(): void {
-    return;
+    this.isTerminated = true;
   }
 }
 

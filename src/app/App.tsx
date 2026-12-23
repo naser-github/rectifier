@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import type { SourcePosition } from "../domain/diagnostics";
+import { VALIDATION_FAILED_MESSAGE } from "../domain/workspace";
 import type { WorkerRequest, WorkerResponse } from "../domain/workerProtocol";
 import { ActionDock } from "../components/actions/ActionDock";
 import { ErrorTray } from "../components/errors/ErrorTray";
@@ -230,9 +231,18 @@ function RectifierApp({ workerClient }: { readonly workerClient: WorkerClient })
           aria-label="Validation status"
           className="border-t border-line bg-white/45 px-5 py-3"
         >
+          {controller.state.uploadError !== null && (
+            <p role="alert" className="text-sm font-semibold text-red-accent">
+              {controller.state.uploadError}
+            </p>
+          )}
           {controller.state.sizeError !== null ? (
             <p className="text-sm font-semibold text-red-accent">
               {controller.state.sizeError}
+            </p>
+          ) : controller.state.validationState === "failed" ? (
+            <p className="text-sm font-semibold text-red-accent">
+              {VALIDATION_FAILED_MESSAGE}
             </p>
           ) : confirmedDiagnostics.length > 0 ? (
             <ErrorTray
@@ -282,6 +292,7 @@ const createJsonWorker = (): WorkerLike => {
   });
   const workerLike: WorkerLike = {
     onmessage: null,
+    onerror: null,
     post(request: WorkerRequest): void {
       worker.postMessage(request);
     },
@@ -292,6 +303,10 @@ const createJsonWorker = (): WorkerLike => {
 
   worker.onmessage = (event: MessageEvent<WorkerResponse>): void => {
     workerLike.onmessage?.({ data: event.data });
+  };
+  // An answer that cannot be read is lost just like a dead worker's
+  worker.onerror = worker.onmessageerror = (): void => {
+    workerLike.onerror?.();
   };
 
   return workerLike;

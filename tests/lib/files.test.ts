@@ -10,6 +10,7 @@ import {
   readJsonFile,
   checkPasteSize,
   UNSUPPORTED_TYPE_MESSAGE,
+  UNREADABLE_FILE_MESSAGE,
 } from "../../src/lib/files";
 
 // ---------------------------------------------------------------------------
@@ -263,5 +264,21 @@ describe("readJsonFile — no network", () => {
     await readJsonFile(file);
 
     expect(file.textSpy).toHaveBeenCalledOnce();
+  });
+});
+
+describe("readJsonFile when the file cannot be read", () => {
+  it("returns a rejection instead of a rejected promise", async () => {
+    const file = makeFakeFile({
+      name: "a.json",
+      size: 2,
+      textImpl: () => Promise.reject(new Error("NotReadableError")),
+    });
+
+    await expect(readJsonFile(file)).resolves.toEqual({
+      kind: "rejected",
+      reason: "unreadable",
+      message: UNREADABLE_FILE_MESSAGE,
+    });
   });
 });

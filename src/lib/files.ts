@@ -56,7 +56,7 @@ interface AcceptedFileResult {
 /** The file was rejected before or after reading. */
 interface RejectedFileResult {
   readonly kind: "rejected";
-  readonly reason: "too-large" | "unsupported-type";
+  readonly reason: "too-large" | "unsupported-type" | "unreadable";
   /** Plain-language explanation suitable for display to the user. */
   readonly message: string;
 }
@@ -90,6 +90,9 @@ export type InputRequest = InputUploadRequest | InputClearRequest;
 /** User-facing message when an uploaded file is not a .json file (PRD §6.2). */
 export const UNSUPPORTED_TYPE_MESSAGE =
   "Only .json files can be uploaded. Please select a file with a .json extension.";
+
+/** User-facing message when the browser cannot read the chosen file. */
+export const UNREADABLE_FILE_MESSAGE = "The file could not be read. Select it again.";
 
 // ---------------------------------------------------------------------------
 // Size check for pasted / typed input (used by the Input panel — Task 04)
@@ -141,7 +144,12 @@ export async function readJsonFile(file: ReadableFile): Promise<FileReadResult> 
   }
 
   // 3. Read locally — no network.
-  const text = await file.text();
+  let text: string;
+  try {
+    text = await file.text();
+  } catch {
+    return { kind: "rejected", reason: "unreadable", message: UNREADABLE_FILE_MESSAGE };
+  }
 
   // 4. Post-read byte size check (guards against compressed/incorrect metadata).
   const byteSize = getEncodedByteSize(text);

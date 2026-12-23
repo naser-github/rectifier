@@ -108,3 +108,38 @@ test("rejects a paste that passes 10 MB and keeps document and result", async ({
   expect(await inputEditor(page).innerText()).toBe(before);
   expect(await resultEditor(page).innerText()).toBe(result);
 });
+
+test("shows the message of a rejected upload and keeps the input", async ({ page }) => {
+  await page.goto("/");
+  await expect(button(page, "Beautify")).toBeEnabled();
+  const before = await inputEditor(page).innerText();
+
+  await page
+    .locator('input[type="file"]')
+    .first()
+    .setInputFiles({
+      name: "notes.txt",
+      mimeType: "text/plain",
+      buffer: Buffer.from("a"),
+    });
+
+  await expect(page.getByRole("alert")).toContainText("Only .json files");
+  expect(await inputEditor(page).innerText()).toBe(before);
+});
+
+test("starts the worker again after a crash", async ({ page }) => {
+  await page.goto("/");
+  await expect(button(page, "Minify")).toBeEnabled();
+  const [worker] = page.workers();
+  if (!worker) throw new Error("worker missing");
+  await worker.evaluate(() => {
+    setTimeout(() => {
+      throw new Error("forced crash");
+    });
+  });
+  await expect.poll(() => page.workers()).not.toContain(worker);
+
+  await button(page, "Minify").click();
+
+  await expect(resultEditor(page)).toContainText('{"name":"John"');
+});

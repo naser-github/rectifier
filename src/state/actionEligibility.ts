@@ -1,4 +1,4 @@
-import type { WorkspaceState } from "../domain/workspace";
+import { VALIDATION_FAILED_MESSAGE, type WorkspaceState } from "../domain/workspace";
 
 export type ActionId =
   | "beautify"
@@ -52,6 +52,10 @@ function getFormatConversionEligibility(state: WorkspaceState): ActionEligibilit
     return { enabled: false, reason: "Paste JSON first." };
   }
 
+  if (state.validationState === "failed") {
+    return { enabled: false, reason: VALIDATION_FAILED_MESSAGE };
+  }
+
   if (state.validationState !== "validated") {
     return { enabled: false, reason: "Waiting for validation…" };
   }
@@ -72,6 +76,10 @@ function getRepairJsonEligibility(state: WorkspaceState): ActionEligibility {
       enabled: false,
       reason: "Paste JSON first.",
     };
+  }
+
+  if (state.validationState === "failed") {
+    return { enabled: false, reason: VALIDATION_FAILED_MESSAGE };
   }
 
   if (state.validationState !== "validated") {
@@ -112,6 +120,10 @@ function getResultActionEligibility(state: WorkspaceState): ActionEligibility {
 function getSchemaCheckEligibility(state: WorkspaceState): ActionEligibility {
   if (!state.input) {
     return { enabled: false, reason: "Paste JSON first." };
+  }
+
+  if (state.validationState === "failed") {
+    return { enabled: false, reason: VALIDATION_FAILED_MESSAGE };
   }
 
   if (state.validationState !== "validated") {

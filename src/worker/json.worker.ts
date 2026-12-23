@@ -26,6 +26,8 @@ export interface WorkerStep {
 
 export const createInitialWorkerState = (): WorkerState => ({ source: null });
 
+const REQUEST_FAILED_MESSAGE = "This request could not be completed. Try again.";
+
 /**
  * Pure, exported request handler. It owns revision/job state and delegates all
  * repair decisions to the pure engine. It is unit-testable without a real
@@ -35,6 +37,18 @@ export const handleWorkerRequest = (
   state: WorkerState,
   request: WorkerRequest,
 ): WorkerStep => {
+  try {
+    return runRequest(state, request);
+  } catch {
+    // Every request gets an answer, also when the work on it throws.
+    return {
+      response: { id: request.id, kind: "failed", message: REQUEST_FAILED_MESSAGE },
+      state,
+    };
+  }
+};
+
+const runRequest = (state: WorkerState, request: WorkerRequest): WorkerStep => {
   switch (request.kind) {
     case "set-source":
       return handleSetSource(request);

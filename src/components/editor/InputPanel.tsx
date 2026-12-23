@@ -103,6 +103,10 @@ function getStatusText({
     return "No input";
   }
 
+  if (validationState === "failed") {
+    return "Check failed";
+  }
+
   if (isExample) {
     return "Example JSON";
   }
