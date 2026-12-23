@@ -185,7 +185,7 @@ describe("workspaceReducer — SET_INPUT", () => {
     expect(state.mobilePanel).toBe("schema");
   });
 
-  it("preserves schema text and diagnostics", () => {
+  it("preserves schema text and drops the old verdict", () => {
     const dirty: WorkspaceState = {
       ...INITIAL_WORKSPACE_STATE,
       schemaText: '{"type":"object"}',
@@ -199,8 +199,8 @@ describe("workspaceReducer — SET_INPUT", () => {
     });
 
     expect(state.schemaText).toBe('{"type":"object"}');
-    expect(state.schemaDiagnostics).toHaveLength(1);
-    expect(state.schemaDiagnostics[0]?.code).toBe("schema-error");
+    expect(state.schemaDiagnostics).toHaveLength(0);
+    expect(state.schemaStatus).toBe("not-checked");
   });
 
   it("increments revision monotonically on repeated SET_INPUT", () => {
@@ -531,6 +531,7 @@ describe("workspaceReducer — CLEAR_WORKSPACE", () => {
       repairAnalysis: aRepairAnalysis(),
       repairValidation: null,
       schemaText: '{"type":"object"}',
+      schemaStatus: "invalid",
       schemaDiagnostics: [aDiagnostic({ code: "schema-error" })],
       mobilePanel: "schema",
     };
@@ -558,6 +559,7 @@ describe("workspaceReducer — CLEAR_INPUT", () => {
       result: aResult(),
       repairState: "ready",
       schemaText: '{"type":"object"}',
+      schemaStatus: "invalid",
       schemaDiagnostics: [aDiagnostic({ code: "schema-error" })],
       mobilePanel: "schema",
     };
@@ -574,9 +576,9 @@ describe("workspaceReducer — CLEAR_INPUT", () => {
     expect(state.result).toBeNull();
     expect(state.repairState).toBe("idle");
     expect(state.repairAnalysis).toBeNull();
-    // Schema and panel preserved
+    // Schema text and panel preserved
     expect(state.schemaText).toBe('{"type":"object"}');
-    expect(state.schemaDiagnostics).toHaveLength(1);
+    expect(state.schemaDiagnostics).toHaveLength(0);
     expect(state.mobilePanel).toBe("schema");
   });
 });

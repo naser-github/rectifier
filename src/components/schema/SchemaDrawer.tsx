@@ -1,19 +1,21 @@
 import { Upload, X } from "lucide-react";
 import { useCallback, useRef, type ReactNode } from "react";
 import type { Diagnostic } from "../../domain/diagnostics";
+import type { SchemaStatus } from "../../domain/workspace";
 import { DisabledReason } from "../ui/DisabledReason";
 import { IconButton } from "../ui/IconButton";
-import { readJsonFile } from "../../lib/files";
 import { cn } from "../../lib/cn";
 
 interface SchemaDrawerProps {
   readonly open: boolean;
   readonly schemaText: string;
+  readonly schemaStatus: SchemaStatus;
   readonly schemaDiagnostics: readonly Diagnostic[];
   readonly eligible: boolean;
   readonly eligibilityReason: string;
   readonly onToggle: () => void;
   readonly onSchemaTextChange: (text: string) => void;
+  readonly onSchemaUpload: (file: File) => void;
   readonly onCheckSchema: () => void;
   readonly onClear: () => void;
 }
@@ -21,11 +23,13 @@ interface SchemaDrawerProps {
 export function SchemaDrawer({
   open,
   schemaText,
+  schemaStatus,
   schemaDiagnostics,
   eligible,
   eligibilityReason,
   onToggle,
   onSchemaTextChange,
+  onSchemaUpload,
   onCheckSchema,
   onClear,
 }: SchemaDrawerProps): ReactNode {
@@ -40,15 +44,11 @@ export function SchemaDrawer({
       const file = e.target.files?.[0];
       if (!file) return;
 
-      void readJsonFile(file).then((result) => {
-        if (result.kind === "accepted") {
-          onSchemaTextChange(result.text);
-        }
-      });
+      onSchemaUpload(file);
 
       e.target.value = "";
     },
-    [onSchemaTextChange],
+    [onSchemaUpload],
   );
 
   return (
@@ -138,7 +138,10 @@ export function SchemaDrawer({
             </div>
           )}
 
-          {schemaDiagnostics.length === 0 && schemaText && (
+          {schemaStatus === "not-checked" && schemaText && (
+            <p className="mt-3 text-[11px] text-muted">Not checked yet.</p>
+          )}
+          {schemaStatus === "valid" && (
             <p className="mt-3 text-[11px] text-muted">
               JSON is valid against the schema.
             </p>

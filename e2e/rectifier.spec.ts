@@ -23,7 +23,9 @@ test.describe("Rectifier user flows", () => {
     await page.locator("button", { hasText: "Beautify" }).click();
 
     // Result panel should show beautified content
-    await expect(page.getByText('"Alice"')).toBeVisible({ timeout: 10000 });
+    await expect(page.locator(".cm-content").nth(1)).toContainText('"name": "Alice"', {
+      timeout: 10000,
+    });
   });
 
   // ---- 2. Upload invalid JSON and focus first error ----
@@ -114,8 +116,10 @@ test.describe("Rectifier user flows", () => {
     await page.locator("button", { hasText: "Convert" }).click();
     await page.locator("button", { hasText: /csv/i }).click();
 
-    // Result area should contain CSV row (the full CSV line is unique to the result)
-    await expect(page.getByText(/Alice.*1205/)).toBeVisible({ timeout: 10000 });
+    // Result area should contain CSV row
+    await expect(page.locator(".cm-content").nth(1)).toContainText(/Alice.*1205/, {
+      timeout: 10000,
+    });
   });
 
   // ---- 7. Run Schema Check from separate drawer ----

@@ -2,7 +2,6 @@ import { Upload, X } from "lucide-react";
 import type { ReactNode } from "react";
 import type { Diagnostic, SourcePosition } from "../../domain/diagnostics";
 import type { ValidationState } from "../../domain/workspace";
-import { DisabledReason } from "../ui/DisabledReason";
 import { IconButton } from "../ui/IconButton";
 import { Panel } from "../ui/Panel";
 import { InputEditor, type InputEditorHandle } from "./InputEditor";
@@ -16,6 +15,7 @@ interface InputPanelProps {
   readonly sizeError: string | null;
   readonly editorRef?: React.RefObject<InputEditorHandle | null>;
   readonly onInputChange: (text: string) => void;
+  readonly onOversizeInput?: () => void;
   readonly onUpload: () => void;
   readonly onClear: () => void;
   readonly onFocusLocation?: (position: SourcePosition) => void;
@@ -30,6 +30,7 @@ export function InputPanel({
   sizeError,
   editorRef,
   onInputChange,
+  onOversizeInput,
   onUpload,
   onClear,
 }: InputPanelProps): ReactNode {
@@ -64,15 +65,14 @@ export function InputPanel({
       }
     >
       <div className="relative min-h-0 flex-1 bg-white/50">
-        <DisabledReason reason={sizeError ?? ""} className="absolute inset-0 z-10">
-          <InputEditor
-            key={documentGeneration}
-            ref={editorRef}
-            value={input}
-            onChange={onInputChange}
-            diagnostics={diagnostics}
-          />
-        </DisabledReason>
+        <InputEditor
+          key={documentGeneration}
+          ref={editorRef}
+          value={input}
+          onChange={onInputChange}
+          onOversize={onOversizeInput}
+          diagnostics={diagnostics}
+        />
       </div>
     </Panel>
   );

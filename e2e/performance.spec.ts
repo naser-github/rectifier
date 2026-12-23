@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { writeFile } from "node:fs/promises";
 import type { BrowserContext } from "@playwright/test";
 import type { Page } from "@playwright/test";
 import { generateSmallObjectArray } from "../tests/fixtures/createLargeJson";
@@ -59,6 +60,17 @@ test.describe("Large file and responsiveness", () => {
       mimeType: "application/json",
       buffer: Buffer.from(text, "utf-8"),
     });
+  }
+
+  /**
+   * The sample already reads "valid", so wait until the editor holds the upload;
+   * only then does the status speak about it.
+   */
+  async function expectUploadedValid(page: Page, start: string, timeout: number) {
+    await expect(page.locator(".cm-content").first()).toContainText(start, {
+      timeout,
+    });
+    await expect(page.getByText("JSON is valid")).toBeVisible({ timeout });
   }
 
   async function startLongTaskMonitor(page: Page) {
@@ -153,7 +165,7 @@ test.describe("Large file and responsiveness", () => {
     });
 
     // Wait for validation to complete
-    await expect(page.getByText("JSON is valid")).toBeVisible({ timeout: 30000 });
+    await expectUploadedValid(page, '[{"k":0,', 30000);
   });
 
   test("completes validation for a 5 MB valid file", async ({ page }) => {
@@ -172,7 +184,7 @@ test.describe("Large file and responsiveness", () => {
       buffer,
     });
 
-    await expect(page.getByText("JSON is valid")).toBeVisible({ timeout: 60000 });
+    await expectUploadedValid(page, '[{"k":0,', 60000);
   });
 
   test("completes validation for a 10 MB valid file within budget", async ({
@@ -186,7 +198,7 @@ test.describe("Large file and responsiveness", () => {
 
     const start = Date.now();
     await uploadJson(page, text);
-    await expect(page.getByText("JSON is valid")).toBeVisible({ timeout: 60000 });
+    await expectUploadedValid(page, '[{"k":0,', 60000);
     const elapsed = Date.now() - start;
     console.log(`10 MB validation elapsed: ${String(elapsed)} ms`);
 
@@ -250,9 +262,15 @@ test.describe("Large file and responsiveness", () => {
     await page.goto("/");
 
     const text = generateJson(10 * 1024 * 1024);
-    await uploadJson(page, text);
+    // From a file on disk: an in-memory upload is decoded by Playwright on the
+    // page's main thread and would count as a long task of the app.
+    const path = test.info().outputPath("large.json");
+    await writeFile(path, text);
     await startLongTaskMonitor(page);
-    await expect(page.getByText("JSON is valid")).toBeVisible({ timeout: 60000 });
+    const chooser = page.waitForEvent("filechooser");
+    await page.getByRole("button", { name: "Upload JSON" }).click();
+    await (await chooser).setFiles(path);
+    await expectUploadedValid(page, '[{"k":0,', 60000);
     const maxLongTaskMs = await stopLongTaskMonitor(page);
     console.log(
       `Max main-thread long task after upload: ${String(Math.round(maxLongTaskMs))} ms`,
@@ -267,7 +285,7 @@ test.describe("Large file and responsiveness", () => {
 
     const text = generateJson(10 * 1024 * 1024);
     await uploadJson(page, text);
-    await expect(page.getByText("JSON is valid")).toBeVisible({ timeout: 60000 });
+    await expectUploadedValid(page, '[{"k":0,', 60000);
 
     const heapUsedBytes = await getJsHeapUsedSize(context, page);
     console.log(
@@ -303,7 +321,7 @@ test.describe("Large file and responsiveness", () => {
 
     const { text } = generateSmallObjectArray(10 * 1024 * 1024);
     await uploadJson(page, text);
-    await expect(page.getByText("JSON is valid")).toBeVisible({ timeout: 60000 });
+    await expectUploadedValid(page, text.slice(0, 20), 60000);
     const beautify = page.locator("button", { hasText: "Beautify" });
     await expect(beautify).toBeEnabled({ timeout: 60000 });
 

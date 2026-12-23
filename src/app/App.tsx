@@ -13,7 +13,6 @@ import { MobileWorkspaceTabs } from "../components/layout/MobileWorkspaceTabs";
 import { Workspace } from "../components/layout/Workspace";
 import { ResultPanel } from "../components/result/ResultPanel";
 import { SchemaDrawer } from "../components/schema/SchemaDrawer";
-import { readJsonFile } from "../lib/files";
 import { InputPanel } from "../components/editor/InputPanel";
 import type { InputEditorHandle } from "../components/editor/InputEditor";
 import { TooltipProvider } from "../components/ui/Tooltip";
@@ -88,9 +87,8 @@ function RectifierApp({ workerClient }: { readonly workerClient: WorkerClient })
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [schemaOpen, setSchemaOpen] = useState(false);
-  const [schemaText, setSchemaText] = useState("");
   const [mobileTab, setMobileTab] = useState<MobileTab>("input");
-  const { resultError } = controller.state;
+  const { resultError, schemaText } = controller.state;
   const [seenError, setSeenError] = useState(resultError);
   // On phones the error lives on the Result tab, so a new one opens it.
   if (resultError !== seenError) {
@@ -111,11 +109,7 @@ function RectifierApp({ workerClient }: { readonly workerClient: WorkerClient })
       const file = e.target.files?.[0];
       if (!file) return;
 
-      void readJsonFile(file).then((result) => {
-        if (result.kind === "accepted") {
-          controller.handleUpload(result.text);
-        }
-      });
+      controller.handleFileUpload(file);
 
       e.target.value = "";
     },
@@ -155,6 +149,7 @@ function RectifierApp({ workerClient }: { readonly workerClient: WorkerClient })
                 sizeError={controller.state.sizeError}
                 editorRef={editorRef}
                 onInputChange={controller.handleInputChange}
+                onOversizeInput={controller.handleInputRejected}
                 onUpload={handleUploadClick}
                 onClear={controller.handleClear}
                 onFocusLocation={handleFocusLocation}
@@ -246,9 +241,11 @@ function RectifierApp({ workerClient }: { readonly workerClient: WorkerClient })
             />
           ) : (
             <p className="text-sm font-semibold text-muted">
-              {controller.state.eligibility === null
-                ? "Checking JSON\u2026"
-                : "JSON is valid. Validation runs automatically."}
+              {controller.state.input === ""
+                ? "Paste or upload JSON to start."
+                : controller.state.eligibility === null
+                  ? "Checking JSON\u2026"
+                  : "JSON is valid. Validation runs automatically."}
             </p>
           )}
         </section>
@@ -256,6 +253,7 @@ function RectifierApp({ workerClient }: { readonly workerClient: WorkerClient })
         <SchemaDrawer
           open={schemaOpen}
           schemaText={schemaText}
+          schemaStatus={controller.state.schemaStatus}
           schemaDiagnostics={controller.state.schemaDiagnostics}
           eligible={getActionEligibility(controller.state, "schema-check").enabled}
           eligibilityReason={
@@ -264,12 +262,13 @@ function RectifierApp({ workerClient }: { readonly workerClient: WorkerClient })
           onToggle={() => {
             setSchemaOpen(!schemaOpen);
           }}
-          onSchemaTextChange={setSchemaText}
+          onSchemaTextChange={controller.handleSchemaChange}
+          onSchemaUpload={controller.handleSchemaUpload}
           onCheckSchema={() => {
             processing.validateSchema(schemaText);
           }}
           onClear={() => {
-            setSchemaText("");
+            controller.handleSchemaChange("");
           }}
         />
       </div>

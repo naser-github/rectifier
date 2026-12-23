@@ -1,8 +1,13 @@
 import { get, set, del } from "idb-keyval";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { INITIAL_WORKSPACE_STATE, type WorkspaceState } from "../domain/workspace";
+import type { StoredWorkspace, WorkspaceState } from "../domain/workspace";
 import { SAMPLE_JSON } from "../lib/sampleJson";
 import { getEncodedByteSize } from "../lib/size";
+import {
+  parseStoredWorkspace,
+  restoreWorkspace,
+  toStoredWorkspace,
+} from "./storedWorkspace";
 
 const STORAGE_KEY = "rectifier-workspace";
 // A reload can abort a database write that has just started. localStorage is
@@ -30,14 +35,27 @@ const hasClearedMarker = (): boolean => {
 };
 
 /** A Clear that did not reach the database wins over the older saved record. */
-const clearedResult = (saved: WorkspaceState | undefined): LoadResult => ({
+const clearedResult = (saved: StoredWorkspace | null): LoadResult => ({
   kind: "saved",
-  state: {
-    ...INITIAL_WORKSPACE_STATE,
-    isCleared: true,
-    revision: (saved?.revision ?? 0) + 1,
+  state: restoreWorkspace({
+    input: "",
+    result: null,
     schemaText: saved?.schemaText ?? "",
-  },
+    isExample: false,
+    isCleared: true,
+  }),
+});
+
+const firstVisitResult = (schemaText = ""): LoadResult => ({
+  kind: "first-visit",
+  isExample: true,
+  state: restoreWorkspace({
+    input: SAMPLE_JSON,
+    result: null,
+    schemaText,
+    isExample: true,
+    isCleared: false,
+  }),
 });
 
 export type LoadResult =
@@ -55,7 +73,10 @@ export interface PersistenceAPI {
   readonly loadResult: LoadResult | null;
   readonly loadError: boolean;
   readonly clearSaved: () => Promise<void>;
-  /** Call on a real user edit; saving stays off after `clearSaved` until then. */
+  /**
+   * Call on a real user edit. Saving stays off until then after `clearSaved`
+   * and after a failed load.
+   */
   readonly markEdited: () => void;
   readonly save: (state: WorkspaceState) => void;
 }
@@ -64,7 +85,8 @@ export interface PersistenceAPI {
  * Loads the saved workspace on mount and provides debounced save and clear.
  *
  * - On mount, checks IndexedDB for a saved workspace.
- * - If found, restores it as a "saved" workspace.
+ * - If found, checks the record and restores it as a "saved" workspace.
+ * - If the read fails, shows the sample but saves nothing before a real edit.
  * - If not found, sets the first-visit sample marked as `isExample`.
  * - `save()` debounces writes to IndexedDB so only the latest state is
  *   persisted after an idle delay. A cleared input is written at once.
@@ -76,6 +98,7 @@ export interface PersistenceAPI {
 export function useWorkspacePersistence(): PersistenceAPI {
   const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const isSuspendedRef = useRef(false);
+  const hasEditedRef = useRef(false);
   const clearCountRef = useRef(0);
   const runningWriteRef = useRef<Promise<void> | null>(null);
   const [loadResult, setLoadResult] = useState<LoadResult | null>(null);
@@ -85,43 +108,25 @@ export function useWorkspacePersistence(): PersistenceAPI {
   useEffect(() => {
     let cancelled = false;
 
-    get<WorkspaceState>(STORAGE_KEY)
-      .then((saved) => {
+    get<unknown>(STORAGE_KEY)
+      .then((record) => {
         if (cancelled) return;
 
+        const saved = parseStoredWorkspace(record);
         if (hasClearedMarker() && !saved?.isCleared) {
           setLoadResult(clearedResult(saved));
-        } else if (saved?.input || saved?.isCleared) {
-          setLoadResult({ kind: "saved", state: saved });
+        } else if (saved !== null && (saved.input !== "" || saved.isCleared)) {
+          setLoadResult({ kind: "saved", state: restoreWorkspace(saved) });
         } else {
-          setLoadResult({
-            kind: "first-visit",
-            isExample: true,
-            state: {
-              ...INITIAL_WORKSPACE_STATE,
-              input: SAMPLE_JSON,
-              inputSize: SAMPLE_JSON.length,
-            },
-          });
+          setLoadResult(firstVisitResult(saved?.schemaText));
         }
       })
       .catch(() => {
         if (cancelled) return;
+        // The saved record is unknown, so only a real edit may replace it
+        if (!hasEditedRef.current) isSuspendedRef.current = true;
         setLoadError(true);
-        if (hasClearedMarker()) {
-          setLoadResult(clearedResult(undefined));
-          return;
-        }
-        // Fall back to first-visit sample when storage is unavailable
-        setLoadResult({
-          kind: "first-visit",
-          isExample: true,
-          state: {
-            ...INITIAL_WORKSPACE_STATE,
-            input: SAMPLE_JSON,
-            inputSize: SAMPLE_JSON.length,
-          },
-        });
+        setLoadResult(hasClearedMarker() ? clearedResult(null) : firstVisitResult());
       });
 
     return () => {
@@ -149,6 +154,9 @@ export function useWorkspacePersistence(): PersistenceAPI {
     }
   }, []);
 
+  // A save still waiting belongs to the unmounted workspace
+  useEffect(() => cancelPendingSave, [cancelPendingSave]);
+
   // Debounced save
   const save = useCallback(
     (state: WorkspaceState): void => {
@@ -175,7 +183,7 @@ export function useWorkspacePersistence(): PersistenceAPI {
 
       const write = (): void => {
         void enqueueWrite(async () => {
-          await set(STORAGE_KEY, { ...state, lastValidJson: null });
+          await set(STORAGE_KEY, toStoredWorkspace(state));
           dropMarker();
         });
       };
@@ -202,6 +210,7 @@ export function useWorkspacePersistence(): PersistenceAPI {
   }, [cancelPendingSave, enqueueWrite]);
 
   const markEdited = useCallback((): void => {
+    hasEditedRef.current = true;
     isSuspendedRef.current = false;
   }, []);
 

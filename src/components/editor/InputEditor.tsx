@@ -51,6 +51,7 @@ import {
   firstConfirmedError,
   type ErrorRange,
 } from "./errorDecorations";
+import { exceedsSizeLimit, MAX_INPUT_BYTES } from "../../lib/size";
 
 // CSS variable holding the red accent — defined in src/styles/global.css :root.
 // Using the variable keeps the token in one place and avoids a global.css edit.
@@ -175,6 +176,8 @@ export interface InputEditorProps {
   readonly value: string;
   readonly onChange: (text: string) => void;
   readonly diagnostics: readonly Diagnostic[];
+  /** An edit was refused because the document would pass 10 MB. */
+  readonly onOversize?: (() => void) | undefined;
 }
 
 export interface InputEditorHandle {
@@ -187,7 +190,7 @@ export interface InputEditorHandle {
 // ---------------------------------------------------------------------------
 
 export const InputEditor = forwardRef<InputEditorHandle, InputEditorProps>(
-  function InputEditor({ value, onChange, diagnostics }, ref) {
+  function InputEditor({ value, onChange, diagnostics, onOversize }, ref) {
     const containerRef = useRef<HTMLDivElement>(null);
     const viewRef = useRef<EditorView | null>(null);
     const suppressChangeRef = useRef(false);
@@ -200,9 +203,11 @@ export const InputEditor = forwardRef<InputEditorHandle, InputEditorProps>(
 
     // Keep onChange in a ref so the ViewPlugin closure is always current.
     const onChangeRef = useRef(onChange);
+    const onOversizeRef = useRef(onOversize);
     useEffect(() => {
       onChangeRef.current = onChange;
-    }, [onChange]);
+      onOversizeRef.current = onOversize;
+    }, [onChange, onOversize]);
 
     // -----------------------------------------------------------------------
     // Mount the EditorView once and destroy it on unmount.
@@ -229,6 +234,15 @@ export const InputEditor = forwardRef<InputEditorHandle, InputEditorProps>(
               EditorState.readOnly.of(isLargeInput),
               EditorView.editable.of(!isLargeInput),
             ]),
+            // Refused before the document changes, so nothing is lost
+            EditorState.transactionFilter.of((tr) => {
+              // One UTF-16 unit is at most 3 UTF-8 bytes: skip the string copy
+              // for documents that cannot pass the limit.
+              if (!tr.docChanged || tr.newDoc.length * 3 <= MAX_INPUT_BYTES) return tr;
+              if (!exceedsSizeLimit(tr.newDoc.toString())) return tr;
+              onOversizeRef.current?.();
+              return [];
+            }),
             makeOnChangePlugin((text) => {
               if (suppressChangeRef.current) {
                 return;

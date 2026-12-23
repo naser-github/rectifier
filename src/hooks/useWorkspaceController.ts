@@ -10,7 +10,8 @@ import { workspaceReducer } from "../state/workspaceReducer";
 import type { WorkerClient } from "./useWorkerClient";
 import type { LoadResult } from "./useWorkspacePersistence";
 import { useWorkspacePersistence } from "./useWorkspacePersistence";
-import { checkPasteSize } from "../lib/files";
+import { readJsonFile } from "../lib/files";
+import { exceedsSizeLimit } from "../lib/size";
 
 const DEBOUNCE_MS = 300;
 
@@ -26,7 +27,10 @@ export interface WorkspaceController {
   readonly requestTree: (text: string) => void;
   readonly dispatch: React.Dispatch<WorkspaceAction>;
   readonly handleInputChange: (text: string) => void;
-  readonly handleUpload: (text: string) => void;
+  readonly handleInputRejected: () => void;
+  readonly handleFileUpload: (file: File) => void;
+  readonly handleSchemaChange: (text: string) => void;
+  readonly handleSchemaUpload: (file: File) => void;
   readonly handleResultEdit: (result: ResultDocument) => void;
   readonly handleClear: () => void;
   readonly clearSaved: () => Promise<void>;
@@ -37,7 +41,7 @@ export interface WorkspaceController {
 /**
  * Orchestrates the workspace reducer, worker validation, and persistence.
  *
- * - Manages input changes (debounced typing, immediate upload).
+ * - Manages input changes (debounced typing, immediate upload and restore).
  * - Connects worker validation responses to the reducer.
  * - Persists the latest workspace after an idle delay.
  * - Restores a saved workspace or loads the first-visit sample on mount.
@@ -47,8 +51,15 @@ export function useWorkspaceController(client: WorkerClient): WorkspaceControlle
   const { loadResult, loadError, clearSaved, markEdited, save } =
     useWorkspacePersistence();
 
-  const debounceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const loadedRef = useRef(false);
+  // Typed input waits for a pause; other new documents are checked at once.
+  const isTypedRef = useRef(false);
+  // A newer action on a document makes an earlier file read obsolete.
+  const inputReadRef = useRef(0);
+  const schemaReadRef = useRef(0);
+  // What the user changed before the saved workspace arrived must stay.
+  const hasInputEditRef = useRef(false);
+  const schemaEditRef = useRef<string | null>(null);
   const pendingEditedResultValidationIdRef = useRef<string | null>(null);
 
   const [tree, setTree] = useState<ResultTree | null>(null);
@@ -63,19 +74,25 @@ export function useWorkspaceController(client: WorkerClient): WorkspaceControlle
     if (!loadResult || loadedRef.current) return;
     loadedRef.current = true;
 
-    if (loadResult.kind === "saved") {
-      dispatch({ type: "SET_LOADED_STATE", state: loadResult.state });
-    } else {
-      // First visit — load sample with isExample: true
-      dispatch({
-        type: "SET_INPUT",
-        text: loadResult.state.input,
-        isUpload: true,
-      });
-      // Mark the input as the example
-      dispatch({ type: "SET_EXAMPLE" });
+    const loaded = loadResult.state;
+    const editedSchema = schemaEditRef.current;
+    if (hasInputEditRef.current) {
+      if (editedSchema === null) {
+        dispatch({ type: "SET_SCHEMA_TEXT", text: loaded.schemaText });
+      }
+      return;
     }
-  }, [loadResult]);
+
+    isTypedRef.current = false;
+    dispatch({
+      type: "SET_LOADED_STATE",
+      state: { ...loaded, schemaText: editedSchema ?? loaded.schemaText },
+    });
+    // Whether an edited result was invalid is not saved, so check it again
+    if (loaded.result?.format === "json") {
+      pendingEditedResultValidationIdRef.current = client.validateResult(loaded.result);
+    }
+  }, [loadResult, client]);
 
   // -----------------------------------------------------------------------
   // Wire worker responses to the reducer
@@ -147,85 +164,102 @@ export function useWorkspaceController(client: WorkerClient): WorkspaceControlle
   }, [client]);
 
   // -----------------------------------------------------------------------
-  // Send input to the worker for validation
+  // Send each new input document to the worker for validation
   // -----------------------------------------------------------------------
-  const sendToWorker = useCallback(
-    (text: string): void => {
+  useEffect(() => {
+    if (state.input === "") return;
+
+    const send = (): void => {
       // Dispatch SET_VALIDATING so UI can show "Checking…"
       dispatch({ type: "SET_VALIDATING" });
-      client.setSource({ revision: state.revision + 1, text });
-    },
-    [client, state.revision],
-  );
+      client.setSource({ revision: state.revision, text: state.input });
+    };
+    if (!isTypedRef.current) {
+      send();
+      return;
+    }
+    const timer = setTimeout(send, DEBOUNCE_MS);
+    return () => {
+      clearTimeout(timer);
+    };
+  }, [client, state.revision, state.input]);
+
+  /** Running jobs belong to the old input, and so does a running file read. */
+  const startInputEdit = useCallback((): void => {
+    inputReadRef.current += 1;
+    hasInputEditRef.current = true;
+    client.invalidate();
+    markEdited();
+  }, [client, markEdited]);
+
+  const handleInputRejected = useCallback((): void => {
+    dispatch({ type: "REJECT_INPUT" });
+  }, []);
 
   // -----------------------------------------------------------------------
   // Handle typed/pasted input (debounced)
   // -----------------------------------------------------------------------
   const handleInputChange = useCallback(
     (text: string): void => {
-      // Cancel pending debounce
-      if (debounceTimerRef.current !== null) {
-        clearTimeout(debounceTimerRef.current);
-        debounceTimerRef.current = null;
-      }
-      // Running jobs belong to the old input; drop them before the debounce wait
-      client.invalidate();
-      markEdited();
-
-      // Reject oversized input
-      const limitMessage = checkPasteSize(text);
-      if (limitMessage !== null) {
-        dispatch({
-          type: "SET_INPUT",
-          text,
-          isUpload: false,
-        });
+      if (exceedsSizeLimit(text)) {
+        handleInputRejected();
         return;
       }
-
+      startInputEdit();
+      isTypedRef.current = true;
       // Update the input immediately (clears dependent state)
       dispatch({ type: "SET_INPUT", text, isUpload: false });
-
-      // Debounce validation
-      debounceTimerRef.current = setTimeout(() => {
-        debounceTimerRef.current = null;
-        sendToWorker(text);
-      }, DEBOUNCE_MS);
     },
-    [client, markEdited, sendToWorker],
+    [handleInputRejected, startInputEdit],
   );
 
   // -----------------------------------------------------------------------
   // Handle file upload (immediate)
   // -----------------------------------------------------------------------
-  const handleUpload = useCallback(
-    (text: string): void => {
-      // Cancel pending debounce
-      if (debounceTimerRef.current !== null) {
-        clearTimeout(debounceTimerRef.current);
-        debounceTimerRef.current = null;
-      }
-
-      client.invalidate();
-      markEdited();
-      dispatch({ type: "SET_INPUT", text, isUpload: true });
-      sendToWorker(text);
+  const handleFileUpload = useCallback(
+    (file: File): void => {
+      const read = ++inputReadRef.current;
+      void readJsonFile(file).then((result) => {
+        if (read !== inputReadRef.current || result.kind !== "accepted") return;
+        startInputEdit();
+        isTypedRef.current = false;
+        dispatch({ type: "SET_INPUT", text: result.text, isUpload: true });
+      });
     },
-    [client, markEdited, sendToWorker],
+    [startInputEdit],
   );
 
   // -----------------------------------------------------------------------
   // Handle clear
   // -----------------------------------------------------------------------
   const handleClear = useCallback((): void => {
-    if (debounceTimerRef.current !== null) {
-      clearTimeout(debounceTimerRef.current);
-      debounceTimerRef.current = null;
-    }
-    client.invalidate();
-    markEdited();
+    startInputEdit();
     dispatch({ type: "CLEAR_INPUT" });
-  }, [client, markEdited]);
+  }, [startInputEdit]);
+
+  // -----------------------------------------------------------------------
+  // Schema text
+  // -----------------------------------------------------------------------
+  const handleSchemaChange = useCallback(
+    (text: string): void => {
+      schemaReadRef.current += 1;
+      schemaEditRef.current = text;
+      markEdited();
+      dispatch({ type: "SET_SCHEMA_TEXT", text });
+    },
+    [markEdited],
+  );
+
+  const handleSchemaUpload = useCallback(
+    (file: File): void => {
+      const read = ++schemaReadRef.current;
+      void readJsonFile(file).then((result) => {
+        if (read !== schemaReadRef.current || result.kind !== "accepted") return;
+        handleSchemaChange(result.text);
+      });
+    },
+    [handleSchemaChange],
+  );
 
   const handleResultEdit = useCallback(
     (result: ResultDocument): void => {
@@ -254,24 +288,16 @@ export function useWorkspaceController(client: WorkerClient): WorkspaceControlle
     }
   }, [state, save]);
 
-  // -----------------------------------------------------------------------
-  // Cleanup debounce on unmount
-  // -----------------------------------------------------------------------
-  useEffect(() => {
-    return () => {
-      if (debounceTimerRef.current !== null) {
-        clearTimeout(debounceTimerRef.current);
-      }
-    };
-  }, []);
-
   return {
     state,
     tree,
     requestTree,
     dispatch,
     handleInputChange,
-    handleUpload,
+    handleInputRejected,
+    handleFileUpload,
+    handleSchemaChange,
+    handleSchemaUpload,
     handleResultEdit,
     handleClear,
     clearSaved,

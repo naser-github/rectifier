@@ -42,5 +42,7 @@ export function isWithinSizeLimit(text: string): boolean {
  * 10 MB limit (i.e. > MAX_INPUT_BYTES). Complement of isWithinSizeLimit.
  */
 export function exceedsSizeLimit(text: string): boolean {
+  // One UTF-16 unit is at most 3 UTF-8 bytes, so most text needs no encoding.
+  if (text.length * 3 <= MAX_INPUT_BYTES) return false;
   return getEncodedByteSize(text) > MAX_INPUT_BYTES;
 }

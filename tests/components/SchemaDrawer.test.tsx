@@ -28,11 +28,13 @@ const renderWithTooltip = (ui: ReactNode) => render(ui, { wrapper: Wrapper });
 const baseProps = {
   open: true,
   schemaText: "",
+  schemaStatus: "not-checked" as const,
   schemaDiagnostics: [],
   eligible: true,
   eligibilityReason: "",
   onToggle: vi.fn(),
   onSchemaTextChange: vi.fn(),
+  onSchemaUpload: vi.fn(),
   onCheckSchema: vi.fn(),
   onClear: vi.fn(),
 };
@@ -84,9 +86,22 @@ describe("SchemaDrawer", () => {
   });
 
   it("shows valid message when schema passes and text exists", () => {
-    renderWithTooltip(<SchemaDrawer {...baseProps} schemaText='{"type":"object"}' />);
+    renderWithTooltip(
+      <SchemaDrawer
+        {...baseProps}
+        schemaText='{"type":"object"}'
+        schemaStatus="valid"
+      />,
+    );
 
     expect(screen.getByText("JSON is valid against the schema.")).toBeInTheDocument();
+  });
+
+  it("claims no verdict before a check", () => {
+    renderWithTooltip(<SchemaDrawer {...baseProps} schemaText='{"type":"object"}' />);
+
+    expect(screen.getByText("Not checked yet.")).toBeInTheDocument();
+    expect(screen.queryByText("JSON is valid against the schema.")).toBeNull();
   });
 
   it("disables Check Schema when not eligible", () => {

@@ -37,6 +37,15 @@ vi.mock("idb-keyval", () => ({
   },
 }));
 
+/** Only these parts of the workspace are stored. */
+const durable = (state: typeof INITIAL_WORKSPACE_STATE) => ({
+  input: state.input,
+  result: null,
+  schemaText: state.schemaText,
+  isExample: state.isExample,
+  isCleared: state.isCleared,
+});
+
 // ---------------------------------------------------------------------------
 // Suite
 // ---------------------------------------------------------------------------
@@ -94,7 +103,8 @@ describe("useWorkspacePersistence", () => {
     expect(result.current.loadResult?.kind).toBe("saved");
     if (result.current.loadResult?.kind === "saved") {
       expect(result.current.loadResult.state.input).toBe('{"saved":true}');
-      expect(result.current.loadResult.state.revision).toBe(3);
+      // Revisions count per session and are not saved
+      expect(result.current.loadResult.state.revision).toBe(1);
     }
   });
 
@@ -164,7 +174,7 @@ describe("useWorkspacePersistence", () => {
       vi.advanceTimersByTime(1500);
     });
 
-    expect(mockSet).toHaveBeenCalledWith("rectifier-workspace", state);
+    expect(mockSet).toHaveBeenCalledWith("rectifier-workspace", durable(state));
   });
 
   it("debounces multiple rapid saves, saving only the latest", async () => {
@@ -206,7 +216,7 @@ describe("useWorkspacePersistence", () => {
 
     // Should have saved only the second state (latest)
     expect(mockSet).toHaveBeenCalledTimes(1);
-    expect(mockSet).toHaveBeenCalledWith("rectifier-workspace", secondState);
+    expect(mockSet).toHaveBeenCalledWith("rectifier-workspace", durable(secondState));
   });
 
   it("does not persist large input and clears an old saved workspace", async () => {

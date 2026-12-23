@@ -106,7 +106,7 @@ describe("App", () => {
     expect(screen.getByRole("button", { name: "Upload JSON" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Clear input" })).toBeInTheDocument();
 
-    // Status tray shows checking state initially
-    expect(screen.getByText("Checking JSON…")).toBeInTheDocument();
+    // Nothing is loaded yet, so the tray is neutral
+    expect(screen.getByText("Paste or upload JSON to start.")).toBeInTheDocument();
   });
 });

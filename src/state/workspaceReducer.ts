@@ -1,10 +1,10 @@
 import {
   INITIAL_WORKSPACE_STATE,
-  MAX_INPUT_SIZE,
   SIZE_ERROR_MESSAGE,
   type WorkspaceAction,
   type WorkspaceState,
 } from "../domain/workspace";
+import { exceedsSizeLimit } from "../lib/size";
 
 export function workspaceReducer(
   state: WorkspaceState,
@@ -12,21 +12,20 @@ export function workspaceReducer(
 ): WorkspaceState {
   switch (action.type) {
     case "SET_INPUT": {
-      const inputSize = action.text.length;
-      const sizeError = inputSize > MAX_INPUT_SIZE ? SIZE_ERROR_MESSAGE : null;
+      if (exceedsSizeLimit(action.text)) {
+        return { ...state, sizeError: SIZE_ERROR_MESSAGE };
+      }
 
       return {
         ...INITIAL_WORKSPACE_STATE,
         input: action.text,
         revision: state.revision + 1,
-        inputSize,
-        sizeError,
+        inputSize: action.text.length,
         isExample: false,
         isCleared: action.text === "",
         inputGeneration: state.inputGeneration + (action.isUpload ? 1 : 0),
         resultGeneration: state.resultGeneration,
         schemaText: state.schemaText,
-        schemaDiagnostics: state.schemaDiagnostics,
         mobilePanel: state.mobilePanel,
       };
     }
@@ -40,9 +39,12 @@ export function workspaceReducer(
         inputGeneration: state.inputGeneration + 1,
         resultGeneration: state.resultGeneration,
         schemaText: state.schemaText,
-        schemaDiagnostics: state.schemaDiagnostics,
         mobilePanel: state.mobilePanel,
       };
+    }
+
+    case "REJECT_INPUT": {
+      return { ...state, sizeError: SIZE_ERROR_MESSAGE };
     }
 
     case "SET_VALIDATING": {
@@ -146,11 +148,20 @@ export function workspaceReducer(
     }
 
     case "SET_SCHEMA_TEXT": {
-      return { ...state, schemaText: action.text };
+      return {
+        ...state,
+        schemaText: action.text,
+        schemaStatus: "not-checked",
+        schemaDiagnostics: [],
+      };
     }
 
     case "SET_SCHEMA_DIAGNOSTICS": {
-      return { ...state, schemaDiagnostics: action.diagnostics };
+      return {
+        ...state,
+        schemaStatus: action.diagnostics.length === 0 ? "valid" : "invalid",
+        schemaDiagnostics: action.diagnostics,
+      };
     }
 
     case "SET_MOBILE_PANEL": {

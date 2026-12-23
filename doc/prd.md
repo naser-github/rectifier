@@ -318,6 +318,9 @@ The following prototype behaviors must not be copied:
 - Upload is shown as an icon button with a tooltip.
 - Files larger than 10 MB are rejected before processing.
 - The rejection message clearly explains the 10 MB limit.
+- The limit counts UTF-8 bytes. A typed or pasted edit that would pass it is
+  refused: the input and the result stay, and the Status and Error tray shows
+  the message.
 
 ### 6.3 Clear
 
@@ -356,6 +359,9 @@ The following prototype behaviors must not be copied:
 
 - Validation runs automatically after the user stops editing briefly.
 - Validation runs immediately after a file upload.
+- Empty input shows a neutral message, not a validation status.
+- A schema verdict belongs to the checked input and schema. After either one
+  changes, or after a reload, the schema shows as not checked.
 - Older validation jobs must not overwrite newer input results.
 - Validation reports all syntax errors that can be located reliably.
 - Uncertain follow-on errors must not be shown as confirmed errors.
@@ -628,6 +634,16 @@ users.
 - The saved workspace includes input, result, result format, and schema when
   used, unless the input is over the auto-save limit.
 - New saved work replaces the previous saved workspace.
+- Only the input, the result text and format, the schema text, the example
+  state, and the cleared state are saved. Validation results and schema
+  verdicts are computed again. A broken or old record is read as far as it is
+  usable and otherwise ignored.
+- A restored workspace and the first-visit sample are validated like any other
+  input, so the actions work right after a reload.
+- When the storage cannot be read, the sample is not saved over the unknown
+  record. Saving starts with the first real edit.
+- A workspace or file that loads slowly never replaces newer typing, Clear, or
+  a newer upload, for the input and for the schema.
 - After a reload, an invalid edited result comes back as text in Code view.
   Tree and Object ask the user to fix it first. The last valid version is not
   saved.

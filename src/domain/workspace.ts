@@ -5,6 +5,17 @@ import type { ResultDocument } from "./result";
 export type ValidationState = "idle" | "validating" | "validated";
 export type RepairState = "idle" | "analyzing" | "ready" | "accepted";
 export type MobilePanel = "input" | "result" | "schema";
+/** A verdict exists only after a check of the current input and schema. */
+export type SchemaStatus = "not-checked" | "valid" | "invalid";
+
+/** The durable part of the workspace: all that is saved in the browser. */
+export interface StoredWorkspace {
+  readonly input: string;
+  readonly result: Pick<ResultDocument, "action" | "format" | "text"> | null;
+  readonly schemaText: string;
+  readonly isExample: boolean;
+  readonly isCleared: boolean;
+}
 
 export interface WorkspaceState {
   readonly input: string;
@@ -36,6 +47,7 @@ export interface WorkspaceState {
   readonly repairValidation: { readonly valid: boolean; readonly id: string } | null;
 
   readonly schemaText: string;
+  readonly schemaStatus: SchemaStatus;
   readonly schemaDiagnostics: readonly Diagnostic[];
 
   readonly mobilePanel: MobilePanel;
@@ -44,6 +56,8 @@ export interface WorkspaceState {
 export type WorkspaceAction =
   | { readonly type: "SET_INPUT"; readonly text: string; readonly isUpload: boolean }
   | { readonly type: "CLEAR_INPUT" }
+  /** An edit that would pass the size limit; the document did not change. */
+  | { readonly type: "REJECT_INPUT" }
   | { readonly type: "SET_VALIDATING" }
   | {
       readonly type: "SET_VALIDATION";
@@ -86,7 +100,8 @@ export type WorkspaceAction =
 
 export const MAX_INPUT_SIZE = 10 * 1024 * 1024; // 10 MB
 
-export const SIZE_ERROR_MESSAGE = "File exceeds 10 MB limit.";
+export const SIZE_ERROR_MESSAGE =
+  "Input larger than 10 MB is not supported. Reduce the size and try again.";
 
 export const INITIAL_WORKSPACE_STATE: WorkspaceState = {
   input: "",
@@ -112,6 +127,7 @@ export const INITIAL_WORKSPACE_STATE: WorkspaceState = {
   repairValidation: null,
 
   schemaText: "",
+  schemaStatus: "not-checked",
   schemaDiagnostics: [],
 
   mobilePanel: "input",
