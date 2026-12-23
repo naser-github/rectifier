@@ -54,6 +54,7 @@ const createFakeClient = () => {
     ),
     validateResult: vi.fn<(result: ResultDocument) => string>(() => "job-validation"),
     format: vi.fn(() => "job-format"),
+    invalidate: vi.fn(),
     convert: vi.fn(() => "job-convert"),
     validateSchema: vi.fn(() => "job-schema"),
     setSource: vi.fn(() => "job-source"),

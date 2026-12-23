@@ -29,6 +29,14 @@ export function ResultPanel({
   const [viewMode, setViewMode] = useState<ViewMode>("code");
   const [copied, setCopied] = useState(false);
   const download = useDownload();
+  const errorMessage = resultError !== null && (
+    <p
+      role="alert"
+      className="border-t border-line bg-white/70 px-3 py-2 text-xs font-semibold text-red-accent"
+    >
+      {resultError}
+    </p>
+  );
 
   if (!result) {
     return (
@@ -41,6 +49,7 @@ export function ResultPanel({
             </p>
           </div>
         </div>
+        {errorMessage}
       </Panel>
     );
   }
@@ -121,11 +130,7 @@ export function ResultPanel({
       )}
       {viewMode === "tree" && isJson && <TreeResultView json={result.text} />}
       {viewMode === "object" && isJson && <ObjectResultView json={result.text} />}
-      {resultError !== null && (
-        <p className="border-t border-line bg-white/70 px-3 py-2 text-xs font-semibold text-red-accent">
-          {resultError}
-        </p>
-      )}
+      {errorMessage}
     </Panel>
   );
 }

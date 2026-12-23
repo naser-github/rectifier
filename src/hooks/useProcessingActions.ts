@@ -1,4 +1,5 @@
 import { useCallback } from "react";
+import type { WorkspaceAction } from "../domain/workspace";
 import type { WorkerClient } from "./useWorkerClient";
 
 export interface ProcessingActions {
@@ -17,32 +18,39 @@ export interface ProcessingActions {
 export function useProcessingActions(
   client: WorkerClient,
   revision: number,
+  dispatch: React.Dispatch<WorkspaceAction>,
 ): ProcessingActions {
   const beautify = useCallback((): void => {
+    dispatch({ type: "CLEAR_RESULT_ERROR" });
     client.format(revision, "beautify");
-  }, [client, revision]);
+  }, [client, revision, dispatch]);
 
   const minify = useCallback((): void => {
+    dispatch({ type: "CLEAR_RESULT_ERROR" });
     client.format(revision, "minify");
-  }, [client, revision]);
+  }, [client, revision, dispatch]);
 
   const convertToYaml = useCallback((): void => {
+    dispatch({ type: "CLEAR_RESULT_ERROR" });
     client.convert(revision, "yaml");
-  }, [client, revision]);
+  }, [client, revision, dispatch]);
 
   const convertToXml = useCallback((): void => {
+    dispatch({ type: "CLEAR_RESULT_ERROR" });
     client.convert(revision, "xml");
-  }, [client, revision]);
+  }, [client, revision, dispatch]);
 
   const convertToCsv = useCallback((): void => {
+    dispatch({ type: "CLEAR_RESULT_ERROR" });
     client.convert(revision, "csv");
-  }, [client, revision]);
+  }, [client, revision, dispatch]);
 
   const validateSchema = useCallback(
     (schemaText: string): void => {
+      dispatch({ type: "CLEAR_RESULT_ERROR" });
       client.validateSchema(revision, schemaText);
     },
-    [client, revision],
+    [client, revision, dispatch],
   );
 
   return {

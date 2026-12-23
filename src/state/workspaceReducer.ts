@@ -73,6 +73,10 @@ export function workspaceReducer(
       return { ...state, resultError: action.error };
     }
 
+    case "CLEAR_RESULT_ERROR": {
+      return { ...state, resultError: null };
+    }
+
     case "SET_REPAIR_ANALYSIS": {
       if (action.revision !== state.revision) {
         return state;

@@ -19,6 +19,17 @@ export interface WorkerLike {
   terminate(): void;
 }
 
+export type ValidationPurpose = "edit" | "repair";
+
+/** A newer job replaces only an older job of the same kind. */
+type JobKind =
+  | "source"
+  | "action"
+  | "analysis"
+  | "schema"
+  | "edit-check"
+  | "repair-check";
+
 export type WorkerResponseHandler = (response: WorkerResponse) => void;
 
 export interface WorkerClient {
@@ -26,9 +37,11 @@ export interface WorkerClient {
   convert(revision: number, format: ConversionFormat): string;
   dispose(): void;
   format(revision: number, operation: FormatOperation): string;
+  /** Drops the answers of every running job. */
+  invalidate(): void;
   setResponseHandler(handler: WorkerResponseHandler): void;
   setSource(source: WorkerSourceRevision): string;
-  validateResult(result: ResultDocument): string;
+  validateResult(result: ResultDocument, purpose?: ValidationPurpose): string;
   validateSchema(revision: number, schemaText: string): string;
 }
 
@@ -63,32 +76,34 @@ export const createLazyWorker = (createWorker: () => WorkerLike): WorkerLike => 
 
 /**
  * Creates a job- and revision-tracked client over an injected {@link WorkerLike}.
- * It assigns monotonically increasing job ids, tracks the current revision, and
- * drops responses from superseded jobs or revisions so only the latest result is
- * surfaced.
+ * It assigns monotonically increasing job ids, tracks the current revision and
+ * one pending job per kind, and drops responses from superseded jobs or
+ * revisions so only the latest result is surfaced.
  */
 export const createWorkerClient = (
   worker: WorkerLike,
   onResponse: WorkerResponseHandler,
 ): WorkerClient => {
   let nextJobSequence = 0;
-  let latestJobId: string | null = null;
+  const pendingJobs = new Map<JobKind, string>();
   let currentRevision = -1;
   let responseHandler = onResponse;
 
-  const allocateJobId = (): string => {
+  const allocateJobId = (kind: JobKind): string => {
     nextJobSequence += 1;
     const jobId = `job-${String(nextJobSequence)}`;
-    latestJobId = jobId;
+    pendingJobs.set(kind, jobId);
     return jobId;
   };
 
   const handleMessage = (event: { data: WorkerResponse }): void => {
     const response = event.data;
 
-    if (response.id !== latestJobId) {
+    const pending = [...pendingJobs].find(([, id]) => id === response.id);
+    if (pending === undefined) {
       return;
     }
+    pendingJobs.delete(pending[0]);
 
     if ("revision" in response && response.revision < currentRevision) {
       return;
@@ -106,34 +121,37 @@ export const createWorkerClient = (
   return {
     setSource(source: WorkerSourceRevision): string {
       currentRevision = source.revision;
-      const id = allocateJobId();
+      const id = allocateJobId("source");
       post({ id, kind: "set-source", source });
       return id;
     },
     analyzeRepair(source: WorkerSourceRevision): string {
-      const id = allocateJobId();
+      const id = allocateJobId("analysis");
       post({ id, kind: "analyze-repair", source });
       return id;
     },
-    validateResult(result: ResultDocument): string {
-      const id = allocateJobId();
+    validateResult(result: ResultDocument, purpose = "edit"): string {
+      const id = allocateJobId(purpose === "edit" ? "edit-check" : "repair-check");
       post({ id, kind: "validate-result", result });
       return id;
     },
     format(revision: number, operation: FormatOperation): string {
-      const id = allocateJobId();
+      const id = allocateJobId("action");
       post({ id, kind: "format", operation, revision });
       return id;
     },
     convert(revision: number, conversionFormat: ConversionFormat): string {
-      const id = allocateJobId();
+      const id = allocateJobId("action");
       post({ id, kind: "convert", format: conversionFormat, revision });
       return id;
     },
     validateSchema(revision: number, schemaText: string): string {
-      const id = allocateJobId();
+      const id = allocateJobId("schema");
       post({ id, kind: "validate-schema", revision, schemaText });
       return id;
+    },
+    invalidate(): void {
+      pendingJobs.clear();
     },
     setResponseHandler(handler: WorkerResponseHandler): void {
       responseHandler = handler;

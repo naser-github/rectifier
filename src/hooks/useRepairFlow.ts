@@ -128,6 +128,7 @@ export function useRepairFlow(
   const startRepairAnalysis = useCallback((): void => {
     if (!state.input) return;
 
+    dispatch({ type: "CLEAR_RESULT_ERROR" });
     dispatch({ type: "SET_ANALYZING" });
     client.analyzeRepair({ revision: state.revision, text: state.input });
   }, [state.input, state.revision, client, dispatch]);
@@ -144,12 +145,16 @@ export function useRepairFlow(
 
       pendingValidationRef.current = { candidate, analysisRevision };
 
-      client.validateResult({
-        action: "repair",
-        format: "json",
-        revision: state.revision,
-        text: candidate.repairedText,
-      });
+      dispatch({ type: "CLEAR_RESULT_ERROR" });
+      client.validateResult(
+        {
+          action: "repair",
+          format: "json",
+          revision: state.revision,
+          text: candidate.repairedText,
+        },
+        "repair",
+      );
     },
     [state.revision, client, dispatch],
   );

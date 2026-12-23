@@ -44,6 +44,7 @@ export type WorkspaceAction =
   | { readonly type: "SET_RESULT_TEXT"; readonly text: string }
   | { readonly type: "CLEAR_RESULT" }
   | { readonly type: "SET_RESULT_ERROR"; readonly error: string }
+  | { readonly type: "CLEAR_RESULT_ERROR" }
   | {
       readonly type: "SET_REPAIR_ANALYSIS";
       readonly analysis: RepairAnalysisResult;

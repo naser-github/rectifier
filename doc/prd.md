@@ -378,9 +378,11 @@ Examples:
 
 ### 7.3 Error Focus
 
-- When an error is found, Rectifier focuses the first reliable error.
+- When an error is found and the editor does not have focus, Rectifier places
+  the caret on the first reliable error.
 - Clicking another error focuses that error.
-- The editor scrolls the error into view.
+- While the user types, a new error is marked but the caret does not move.
+  Without editor focus, the first error is scrolled into view.
 - The cursor or caret at the focused error is red.
 - The focused error selection uses a visible red highlight.
 - Users can move between reliable errors.
@@ -413,6 +415,9 @@ When one clear repair exists:
 5. The user accepts or rejects the repair.
 6. After acceptance, Rectifier validates the complete repaired JSON.
 7. Valid repaired JSON appears in the result panel.
+
+A repair may combine several fixes only when exactly one meaning exists. The
+user still previews and accepts it.
 
 ### 8.3 Ambiguous Repair Choices
 
@@ -480,6 +485,8 @@ Examples:
 - Users can minify valid JSON.
 - The result removes unnecessary whitespace.
 - The result appears in the result panel.
+- Beautify and Minify keep duplicate keys.
+- Beautify is refused with an explanation when the output would pass 50 MB.
 
 ### 9.3 Invalid Input
 
@@ -528,6 +535,20 @@ Users can convert valid JSON to:
 - A disabled conversion option explains why it is unavailable on hover.
 - Converted output appears in the result panel.
 - The output filename and extension match the selected format.
+- YAML, XML, and CSV conversion refuse input with duplicate keys and explain
+  why.
+- XML always has exactly one `<root>` element. A key that is not a valid XML
+  name, or that contains `:`, becomes `<item name="original key">`. Array
+  entries are repeated `<item>` elements inside the element of their key. Tabs
+  and line breaks in the `name` attribute are escaped. Characters that XML 1.0
+  cannot hold cause a refusal with an explanation. Known limit: `{"a":[1]}` and
+  `{"a":{"item":1}}` give the same XML, because the output is for reading, not
+  for conversion back to JSON.
+- In YAML, a number keeps its spelling when YAML 1.1 and 1.2 readers both read
+  it as a number; otherwise it is written in an equal form (`1e3` becomes
+  `1.0e+3`). A number too large for a double with an exponent (`1e400`) is
+  refused.
+- CSV records end with LF.
 
 ## 11. JSON Schema Requirements
 
@@ -538,6 +559,12 @@ Users can convert valid JSON to:
 - Schema errors use simple messages and show the related data path.
 - Schema Check does not change the input or result.
 - When unavailable, Schema Check explains why on hover.
+- Schema Check supports draft-07 and 2020-12. Without `$schema` it uses
+  2020-12. The result names the draft that was used. Other drafts get a clear
+  "not supported" message.
+- Schema Check still runs when the input or the schema has duplicate keys or
+  numbers that JavaScript cannot hold exactly, but it shows a warning that
+  names them and never reports a plain "valid".
 
 ## 12. Result Requirements
 
@@ -601,6 +628,9 @@ users.
 - The saved workspace includes input, result, result format, and schema when
   used, unless the input is over the auto-save limit.
 - New saved work replaces the previous saved workspace.
+- After a reload, an invalid edited result comes back as text in Code view.
+  Tree and Object ask the user to fix it first. The last valid version is not
+  saved.
 - Rectifier does not provide workspace history.
 - Rectifier continues to work when browser storage is unavailable.
 - Users can clear the saved workspace from the Browser storage popover in the
@@ -662,7 +692,8 @@ Rectifier v1 is accepted when:
   supported.
 - Validation starts automatically and does not require a Validate button.
 - Reliable syntax errors are clearly explained and highlighted.
-- The first error is focused with a red caret.
+- The first error is focused with a red caret when the editor does not have
+  focus. While the user types, errors are marked and the caret does not move.
 - Clear repairs show a preview and require user acceptance.
 - Ambiguous repair choices are never selected automatically.
 - Users can choose a reliable repair option or edit manually.

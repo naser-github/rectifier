@@ -121,6 +121,11 @@ export function useWorkspaceController(client: WorkerClient): WorkspaceControlle
             diagnostics: response.diagnostics,
           });
           break;
+        case "failed":
+          // A failed repair analysis must not stay "analyzing".
+          dispatch({ type: "CLEAR_REPAIR" });
+          dispatch({ type: "SET_RESULT_ERROR", error: response.message });
+          break;
       }
     });
   }, [client]);
@@ -147,6 +152,8 @@ export function useWorkspaceController(client: WorkerClient): WorkspaceControlle
         clearTimeout(debounceTimerRef.current);
         debounceTimerRef.current = null;
       }
+      // Running jobs belong to the old input; drop them before the debounce wait
+      client.invalidate();
 
       // Reject oversized input
       const limitMessage = checkPasteSize(text);
@@ -168,7 +175,7 @@ export function useWorkspaceController(client: WorkerClient): WorkspaceControlle
         sendToWorker(text);
       }, DEBOUNCE_MS);
     },
-    [sendToWorker],
+    [client, sendToWorker],
   );
 
   // -----------------------------------------------------------------------
@@ -182,10 +189,11 @@ export function useWorkspaceController(client: WorkerClient): WorkspaceControlle
         debounceTimerRef.current = null;
       }
 
+      client.invalidate();
       dispatch({ type: "SET_INPUT", text, isUpload: true });
       sendToWorker(text);
     },
-    [sendToWorker],
+    [client, sendToWorker],
   );
 
   // -----------------------------------------------------------------------
@@ -196,8 +204,9 @@ export function useWorkspaceController(client: WorkerClient): WorkspaceControlle
       clearTimeout(debounceTimerRef.current);
       debounceTimerRef.current = null;
     }
+    client.invalidate();
     dispatch({ type: "CLEAR_INPUT" });
-  }, []);
+  }, [client]);
 
   const handleResultEdit = useCallback(
     (result: ResultDocument): void => {

@@ -80,12 +80,23 @@ function RectifierApp({ workerClient }: { readonly workerClient: WorkerClient })
     handleEditManually,
   );
 
-  const processing = useProcessingActions(workerClient, controller.state.revision);
+  const processing = useProcessingActions(
+    workerClient,
+    controller.state.revision,
+    controller.dispatch,
+  );
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [schemaOpen, setSchemaOpen] = useState(false);
   const [schemaText, setSchemaText] = useState("");
   const [mobileTab, setMobileTab] = useState<MobileTab>("input");
+  const { resultError } = controller.state;
+  const [seenError, setSeenError] = useState(resultError);
+  // On phones the error lives on the Result tab, so a new one opens it.
+  if (resultError !== seenError) {
+    setSeenError(resultError);
+    if (resultError !== null) setMobileTab("result");
+  }
 
   const confirmedDiagnostics = controller.state.diagnostics.filter(
     (d) => d.reliability === "confirmed",
@@ -127,7 +138,7 @@ function RectifierApp({ workerClient }: { readonly workerClient: WorkerClient })
         <MobileWorkspaceTabs
           activeTab={mobileTab}
           onTabChange={setMobileTab}
-          hasResult={controller.state.result !== null}
+          hasResult={controller.state.result !== null || resultError !== null}
         />
 
         <Workspace

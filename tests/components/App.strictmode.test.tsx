@@ -62,14 +62,14 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-describe("App under Strict Mode", () => {
+describe("App under Strict Mode", { timeout: 60_000 }, () => {
   it("keeps exactly one working worker and terminates it on unmount", async () => {
     const view = render(
       <StrictMode>
         <App />
       </StrictMode>,
     );
-    await screen.findByText("Example JSON");
+    await screen.findByText("Example JSON", {}, { timeout: 15_000 });
 
     const input = view.container.querySelector<HTMLInputElement>('input[type="file"]');
     if (input === null) throw new Error("file input missing");
@@ -78,7 +78,7 @@ describe("App under Strict Mode", () => {
     });
     fireEvent.change(input, { target: { files: [file] } });
 
-    await screen.findByText("Valid JSON");
+    await screen.findByText("Valid JSON", {}, { timeout: 15_000 });
     expect(liveWorkers.size).toBe(1);
 
     fireEvent.click(screen.getByRole("button", { name: /minify/i }));

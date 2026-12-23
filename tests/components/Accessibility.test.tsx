@@ -54,6 +54,7 @@ function createFakeClient(): WorkerClient & {
     analyzeRepair: analyzeRepairSpy,
     validateResult: vi.fn(() => "job-validation"),
     format: formatSpy,
+    invalidate: vi.fn(),
     convert: convertSpy,
     validateSchema: validateSchemaSpy,
     dispose: vi.fn(),

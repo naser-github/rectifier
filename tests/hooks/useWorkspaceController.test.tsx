@@ -32,6 +32,7 @@ function createClient(): WorkerClient & {
     convert: vi.fn(() => "convert-job"),
     dispose: vi.fn(),
     format: vi.fn(() => "format-job"),
+    invalidate: vi.fn(),
     setResponseHandler(nextHandler): void {
       handler = nextHandler;
     },
