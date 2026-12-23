@@ -87,7 +87,7 @@ export function useWorkspaceController(client: WorkerClient): WorkspaceControlle
           if (response.id === pendingEditedResultValidationIdRef.current) {
             pendingEditedResultValidationIdRef.current = null;
             if (response.valid) {
-              dispatch({ type: "SET_RESULT", result: response.result });
+              dispatch({ type: "SET_EDITED_RESULT", result: response.result });
             } else {
               dispatch({
                 type: "SET_RESULT_ERROR",

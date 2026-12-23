@@ -12,6 +12,10 @@ export interface WorkspaceState {
   readonly inputSize: number | null;
   readonly sizeError: string | null;
   readonly isExample: boolean;
+  /** Changes when the input document is replaced from outside the editor. */
+  readonly inputGeneration: number;
+  /** Changes when an action replaces the result document. */
+  readonly resultGeneration: number;
 
   readonly validationState: ValidationState;
   readonly diagnostics: readonly Diagnostic[];
@@ -41,6 +45,7 @@ export type WorkspaceAction =
       readonly revision: number;
     }
   | { readonly type: "SET_RESULT"; readonly result: ResultDocument }
+  | { readonly type: "SET_EDITED_RESULT"; readonly result: ResultDocument }
   | { readonly type: "SET_RESULT_TEXT"; readonly text: string }
   | { readonly type: "CLEAR_RESULT" }
   | { readonly type: "SET_RESULT_ERROR"; readonly error: string }
@@ -78,6 +83,8 @@ export const INITIAL_WORKSPACE_STATE: WorkspaceState = {
   inputSize: null,
   sizeError: null,
   isExample: false,
+  inputGeneration: 0,
+  resultGeneration: 0,
 
   validationState: "idle",
   diagnostics: [],

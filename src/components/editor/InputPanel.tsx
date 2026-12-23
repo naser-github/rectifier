@@ -9,6 +9,7 @@ import { InputEditor, type InputEditorHandle } from "./InputEditor";
 
 interface InputPanelProps {
   readonly input: string;
+  readonly documentGeneration?: number;
   readonly diagnostics: readonly Diagnostic[];
   readonly validationState: ValidationState;
   readonly isExample: boolean;
@@ -22,6 +23,7 @@ interface InputPanelProps {
 
 export function InputPanel({
   input,
+  documentGeneration = 0,
   diagnostics,
   validationState,
   isExample,
@@ -64,6 +66,7 @@ export function InputPanel({
       <div className="relative min-h-0 flex-1 bg-white/50">
         <DisabledReason reason={sizeError ?? ""} className="absolute inset-0 z-10">
           <InputEditor
+            key={documentGeneration}
             ref={editorRef}
             value={input}
             onChange={onInputChange}

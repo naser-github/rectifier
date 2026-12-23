@@ -513,6 +513,8 @@ describe("workspaceReducer — CLEAR_WORKSPACE", () => {
       inputSize: 15,
       sizeError: null,
       isExample: false,
+      inputGeneration: 2,
+      resultGeneration: 3,
       validationState: "validated",
       diagnostics: [aDiagnostic()],
       eligibility: {

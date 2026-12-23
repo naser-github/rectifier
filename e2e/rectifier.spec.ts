@@ -205,4 +205,37 @@ test.describe("Rectifier user flows", () => {
     await expect(page.getByRole("heading", { name: "Actions" })).toBeVisible();
     await expect(page.getByText("No result yet")).toBeVisible();
   });
+
+  // ---- 12. Validation never moves the caret of a typing user ----
+  test("keeps the caret while validation marks an error", async ({ page }) => {
+    await page.goto("/");
+    const editor = page.locator(".cm-content");
+
+    await editor.click();
+    await page.keyboard.press("Control+A");
+    await page.keyboard.type("[1, 2");
+    await page.waitForTimeout(800);
+    await expect(page.locator(".cm-error-mark").first()).toBeVisible();
+    await page.keyboard.type(", 3]");
+
+    await expect(editor).toHaveText("[1, 2, 3]");
+  });
+
+  // ---- 13. Replace all, then undo ----
+  test("undo restores the exact previous text", async ({ page }) => {
+    await page.goto("/");
+    const editor = page.locator(".cm-content");
+    await editor.click();
+    await page.keyboard.press("Control+A");
+    await page.keyboard.type(NESTED_JSON);
+    // Longer than the undo grouping delay, so the replacement is its own step
+    await page.waitForTimeout(800);
+
+    await page.keyboard.press("Control+A");
+    await page.keyboard.insertText("[]");
+    await expect(editor).toHaveText("[]");
+    await page.keyboard.press("Control+Z");
+
+    await expect(editor).toHaveText(NESTED_JSON);
+  });
 });

@@ -22,6 +22,8 @@ export function workspaceReducer(
         inputSize,
         sizeError,
         isExample: false,
+        inputGeneration: state.inputGeneration + (action.isUpload ? 1 : 0),
+        resultGeneration: state.resultGeneration,
         schemaText: state.schemaText,
         schemaDiagnostics: state.schemaDiagnostics,
         mobilePanel: state.mobilePanel,
@@ -31,6 +33,8 @@ export function workspaceReducer(
     case "CLEAR_INPUT": {
       return {
         ...INITIAL_WORKSPACE_STATE,
+        inputGeneration: state.inputGeneration + 1,
+        resultGeneration: state.resultGeneration,
         schemaText: state.schemaText,
         schemaDiagnostics: state.schemaDiagnostics,
         mobilePanel: state.mobilePanel,
@@ -54,6 +58,16 @@ export function workspaceReducer(
     }
 
     case "SET_RESULT": {
+      return {
+        ...state,
+        result: action.result,
+        resultError: null,
+        resultGeneration: state.resultGeneration + 1,
+      };
+    }
+
+    // The editor already shows this text, so its undo history stays.
+    case "SET_EDITED_RESULT": {
       return { ...state, result: action.result, resultError: null };
     }
 
@@ -118,7 +132,12 @@ export function workspaceReducer(
     }
 
     case "SET_LOADED_STATE": {
-      return action.state;
+      return {
+        ...INITIAL_WORKSPACE_STATE,
+        ...action.state,
+        inputGeneration: state.inputGeneration + 1,
+        resultGeneration: state.resultGeneration + 1,
+      };
     }
 
     case "SET_EXAMPLE": {

@@ -6,9 +6,11 @@
  * - Line numbers and code folding for objects / arrays
  * - Controlled value + onChange (never mutates caller's value)
  * - Error decorations from `diagnostics` prop (confirmed only)
- * - Auto-focus + scroll to first confirmed error; red caret + red highlight
- *   while an error is focused (PRD §7.3)
+ * - Without editor focus, caret + highlight + scroll to the first confirmed
+ *   error. A focused editor keeps its caret and selection (PRD §7.3)
  * - Imperative `focusLocation` handle so ErrorTray can move caret to any error
+ * - Undo history; the parent remounts the editor (React `key`) when the
+ *   document is replaced from outside, so undo never crosses documents
  *
  * Design token: the CodeMirror theme references `var(--color-red)` defined in
  * src/styles/global.css :root — no edit to global.css is needed and no raw hex
@@ -21,11 +23,13 @@
 
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from "react";
 
-import { Compartment, StateEffect, StateField } from "@codemirror/state";
+import { defaultKeymap, history, historyKeymap } from "@codemirror/commands";
+import { Compartment, StateEffect, StateField, Transaction } from "@codemirror/state";
 import {
   Decoration,
   EditorView,
   ViewPlugin,
+  keymap,
   lineNumbers,
   type DecorationSet,
   type ViewUpdate,
@@ -45,13 +49,14 @@ import {
   buildErrorDecorations,
   errorTokenRange,
   firstConfirmedError,
+  type ErrorRange,
 } from "./errorDecorations";
 
 // CSS variable holding the red accent — defined in src/styles/global.css :root.
 // Using the variable keeps the token in one place and avoids a global.css edit.
 const RED_ACCENT_VAR = "var(--color-red)";
 
-// Translucent red for the focused-error selection highlight. Derived from the
+// Translucent red for the focused-error highlight. Derived from the
 // single red design token via color-mix (28% over transparent) so no raw hex is
 // duplicated and global.css stays untouched — matches the approved prototype's
 // selection background (rgba(234,66,66,.28)).
@@ -59,6 +64,7 @@ const ERROR_SELECTION_BACKGROUND = `color-mix(in srgb, ${RED_ACCENT_VAR} 28%, tr
 
 // CSS class applied to the .cm-editor element when the editor has errors.
 const ERROR_FOCUSED_CLASS = "cm-error-focused";
+const ERROR_FOCUS_CLASS = "cm-error-focus";
 const LARGE_INPUT_PREVIEW_LIMIT = 20_000;
 
 // ---------------------------------------------------------------------------
@@ -66,12 +72,14 @@ const LARGE_INPUT_PREVIEW_LIMIT = 20_000;
 // ---------------------------------------------------------------------------
 const errorFocusTheme = EditorView.theme({
   // Red caret when the editor has confirmed errors.
-  [`&.${ERROR_FOCUSED_CLASS} .cm-cursor`]: {
-    borderLeftColor: RED_ACCENT_VAR,
+  [`&.${ERROR_FOCUSED_CLASS} .cm-content`]: {
+    caretColor: RED_ACCENT_VAR,
   },
-  // Visible red highlight over the focused error selection (PRD §7.3).
-  [`&.${ERROR_FOCUSED_CLASS} .cm-selectionBackground`]: {
+  // Highlight of the focused error; the inset bar shows the caret position even
+  // while the editor does not have focus (PRD §7.3).
+  [`& .${ERROR_FOCUS_CLASS}`]: {
     backgroundColor: ERROR_SELECTION_BACKGROUND,
+    boxShadow: `inset 2px 0 0 ${RED_ACCENT_VAR}`,
   },
   // Error mark: red text color + underline (non-color cue, PRD §16).
   "& .cm-error-mark": {
@@ -99,9 +107,51 @@ const errorDecorationsField = StateField.define<DecorationSet>({
     return updated;
   },
   provide(field) {
+    return [
+      EditorView.decorations.from(field),
+      // Through the facet, so CodeMirror keeps the class when it redraws.
+      EditorView.editorAttributes.from(field, (decorations) => ({
+        class: decorations.size > 0 ? ERROR_FOCUSED_CLASS : "",
+      })),
+    ];
+  },
+});
+
+const setErrorFocusEffect = StateEffect.define<ErrorRange | null>();
+
+/** The highlighted error; it goes away when the user types or moves. */
+const errorFocusField = StateField.define<DecorationSet>({
+  create() {
+    return Decoration.none;
+  },
+  update(value, tr) {
+    for (const effect of tr.effects) {
+      if (effect.is(setErrorFocusEffect)) {
+        const range = effect.value;
+        if (range === null || range.from === range.to) return Decoration.none;
+        const mark = Decoration.mark({ class: ERROR_FOCUS_CLASS });
+        return Decoration.set([mark.range(range.from, range.to)]);
+      }
+    }
+    return tr.docChanged || tr.selection ? Decoration.none : value;
+  },
+  provide(field) {
     return EditorView.decorations.from(field);
   },
 });
+
+/** Puts a collapsed caret and the highlight on the error and scrolls to it. */
+const showError = (view: EditorView, offset: number): void => {
+  const range = errorTokenRange(
+    view.state.doc.toString(),
+    Math.min(offset, view.state.doc.length),
+  );
+  view.dispatch({
+    selection: { anchor: range.from },
+    effects: setErrorFocusEffect.of(range),
+    scrollIntoView: true,
+  });
+};
 
 // ---------------------------------------------------------------------------
 // ViewPlugin that forwards document changes to the onChange callback.
@@ -170,7 +220,10 @@ export const InputEditor = forwardRef<InputEditorHandle, InputEditorProps>(
             codeFolding(),
             json(),
             syntaxHighlighting(defaultHighlightStyle),
+            history(),
+            keymap.of([...defaultKeymap, ...historyKeymap]),
             errorDecorationsField,
+            errorFocusField,
             errorFocusTheme,
             readOnlyCompartmentRef.current.of([
               EditorState.readOnly.of(isLargeInput),
@@ -211,6 +264,7 @@ export const InputEditor = forwardRef<InputEditorHandle, InputEditorProps>(
       try {
         view.dispatch({
           changes: { from: 0, to: view.state.doc.length, insert: displayValue },
+          annotations: Transaction.addToHistory.of(false),
         });
       } finally {
         suppressChangeRef.current = false;
@@ -240,24 +294,13 @@ export const InputEditor = forwardRef<InputEditorHandle, InputEditorProps>(
       view.dispatch({ effects: setErrorDecorationsEffect.of(decos) });
 
       const first = firstConfirmedError(diagnostics);
-      const hasError = first !== undefined;
-      setHasConfirmedError(hasError);
+      setHasConfirmedError(first !== undefined);
 
-      // Toggle the red-caret class directly on view.dom (.cm-editor).
-      if (hasError) {
-        view.dom.classList.add(ERROR_FOCUSED_CLASS);
-        // Select the error token (non-collapsed) so a visible red highlight is
-        // shown — not just a caret (PRD §7.3) — and scroll it into view.
-        const { from, to } = errorTokenRange(
-          view.state.doc.toString(),
-          Math.min(first.position.offset, view.state.doc.length),
-        );
-        view.dispatch({
-          selection: { anchor: from, head: to },
-          scrollIntoView: true,
-        });
-      } else {
-        view.dom.classList.remove(ERROR_FOCUSED_CLASS);
+      if (first === undefined) {
+        view.dispatch({ effects: setErrorFocusEffect.of(null) });
+      } else if (view.contentDOM.ownerDocument.activeElement !== view.contentDOM) {
+        // Never move the caret of a user who is typing (PRD §7.3).
+        showError(view, first.position.offset);
       }
     }, [diagnostics]);
 
@@ -271,16 +314,7 @@ export const InputEditor = forwardRef<InputEditorHandle, InputEditorProps>(
           const view = viewRef.current;
           if (view === null) return;
 
-          // Select the error token (non-collapsed) so the focused error shows a
-          // visible red highlight, consistent with the auto-focus path (PRD §7.3).
-          const { from, to } = errorTokenRange(
-            view.state.doc.toString(),
-            Math.min(position.offset, view.state.doc.length),
-          );
-          view.dispatch({
-            selection: { anchor: from, head: to },
-            scrollIntoView: true,
-          });
+          showError(view, position.offset);
           view.focus();
         },
       }),

@@ -14,6 +14,7 @@ type ViewMode = "code" | "tree" | "object";
 interface ResultPanelProps {
   readonly result: ResultDocument | null;
   readonly resultError?: string | null;
+  readonly documentGeneration?: number;
   readonly onJsonResultEdit?: (result: ResultDocument) => void;
 }
 
@@ -24,6 +25,7 @@ interface ResultPanelProps {
 export function ResultPanel({
   result,
   resultError = null,
+  documentGeneration = 0,
   onJsonResultEdit,
 }: ResultPanelProps): ReactNode {
   const [viewMode, setViewMode] = useState<ViewMode>("code");
@@ -122,6 +124,7 @@ export function ResultPanel({
     >
       {viewMode === "code" && (
         <CodeResultView
+          key={documentGeneration}
           text={result.text}
           format={result.format}
           readOnly={!isJson}

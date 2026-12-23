@@ -1,5 +1,6 @@
 import { useEffect, useRef, forwardRef, useImperativeHandle } from "react";
-import { EditorView, lineNumbers } from "@codemirror/view";
+import { defaultKeymap, history, historyKeymap } from "@codemirror/commands";
+import { EditorView, keymap, lineNumbers } from "@codemirror/view";
 import { EditorState } from "@codemirror/state";
 import { json } from "@codemirror/lang-json";
 import {
@@ -46,6 +47,8 @@ export const ResultEditor = forwardRef<ResultEditorHandle, ResultEditorProps>(
         syntaxHighlighting(defaultHighlightStyle),
         EditorView.lineWrapping,
         EditorView.editable.of(!readOnly),
+        history(),
+        keymap.of([...defaultKeymap, ...historyKeymap]),
       ];
 
       if (language === "json") {
