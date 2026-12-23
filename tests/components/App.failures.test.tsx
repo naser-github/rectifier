@@ -24,8 +24,6 @@ vi.mock("idb-keyval", () => ({
 
 vi.setConfig({ testTimeout: 30_000 });
 setupAppTest();
-// jsdom cannot measure text; CodeMirror asks for it while a test waits
-Range.prototype.getClientRects = () => [] as unknown as DOMRectList;
 
 const CHECK_FAILED =
   "JSON could not be checked. Edit or upload the input to try again.";

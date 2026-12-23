@@ -83,6 +83,9 @@ class FakeResizeObserver {
   }
 }
 
+// jsdom cannot measure text, and CodeMirror asks for it while a test waits
+Range.prototype.getClientRects = () => [] as unknown as DOMRectList;
+
 export function setupAppTest(): void {
   beforeEach(() => {
     FakeWorker.reset();
