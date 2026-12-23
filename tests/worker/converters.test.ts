@@ -8,6 +8,11 @@ import {
   formatJson,
 } from "../../src/worker/converters";
 
+function document(result: ReturnType<typeof convertToYaml>) {
+  if (result.kind !== "converted") throw new Error(result.message);
+  return result.document;
+}
+
 function assertRows(
   result: ReturnType<typeof flattenForCsv>,
 ): NonNullable<ReturnType<typeof flattenForCsv>> {
@@ -76,46 +81,46 @@ describe("formatJson", () => {
 
 describe("convertToYaml", () => {
   it("converts an object", () => {
-    const r = convertToYaml('{"name":"John","age":30}', 1);
-    expect(r?.text).toContain("name: John");
-    expect(r?.text).toContain("age: 30");
-    expect(r?.format).toBe("yaml");
-    expect(r?.action).toBe("convert-yaml");
+    const r = document(convertToYaml('{"name":"John","age":30}', 1));
+    expect(r.text).toContain("name: John");
+    expect(r.text).toContain("age: 30");
+    expect(r.format).toBe("yaml");
+    expect(r.action).toBe("convert-yaml");
   });
 
   it("converts an array", () => {
-    const r = convertToYaml("[1,2,3]", 1);
-    expect(r?.text).toContain("- 1");
+    const r = document(convertToYaml("[1,2,3]", 1));
+    expect(r.text).toContain("- 1");
   });
 
   it("converts a top-level string", () => {
-    const r = convertToYaml('"hello"', 1);
-    expect(r?.text).toContain("hello");
+    const r = document(convertToYaml('"hello"', 1));
+    expect(r.text).toContain("hello");
   });
 
   it("converts a top-level number", () => {
-    const r = convertToYaml("42", 1);
-    expect(r?.text).toBe("42\n");
+    const r = document(convertToYaml("42", 1));
+    expect(r.text).toBe("42\n");
   });
 
   it("converts a top-level boolean", () => {
-    const r = convertToYaml("true", 1);
-    expect(r?.text).toBe("true\n");
+    const r = document(convertToYaml("true", 1));
+    expect(r.text).toBe("true\n");
   });
 
   it("converts null", () => {
-    const r = convertToYaml("null", 1);
-    expect(r?.text).toBe("null\n");
+    const r = document(convertToYaml("null", 1));
+    expect(r.text).toBe("null\n");
   });
 
   it("escapes special characters in strings", () => {
-    const r = convertToYaml('{"text":"line1\\nline2"}', 1);
-    expect(r?.text).toContain("line1");
-    expect(r?.text).toContain("line2");
+    const r = document(convertToYaml('{"text":"line1\\nline2"}', 1));
+    expect(r.text).toContain("line1");
+    expect(r.text).toContain("line2");
   });
 
-  it("returns null for invalid JSON", () => {
-    expect(convertToYaml("{bad", 1)).toBeNull();
+  it("refuses invalid JSON", () => {
+    expect(convertToYaml("{bad", 1).kind).toBe("refused");
   });
 });
 
@@ -125,44 +130,44 @@ describe("convertToYaml", () => {
 
 describe("convertToXml", () => {
   it("converts an object", () => {
-    const r = convertToXml('{"name":"John","age":30}', 1);
-    expect(r?.text).toContain("<name>John</name>");
-    expect(r?.text).toContain("<age>30</age>");
-    expect(r?.format).toBe("xml");
-    expect(r?.action).toBe("convert-xml");
+    const r = document(convertToXml('{"name":"John","age":30}', 1));
+    expect(r.text).toContain("<name>John</name>");
+    expect(r.text).toContain("<age>30</age>");
+    expect(r.format).toBe("xml");
+    expect(r.action).toBe("convert-xml");
   });
 
   it("wraps top-level arrays in root element", () => {
-    const r = convertToXml("[1,2,3]", 1);
-    expect(r?.text).toContain("<root>");
-    expect(r?.text).toContain("</root>");
+    const r = document(convertToXml("[1,2,3]", 1));
+    expect(r.text).toContain("<root>");
+    expect(r.text).toContain("</root>");
   });
 
   it("wraps a top-level string in root", () => {
-    const r = convertToXml('"hello"', 1);
-    expect(r?.text).toContain("<root>");
+    const r = document(convertToXml('"hello"', 1));
+    expect(r.text).toContain("<root>");
   });
 
   it("wraps a top-level number in root", () => {
-    const r = convertToXml("42", 1);
-    expect(r?.text).toContain("<root>");
+    const r = document(convertToXml("42", 1));
+    expect(r.text).toContain("<root>");
   });
 
   it("escapes special characters in string values", () => {
-    const r = convertToXml('{"text":"<tag>&value</tag>"}', 1);
-    expect(r?.text).not.toContain("<tag>");
-    expect(r?.text).toContain("&lt;");
-    expect(r?.text).toContain("&gt;");
-    expect(r?.text).toContain("&amp;");
+    const r = document(convertToXml('{"text":"<tag>&value</tag>"}', 1));
+    expect(r.text).not.toContain("<tag>");
+    expect(r.text).toContain("&lt;");
+    expect(r.text).toContain("&gt;");
+    expect(r.text).toContain("&amp;");
   });
 
   it("wraps a top-level boolean in root", () => {
-    const r = convertToXml("true", 1);
-    expect(r?.text).toContain("<root>");
+    const r = document(convertToXml("true", 1));
+    expect(r.text).toContain("<root>");
   });
 
-  it("returns null for invalid JSON", () => {
-    expect(convertToXml("{bad", 1)).toBeNull();
+  it("refuses invalid JSON", () => {
+    expect(convertToXml("{bad", 1).kind).toBe("refused");
   });
 });
 
@@ -283,18 +288,18 @@ describe("flattenForCsv", () => {
 
 describe("convertToCsv", () => {
   it("produces CSV from an object", () => {
-    const r = convertToCsv('{"name":"John","age":30}', 1);
-    expect(r?.text).toContain("John");
-    expect(r?.text).toContain("30");
-    expect(r?.format).toBe("csv");
-    expect(r?.action).toBe("convert-csv");
+    const r = document(convertToCsv('{"name":"John","age":30}', 1));
+    expect(r.text).toContain("John");
+    expect(r.text).toContain("30");
+    expect(r.format).toBe("csv");
+    expect(r.action).toBe("convert-csv");
   });
 
-  it("returns null for invalid JSON", () => {
-    expect(convertToCsv("{bad", 1)).toBeNull();
+  it("refuses invalid JSON", () => {
+    expect(convertToCsv("{bad", 1).kind).toBe("refused");
   });
 
-  it("returns null for top-level primitive", () => {
-    expect(convertToCsv('"hello"', 1)).toBeNull();
+  it("refuses a top-level primitive", () => {
+    expect(convertToCsv('"hello"', 1).kind).toBe("refused");
   });
 });

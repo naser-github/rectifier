@@ -1,17 +1,15 @@
-import { dump as yamlDump } from "js-yaml";
+import { DEFAULT_SCHEMA, Type, dump as yamlDump } from "js-yaml";
 import { XMLBuilder } from "fast-xml-parser";
 import Papa from "papaparse";
 import type { ResultDocument } from "../domain/result";
 import type { FormatOperation } from "../domain/workerProtocol";
-import { formatJsonText, type FormatTextResult } from "../engine/json/format";
-
-// ---------------------------------------------------------------------------
-// Helpers
-// ---------------------------------------------------------------------------
-
-function parseJson(text: string): unknown {
-  return JSON.parse(text) as unknown;
-}
+import {
+  formatJsonText,
+  writeJson,
+  type FormatTextResult,
+} from "../engine/json/format";
+import { inspectJson, scalarValue } from "../engine/json/inspect";
+import { readJson, type JsonNode } from "../engine/json/reader";
 
 // ---------------------------------------------------------------------------
 // Format (beautify / minify)
@@ -39,37 +37,148 @@ export function formatJson(
 }
 
 // ---------------------------------------------------------------------------
+// Shared conversion steps
+// ---------------------------------------------------------------------------
+
+export type ConvertResult =
+  | { readonly kind: "converted"; readonly document: ResultDocument }
+  | { readonly kind: "refused"; readonly message: string };
+
+/** Builds the value one output library needs from the exact document tree. */
+interface ValueShape {
+  readonly number: (source: string) => unknown;
+  readonly array: (node: JsonNode, items: () => unknown[]) => unknown;
+}
+
+/**
+ * An object that lists its keys in document order. Plain objects move
+ * number-like keys such as "10" to the front.
+ */
+const orderedObject = (entries: [string, unknown][]): object => {
+  const keys = entries.map(([key]) => key);
+  return new Proxy(Object.fromEntries(entries), { ownKeys: () => keys });
+};
+
+const toValue = (node: JsonNode, shape: ValueShape): unknown => {
+  switch (node.kind) {
+    case "object":
+      return orderedObject(
+        node.members.map((member) => [member.key, toValue(member.value, shape)]),
+      );
+    case "array":
+      return shape.array(node, () => node.items.map((item) => toValue(item, shape)));
+    case "number":
+      return shape.number(node.source);
+    default:
+      return scalarValue(node);
+  }
+};
+
+const refused = (message: string): ConvertResult => ({ kind: "refused", message });
+
+/**
+ * Reads the exact source, refuses what no output can hold, and turns a stack
+ * overflow in a recursive output library into an explanation.
+ */
+const convert = (
+  text: string,
+  revision: number,
+  format: "yaml" | "xml" | "csv",
+  write: (root: JsonNode) => string | ConvertResult,
+): ConvertResult => {
+  const name = format.toUpperCase();
+  const read = readJson(text);
+
+  if (!read.ok) {
+    return refused(`Cannot convert invalid JSON to ${format}.`);
+  }
+
+  const { duplicateKey, oversizeNumber } = inspectJson(read.root);
+
+  if (duplicateKey !== null) {
+    return refused(
+      `Cannot convert to ${name}: an object has the key ${JSON.stringify(duplicateKey)} more than once.`,
+    );
+  }
+
+  if (format === "yaml" && oversizeNumber !== null) {
+    return refused(
+      `Cannot convert to YAML: the number ${oversizeNumber.slice(0, 40)} is too large for YAML readers.`,
+    );
+  }
+
+  try {
+    const written = write(read.root);
+    return typeof written === "string"
+      ? {
+          kind: "converted",
+          document: { action: `convert-${format}`, format, revision, text: written },
+        }
+      : written;
+  } catch (error) {
+    if (error instanceof RangeError) {
+      return refused(
+        `Cannot convert to ${name}: the input is nested too deeply or is too large.`,
+      );
+    }
+    throw error;
+  }
+};
+
+// ---------------------------------------------------------------------------
 // Convert to YAML
 // ---------------------------------------------------------------------------
 
-export function convertToYaml(text: string, revision: number): ResultDocument | null {
-  try {
-    const parsed = parseJson(text);
-    const resultText = yamlDump(parsed, { indent: 2, noRefs: true });
+/** A number that js-yaml writes as this exact text. */
+class YamlNumber {
+  constructor(readonly text: string) {}
+}
 
-    return {
-      action: "convert-yaml",
-      format: "yaml",
-      revision,
-      text: resultText,
-    };
-  } catch {
-    return null;
-  }
+const YAML_SCHEMA = DEFAULT_SCHEMA.extend({
+  implicit: [
+    new Type("tag:rectifier,2026:number", {
+      kind: "scalar",
+      instanceOf: YamlNumber,
+      // Never used for reading, and never claims a string.
+      resolve: () => false,
+      represent: (value) => (value as YamlNumber).text,
+    }),
+  ],
+});
+
+/**
+ * D9: keep the spelling when YAML 1.1 and 1.2 readers both see a number. YAML
+ * 1.1 needs a dot and a signed exponent, so `1e3` becomes `1.0e+3`.
+ */
+const yamlSpelling = (source: string): string =>
+  source.replace(
+    /^(-?\d+)(\.\d+)?([eE])([+-]?)/u,
+    (_match, whole: string, fraction: string | undefined, e: string, sign: string) =>
+      `${whole}${fraction ?? ".0"}${e}${sign === "" ? "+" : sign}`,
+  );
+
+export function convertToYaml(text: string, revision: number): ConvertResult {
+  return convert(text, revision, "yaml", (root) => {
+    const value = toValue(root, {
+      number: (source) => new YamlNumber(yamlSpelling(source)),
+      array: (_node, items) => items(),
+    });
+
+    return yamlDump(value, { indent: 2, noRefs: true, schema: YAML_SCHEMA });
+  });
 }
 
 // ---------------------------------------------------------------------------
 // Convert to XML
 // ---------------------------------------------------------------------------
 
-export function convertToXml(text: string, revision: number): ResultDocument | null {
-  try {
-    const parsed = parseJson(text);
-
-    const wrapped: Record<string, unknown> =
-      typeof parsed === "object" && !Array.isArray(parsed) && parsed !== null
-        ? (parsed as Record<string, unknown>)
-        : { root: parsed };
+export function convertToXml(text: string, revision: number): ConvertResult {
+  return convert(text, revision, "xml", (root) => {
+    const value = toValue(root, {
+      number: (source) => source,
+      array: (_node, items) => items(),
+    });
+    const wrapped = root.kind === "object" ? (value as object) : { root: value };
 
     // eslint-disable-next-line @typescript-eslint/no-deprecated
     const builder = new XMLBuilder({
@@ -79,17 +188,8 @@ export function convertToXml(text: string, revision: number): ResultDocument | n
       ignoreAttributes: true,
     });
 
-    const resultText = builder.build(wrapped);
-
-    return {
-      action: "convert-xml",
-      format: "xml",
-      revision,
-      text: resultText,
-    };
-  } catch {
-    return null;
-  }
+    return builder.build(wrapped);
+  });
 }
 
 // ---------------------------------------------------------------------------
@@ -109,7 +209,17 @@ function escapePathKey(key: string): string {
 
 type FlatRow = Record<string, string>;
 
-export function flattenForCsv(data: unknown): FlatRow[] | null {
+/** A nested array, already written as the compact JSON of its cell. */
+class CompactJson {
+  constructor(readonly text: string) {}
+}
+
+interface FlatTable {
+  readonly columns: readonly string[];
+  readonly rows: readonly ReadonlyMap<string, string>[];
+}
+
+function flattenTable(data: unknown): FlatTable | null {
   if (typeof data !== "object" || data === null) {
     return null;
   }
@@ -131,10 +241,10 @@ export function flattenForCsv(data: unknown): FlatRow[] | null {
 
   const columnOrder: string[] = [];
   const columnSet = new Set<string>();
-  const rows: FlatRow[] = [];
+  const rows: Map<string, string>[] = [];
 
   for (const item of items) {
-    const row: FlatRow = {};
+    const row = new Map<string, string>();
     const stack: { value: unknown; prefix: string }[] = [{ value: item, prefix: "" }];
 
     while (stack.length > 0) {
@@ -148,17 +258,17 @@ export function flattenForCsv(data: unknown): FlatRow[] | null {
           columnSet.add(prefix);
           columnOrder.push(prefix);
         }
-        row[prefix] = cell;
+        row.set(prefix, cell);
         continue;
       }
 
-      if (Array.isArray(value)) {
-        const cell = JSON.stringify(value);
+      if (Array.isArray(value) || value instanceof CompactJson) {
+        const cell = value instanceof CompactJson ? value.text : JSON.stringify(value);
         if (!columnSet.has(prefix)) {
           columnSet.add(prefix);
           columnOrder.push(prefix);
         }
-        row[prefix] = cell;
+        row.set(prefix, cell);
         continue;
       }
 
@@ -177,48 +287,39 @@ export function flattenForCsv(data: unknown): FlatRow[] | null {
     rows.push(row);
   }
 
-  // Verify no single item produces duplicate column paths
-  for (const row of rows) {
-    const rowCols = new Set(Object.keys(row));
-    if (rowCols.size !== Object.keys(row).length) {
-      return null;
-    }
-  }
-
-  // Build final rows using column order
-  return rows.map((row) => {
-    const ordered: FlatRow = {};
-    for (const col of columnOrder) {
-      if (col in row) {
-        const val = row[col];
-        ordered[col] = val ?? "";
-      } else {
-        ordered[col] = "";
-      }
-    }
-    return ordered;
-  });
+  return { columns: columnOrder, rows };
 }
 
-export function convertToCsv(text: string, revision: number): ResultDocument | null {
-  try {
-    const parsed = parseJson(text);
-    const rows = flattenForCsv(parsed);
+const toCells = (table: FlatTable): string[][] =>
+  table.rows.map((row) => table.columns.map((column) => row.get(column) ?? ""));
 
-    if (rows === null) {
-      return null;
-    }
+export function flattenForCsv(data: unknown): FlatRow[] | null {
+  const table = flattenTable(data);
 
-    const csvResult = Papa.unparse(rows, { header: true });
-    const resultText = csvResult.endsWith("\n") ? csvResult.slice(0, -1) : csvResult;
+  return table === null
+    ? null
+    : toCells(table).map((cells) =>
+        Object.fromEntries(
+          table.columns.map((column, index) => [column, cells[index] ?? ""]),
+        ),
+      );
+}
 
-    return {
-      action: "convert-csv",
-      format: "csv",
-      revision,
-      text: resultText,
-    };
-  } catch {
-    return null;
-  }
+export function convertToCsv(text: string, revision: number): ConvertResult {
+  return convert(text, revision, "csv", (root) => {
+    // Only the top-level array becomes rows; a nested array stays in its cell.
+    const value = toValue(root, {
+      number: (source) => source,
+      array: (node, items) =>
+        node === root ? items() : new CompactJson(writeJson(node, "minify") ?? ""),
+    });
+    const table = flattenTable(value);
+
+    return table === null
+      ? refused("CSV requires an object or a non-empty array of objects.")
+      : Papa.unparse(
+          { fields: [...table.columns], data: toCells(table) },
+          { newline: "\n" },
+        );
+  });
 }

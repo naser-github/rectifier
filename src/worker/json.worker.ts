@@ -1,6 +1,5 @@
 import type { Diagnostic } from "../domain/diagnostics";
 import type { RepairEligibility } from "../domain/repair";
-import type { ResultDocument } from "../domain/result";
 import type {
   WorkerRequest,
   WorkerResponse,
@@ -206,28 +205,19 @@ const handleConvert = (
     };
   }
 
-  let result: ResultDocument | null = null;
-  switch (request.format) {
-    case "yaml":
-      result = convertToYaml(stored.text, stored.revision);
-      break;
-    case "xml":
-      result = convertToXml(stored.text, stored.revision);
-      break;
-    case "csv":
-      result = convertToCsv(stored.text, stored.revision);
-      break;
-  }
+  const converter = {
+    yaml: convertToYaml,
+    xml: convertToXml,
+    csv: convertToCsv,
+  }[request.format];
+  const result = converter(stored.text, stored.revision);
 
-  if (result === null) {
+  if (result.kind === "refused") {
     return {
       response: {
         id: request.id,
         kind: "failed",
-        message:
-          request.format === "csv"
-            ? "CSV requires an object or a non-empty array of objects."
-            : `Cannot convert invalid JSON to ${request.format}.`,
+        message: result.message,
         revision: stored.revision,
       },
       state,
@@ -238,7 +228,7 @@ const handleConvert = (
     response: {
       id: request.id,
       kind: "conversion-complete",
-      result,
+      result: result.document,
       revision: stored.revision,
     },
     state,
