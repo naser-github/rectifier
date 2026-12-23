@@ -1,6 +1,13 @@
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import { EditorView } from "@codemirror/view";
-import { afterEach, beforeEach, vi } from "vitest";
+import { afterEach, beforeEach, expect, vi } from "vitest";
 
 import { App } from "../../src/app/App";
 import type { WorkerRequest, WorkerResponse } from "../../src/domain/workerProtocol";
@@ -73,6 +80,10 @@ export function setupAppTest(): void {
 export async function renderApp() {
   const view = render(<App />);
   await screen.findByText("Example JSON", {}, { timeout: 15_000 });
+  // The editor is created in an effect, which can run after the status shows
+  await waitFor(() => {
+    expect(editorView(view.container).state.doc.toString()).toContain('"John"');
+  });
   return view;
 }
 

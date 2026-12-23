@@ -513,6 +513,7 @@ describe("workspaceReducer — CLEAR_WORKSPACE", () => {
       inputSize: 15,
       sizeError: null,
       isExample: false,
+      isCleared: false,
       inputGeneration: 2,
       resultGeneration: 3,
       validationState: "validated",
@@ -562,7 +563,7 @@ describe("workspaceReducer — CLEAR_INPUT", () => {
     const state = workspaceReducer(dirty, { type: "CLEAR_INPUT" });
 
     expect(state.input).toBe("");
-    expect(state.revision).toBe(0);
+    expect(state.revision).toBe(6);
     expect(state.inputSize).toBeNull();
     expect(state.isExample).toBe(false);
     expect(state.validationState).toBe("idle");
@@ -691,5 +692,19 @@ describe("workspaceReducer — unknown action", () => {
     } as unknown as WorkspaceAction);
 
     expect(state).toBe(INITIAL_WORKSPACE_STATE);
+  });
+});
+
+describe("workspaceReducer — revisions", () => {
+  it("keeps increasing across Clear", () => {
+    const typed = workspaceReducer(INITIAL_WORKSPACE_STATE, {
+      type: "SET_INPUT",
+      text: "1",
+      isUpload: false,
+    });
+    const cleared = workspaceReducer(typed, { type: "CLEAR_INPUT" });
+
+    expect(cleared.revision).toBeGreaterThan(typed.revision);
+    expect(cleared.isCleared).toBe(true);
   });
 });

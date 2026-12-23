@@ -22,6 +22,7 @@ export function workspaceReducer(
         inputSize,
         sizeError,
         isExample: false,
+        isCleared: action.text === "",
         inputGeneration: state.inputGeneration + (action.isUpload ? 1 : 0),
         resultGeneration: state.resultGeneration,
         schemaText: state.schemaText,
@@ -33,6 +34,9 @@ export function workspaceReducer(
     case "CLEAR_INPUT": {
       return {
         ...INITIAL_WORKSPACE_STATE,
+        // Never restart at 0: a late answer must not match a new document.
+        revision: state.revision + 1,
+        isCleared: true,
         inputGeneration: state.inputGeneration + 1,
         resultGeneration: state.resultGeneration,
         schemaText: state.schemaText,

@@ -238,4 +238,41 @@ test.describe("Rectifier user flows", () => {
 
     await expect(editor).toHaveText(NESTED_JSON);
   });
+
+  // ---- 14. Clear input survives an immediate reload ----
+  test("keeps the input empty after Clear and an immediate reload", async ({
+    page,
+  }) => {
+    await page.goto("/");
+    await expect(page.locator(".cm-content")).toContainText("John");
+
+    await page.getByRole("button", { name: "Clear input" }).click();
+    await page.reload();
+
+    await expect(page.getByText("No input")).toBeVisible();
+    await expect(page.locator(".cm-content")).toHaveText("");
+  });
+
+  // ---- 15. Clear saved workspace ----
+  test("does not bring back edits after clearing the saved workspace", async ({
+    page,
+  }) => {
+    await page.goto("/");
+    const editor = page.locator(".cm-content");
+    await editor.click();
+    await page.keyboard.press("Control+A");
+    await page.keyboard.type("[12345]");
+    // Past the save delay, so the edit is really stored before it is cleared
+    await page.waitForTimeout(2000);
+
+    await page.getByRole("button", { name: /stays in this browser/i }).click();
+    await page.getByRole("button", { name: "Clear saved workspace" }).click();
+    await page.getByRole("button", { name: "Confirm clear" }).click();
+    await page.waitForTimeout(2000);
+    await expect(editor).toHaveText("[12345]");
+    await page.reload();
+
+    await expect(editor).toContainText("John");
+    await expect(editor).not.toContainText("12345");
+  });
 });

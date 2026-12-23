@@ -12,6 +12,8 @@ export interface WorkspaceState {
   readonly inputSize: number | null;
   readonly sizeError: string | null;
   readonly isExample: boolean;
+  /** The user emptied the input, so the sample must not come back. */
+  readonly isCleared: boolean;
   /** Changes when the input document is replaced from outside the editor. */
   readonly inputGeneration: number;
   /** Changes when an action replaces the result document. */
@@ -83,6 +85,7 @@ export const INITIAL_WORKSPACE_STATE: WorkspaceState = {
   inputSize: null,
   sizeError: null,
   isExample: false,
+  isCleared: false,
   inputGeneration: 0,
   resultGeneration: 0,
 

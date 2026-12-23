@@ -35,7 +35,8 @@ export interface WorkspaceController {
  */
 export function useWorkspaceController(client: WorkerClient): WorkspaceController {
   const [state, dispatch] = useReducer(workspaceReducer, INITIAL_WORKSPACE_STATE);
-  const { loadResult, loadError, clearSaved, save } = useWorkspacePersistence();
+  const { loadResult, loadError, clearSaved, markEdited, save } =
+    useWorkspacePersistence();
 
   const debounceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const loadedRef = useRef(false);
@@ -154,6 +155,7 @@ export function useWorkspaceController(client: WorkerClient): WorkspaceControlle
       }
       // Running jobs belong to the old input; drop them before the debounce wait
       client.invalidate();
+      markEdited();
 
       // Reject oversized input
       const limitMessage = checkPasteSize(text);
@@ -175,7 +177,7 @@ export function useWorkspaceController(client: WorkerClient): WorkspaceControlle
         sendToWorker(text);
       }, DEBOUNCE_MS);
     },
-    [client, sendToWorker],
+    [client, markEdited, sendToWorker],
   );
 
   // -----------------------------------------------------------------------
@@ -190,10 +192,11 @@ export function useWorkspaceController(client: WorkerClient): WorkspaceControlle
       }
 
       client.invalidate();
+      markEdited();
       dispatch({ type: "SET_INPUT", text, isUpload: true });
       sendToWorker(text);
     },
-    [client, sendToWorker],
+    [client, markEdited, sendToWorker],
   );
 
   // -----------------------------------------------------------------------
@@ -205,14 +208,16 @@ export function useWorkspaceController(client: WorkerClient): WorkspaceControlle
       debounceTimerRef.current = null;
     }
     client.invalidate();
+    markEdited();
     dispatch({ type: "CLEAR_INPUT" });
-  }, [client]);
+  }, [client, markEdited]);
 
   const handleResultEdit = useCallback(
     (result: ResultDocument): void => {
+      markEdited();
       pendingEditedResultValidationIdRef.current = client.validateResult(result);
     },
-    [client],
+    [client, markEdited],
   );
 
   // -----------------------------------------------------------------------

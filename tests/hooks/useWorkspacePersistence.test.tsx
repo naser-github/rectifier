@@ -266,4 +266,44 @@ describe("useWorkspacePersistence", () => {
     // Store should no longer have the workspace
     expect(mockStore["rectifier-workspace"]).toBeUndefined();
   });
+
+  it("waits for a running save before it deletes, and cancels a pending one", async () => {
+    const { result } = renderHook(() => useWorkspacePersistence());
+    await waitFor(() => {
+      expect(result.current.loadResult).not.toBeNull();
+    });
+    vi.useFakeTimers();
+
+    let finishSave = (): void => undefined;
+    mockSet.mockImplementationOnce(
+      (key, value) =>
+        new Promise<void>((resolve) => {
+          finishSave = () => {
+            mockStore[key] = value;
+            resolve();
+          };
+        }),
+    );
+    const state = { ...INITIAL_WORKSPACE_STATE, input: "[1]", revision: 1 };
+
+    act(() => {
+      result.current.save(state);
+      vi.advanceTimersByTime(1500);
+      result.current.save({ ...state, input: "[2]", revision: 2 });
+    });
+    let cleared = Promise.resolve();
+    act(() => {
+      cleared = result.current.clearSaved();
+    });
+    expect(mockDel).not.toHaveBeenCalled();
+
+    await act(async () => {
+      finishSave();
+      await cleared;
+      vi.advanceTimersByTime(1500);
+    });
+
+    expect(mockSet).toHaveBeenCalledTimes(1);
+    expect(mockStore["rectifier-workspace"]).toBeUndefined();
+  });
 });
