@@ -244,6 +244,8 @@ The second review changed the step numbers. Steps 0 to 7 kept their numbers. `RE
   within one analysis. Eligibility is classified once per document, never creates a candidate and does not
   disable a repair that analysis can do. The repair request sends only the revision, not the text. Line and
   column positions are computed in one pass.
+  A repair that adds closing brackets, braces or quotes at the end of the input stays available, but the
+  preview warns that the file may be cut and that the last value may be incomplete (approved with phase 3).
 - Files: `src/engine/repair/*`, `src/worker/json.worker.ts`, `src/worker/diagnostics.ts`,
   `src/domain/workerProtocol.ts`, `src/hooks/useWorkerClient.ts`, `useRepairFlow.ts`,
   `RepairChoiceDialog.tsx`, tests and fixtures.
@@ -254,6 +256,7 @@ The second review changed the step numbers. Steps 0 to 7 kept their numbers. `RE
     applies exactly that choice.
   - Fixture: an array of 4,000 `{"a":1,}` objects. All 4,000 commas are fixed. Validation takes under 500 ms
     and analysis under 500 ms, measured separately.
+  - `{"a":1` and `[12` show the cut-file warning before Accept; a repair without added end closers does not.
   - Each rule has safe, refusal and data-preservation tests. Automatic validation never creates candidates.
     No repair request contains source text.
 
