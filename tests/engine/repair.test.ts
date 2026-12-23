@@ -447,16 +447,10 @@ describe("repair safety audit", () => {
   });
 
   it("refuses equivalent-looking rewrites that change exact data source text", () => {
-    expect(verifyRepairCandidate('{"amount": 1}', '{"amount": 1.0}', [])).toMatchObject(
-      {
-        dataPreserved: false,
-        reason: "data-fingerprint-changed",
-        result: "rejected",
-      },
-    );
-
     expect(
-      verifyRepairCandidate('{"amount": 1e1}', '{"amount": 10}', []),
+      verifyRepairCandidate('{"amount": 1}', '{"amount": 1.0}', [
+        { endOffset: 12, replacement: ".0", startOffset: 12, type: "insert" },
+      ]),
     ).toMatchObject({
       dataPreserved: false,
       reason: "data-fingerprint-changed",
@@ -464,10 +458,22 @@ describe("repair safety audit", () => {
     });
 
     expect(
-      verifyRepairCandidate('{"letter": "a"}', '{"letter": "\\u0061"}', []),
+      verifyRepairCandidate('{"amount": 1e1}', '{"amount": 10}', [
+        { endOffset: 14, replacement: "10", startOffset: 11, type: "replace" },
+      ]),
     ).toMatchObject({
       dataPreserved: false,
-      reason: "data-fingerprint-changed",
+      reason: "syntax-edit-overlaps-protected-data",
+      result: "rejected",
+    });
+
+    expect(
+      verifyRepairCandidate('{"letter": "a"}', '{"letter": "\\u0061"}', [
+        { endOffset: 13, replacement: "\\u0061", startOffset: 12, type: "replace" },
+      ]),
+    ).toMatchObject({
+      dataPreserved: false,
+      reason: "syntax-edit-overlaps-protected-data",
       result: "rejected",
     });
   });

@@ -1,4 +1,14 @@
-export type RepairDataTokenKind = "boolean" | "null" | "number" | "string";
+/**
+ * "invalid" is a malformed number, word or unterminated string. "unknown" is a
+ * character that JSON has no use for. Both are protected like data.
+ */
+export type RepairDataTokenKind =
+  | "boolean"
+  | "invalid"
+  | "null"
+  | "number"
+  | "string"
+  | "unknown";
 
 export interface RepairSyntaxToken {
   readonly endOffset: number;
@@ -19,9 +29,11 @@ export interface RepairDataToken {
 export type RepairToken = RepairDataToken | RepairSyntaxToken;
 
 const JSON_SYNTAX_CHARS = new Set(["{", "}", "[", "]", ":", ","]);
-const WHITESPACE_PATTERN = /\s/u;
-const NUMBER_START_PATTERN = /[-0-9]/u;
-const NUMBER_PATTERN = /-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?/uy;
+// Only the four characters that JSON calls whitespace.
+const WHITESPACE_CHARS = new Set([" ", "\t", "\n", "\r"]);
+// A whole run is read at once, so "01" or "truefalse" never splits into data.
+const WORD_PATTERN = /[\p{L}\p{M}\p{N}_$+\-.]+/uy;
+const NUMBER_PATTERN = /^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?$/u;
 
 export const tokenizeRepairInput = (input: string): readonly RepairToken[] => {
   const tokens: RepairToken[] = [];
@@ -35,7 +47,7 @@ export const tokenizeRepairInput = (input: string): readonly RepairToken[] => {
       break;
     }
 
-    if (WHITESPACE_PATTERN.test(char)) {
+    if (WHITESPACE_CHARS.has(char)) {
       offset += 1;
       continue;
     }
@@ -62,28 +74,10 @@ export const tokenizeRepairInput = (input: string): readonly RepairToken[] => {
       continue;
     }
 
-    const keywordToken = readKeywordToken(input, offset, dataOrder);
-
-    if (keywordToken !== null) {
-      tokens.push(keywordToken.token);
-      dataOrder += 1;
-      offset = keywordToken.endOffset;
-      continue;
-    }
-
-    if (NUMBER_START_PATTERN.test(char)) {
-      const numberToken = readNumberToken(input, offset, dataOrder);
-
-      if (numberToken !== null) {
-        tokens.push(numberToken.token);
-        dataOrder += 1;
-        offset = numberToken.endOffset;
-        continue;
-      }
-    }
-
-    tokens.push(createSyntaxToken(char, offset, offset + 1));
-    offset += 1;
+    const wordToken = readWordToken(input, offset, dataOrder);
+    tokens.push(wordToken);
+    dataOrder += 1;
+    offset = wordToken.endOffset;
   }
 
   return tokens;
@@ -158,9 +152,9 @@ const readStringToken = (
     endOffset: input.length,
     hasClosingDelimiter: false,
     token: {
-      decodedValue: decodeStringSource(source),
+      decodedValue: source,
       endOffset: input.length,
-      kind: "string",
+      kind: "invalid",
       order,
       source,
       startOffset: quote + 1,
@@ -176,55 +170,39 @@ const decodeStringSource = (source: string): string => {
   }
 };
 
-const readKeywordToken = (
+const readWordToken = (
   input: string,
   offset: number,
   order: number,
-): { readonly endOffset: number; readonly token: RepairDataToken } | null => {
-  if (input.startsWith("true", offset)) {
-    return {
-      endOffset: offset + 4,
-      token: createDataToken("boolean", true, input, offset, offset + 4, order),
-    };
+): RepairDataToken => {
+  WORD_PATTERN.lastIndex = offset;
+
+  const word = WORD_PATTERN.exec(input)?.[0];
+
+  if (word === undefined) {
+    const char = String.fromCodePoint(input.codePointAt(offset) ?? 0);
+    const endOffset = offset + char.length;
+
+    return createDataToken("unknown", char, input, offset, endOffset, order);
   }
 
-  if (input.startsWith("false", offset)) {
-    return {
-      endOffset: offset + 5,
-      token: createDataToken("boolean", false, input, offset, offset + 5, order),
-    };
+  const endOffset = offset + word.length;
+
+  if (word === "true" || word === "false") {
+    const value = word === "true";
+
+    return createDataToken("boolean", value, input, offset, endOffset, order);
   }
 
-  if (input.startsWith("null", offset)) {
-    return {
-      endOffset: offset + 4,
-      token: createDataToken("null", null, input, offset, offset + 4, order),
-    };
+  if (word === "null") {
+    return createDataToken("null", null, input, offset, endOffset, order);
   }
 
-  return null;
-};
-
-const readNumberToken = (
-  input: string,
-  offset: number,
-  order: number,
-): { readonly endOffset: number; readonly token: RepairDataToken } | null => {
-  NUMBER_PATTERN.lastIndex = offset;
-
-  const match = NUMBER_PATTERN.exec(input);
-  const source = match?.[0];
-
-  if (source === undefined) {
-    return null;
+  if (NUMBER_PATTERN.test(word)) {
+    return createDataToken("number", Number(word), input, offset, endOffset, order);
   }
 
-  const endOffset = offset + source.length;
-
-  return {
-    endOffset,
-    token: createDataToken("number", Number(source), input, offset, endOffset, order),
-  };
+  return createDataToken("invalid", word, input, offset, endOffset, order);
 };
 
 const createDataToken = (
@@ -242,3 +220,6 @@ const createDataToken = (
   source: input.slice(startOffset, endOffset),
   startOffset,
 });
+
+export const hasMalformedToken = (tokens: readonly RepairToken[]): boolean =>
+  tokens.some((token) => token.kind === "invalid" || token.kind === "unknown");

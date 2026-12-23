@@ -1,4 +1,4 @@
-import type { RepairDataToken } from "./tokenizer";
+import type { RepairDataToken, RepairToken } from "./tokenizer";
 import { tokenizeRepairInput } from "./tokenizer";
 
 export interface DataFingerprintToken {
@@ -12,8 +12,13 @@ export interface DataFingerprint {
   readonly tokens: readonly DataFingerprintToken[];
 }
 
-export const createDataFingerprint = (input: string): DataFingerprint => ({
-  tokens: tokenizeRepairInput(input)
+export const createDataFingerprint = (input: string): DataFingerprint =>
+  createTokenFingerprint(tokenizeRepairInput(input));
+
+export const createTokenFingerprint = (
+  repairTokens: readonly RepairToken[],
+): DataFingerprint => ({
+  tokens: repairTokens
     .filter((token): token is RepairDataToken => token.kind !== "syntax")
     .map((token) => ({
       decodedValue: token.decodedValue,

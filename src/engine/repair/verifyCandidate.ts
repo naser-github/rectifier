@@ -1,6 +1,11 @@
 import type { RepairVerificationResult, SyntaxEdit } from "../../domain/repair";
-import { createDataFingerprint, fingerprintsEqual } from "./fingerprint";
-import type { RepairDataToken } from "./tokenizer";
+import { applySyntaxEdits } from "./applyCandidate";
+import {
+  createDataFingerprint,
+  createTokenFingerprint,
+  fingerprintsEqual,
+} from "./fingerprint";
+import type { RepairToken } from "./tokenizer";
 import { tokenizeRepairInput } from "./tokenizer";
 
 export const verifyRepairCandidate = (
@@ -8,21 +13,30 @@ export const verifyRepairCandidate = (
   repairedText: string,
   edits: readonly SyntaxEdit[],
 ): RepairVerificationResult => {
-  if (edits.some((edit) => overlapsProtectedData(originalText, edit))) {
-    return rejected("syntax-edit-overlaps-protected-data", true);
+  if (
+    !areWellFormed(originalText, edits) ||
+    applySyntaxEdits(originalText, edits) !== repairedText
+  ) {
+    return rejected("edits-do-not-match-candidate", false);
   }
 
   if (!isStrictJson(repairedText)) {
     return rejected("candidate-is-not-strict-json", true);
   }
 
-  if (edits.length === 0) {
-    const originalFingerprint = createDataFingerprint(originalText);
-    const repairedFingerprint = createDataFingerprint(repairedText);
+  const originalTokens = tokenizeRepairInput(originalText);
 
-    if (!fingerprintsEqual(originalFingerprint, repairedFingerprint)) {
-      return rejected("data-fingerprint-changed", false);
-    }
+  if (overlapsProtectedData(originalTokens, edits)) {
+    return rejected("syntax-edit-overlaps-protected-data", true);
+  }
+
+  if (
+    !fingerprintsEqual(
+      createTokenFingerprint(originalTokens),
+      createDataFingerprint(repairedText),
+    )
+  ) {
+    return rejected("data-fingerprint-changed", false);
   }
 
   return {
@@ -32,14 +46,49 @@ export const verifyRepairCandidate = (
   };
 };
 
-const overlapsProtectedData = (input: string, edit: SyntaxEdit): boolean => {
-  const dataTokens = tokenizeRepairInput(input).filter(
-    (token): token is RepairDataToken => token.kind !== "syntax",
-  );
+const byStartOffset = (first: SyntaxEdit, second: SyntaxEdit): number =>
+  first.startOffset - second.startOffset;
 
-  return dataTokens.some(
-    (token) => edit.startOffset < token.endOffset && edit.endOffset > token.startOffset,
-  );
+/** Every edit is inside the text and no two edits touch the same character. */
+const areWellFormed = (input: string, edits: readonly SyntaxEdit[]): boolean => {
+  let previousEnd = 0;
+
+  return [...edits].sort(byStartOffset).every((edit) => {
+    const isValid =
+      Number.isInteger(edit.startOffset) &&
+      Number.isInteger(edit.endOffset) &&
+      edit.startOffset >= previousEnd &&
+      edit.endOffset >= edit.startOffset &&
+      edit.endOffset <= input.length;
+
+    previousEnd = edit.endOffset;
+
+    return isValid;
+  });
+};
+
+// Tokens and sorted edits both run left to right, so one pass is enough.
+const overlapsProtectedData = (
+  tokens: readonly RepairToken[],
+  edits: readonly SyntaxEdit[],
+): boolean => {
+  const sortedEdits = [...edits].sort(byStartOffset);
+  let index = 0;
+
+  return tokens.some((token) => {
+    if (token.kind === "syntax") {
+      return false;
+    }
+
+    let edit = sortedEdits[index];
+
+    while (edit !== undefined && edit.endOffset <= token.startOffset) {
+      index += 1;
+      edit = sortedEdits[index];
+    }
+
+    return edit !== undefined && edit.startOffset < token.endOffset;
+  });
 };
 
 const rejected = (

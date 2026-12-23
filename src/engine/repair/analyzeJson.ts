@@ -1,7 +1,7 @@
 import type { RepairAnalysisResult, RepairEligibility } from "../../domain/repair";
 import { generateVerifiedRepairCandidates } from "./candidates";
 import type { RepairDataToken, RepairToken } from "./tokenizer";
-import { tokenizeRepairInput } from "./tokenizer";
+import { hasMalformedToken, tokenizeRepairInput } from "./tokenizer";
 
 export interface RepairEligibilityInput {
   readonly diagnosticCode: string;
@@ -77,7 +77,7 @@ export const classifyRepairEligibility = ({
     };
   }
 
-  if (!mayRuleApply(input, ruleId)) {
+  if (!mayRuleApply(input, ruleId) || hasMalformedToken(tokenizeRepairInput(input))) {
     return {
       diagnosticCode,
       isEligible: false,

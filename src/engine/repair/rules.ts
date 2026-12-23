@@ -1,6 +1,6 @@
 import type { SyntaxEdit } from "../../domain/repair";
 import type { RepairDataToken, RepairToken } from "./tokenizer";
-import { tokenizeRepairInput } from "./tokenizer";
+import { hasMalformedToken, tokenizeRepairInput } from "./tokenizer";
 
 export type SyntaxRepairRuleId =
   | "missing-closing-delimiter"
@@ -27,13 +27,20 @@ const RULE_SUMMARIES = {
 export const createSyntaxRepairCandidates = (
   input: string,
   tokens: readonly RepairToken[] = tokenizeRepairInput(input),
-): readonly SyntaxRepairCandidate[] => [
-  ...findMissingCommaCandidates(input, tokens),
-  ...findTrailingCommaCandidates(input),
-  ...findMissingColonCandidates(input, tokens),
-  ...findMissingClosingDelimiterCandidates(input),
-  ...findSingleQuoteDelimiterCandidates(input, tokens),
-];
+): readonly SyntaxRepairCandidate[] => {
+  // No rule may work around a malformed token, so there is nothing to offer.
+  if (hasMalformedToken(tokens)) {
+    return [];
+  }
+
+  return [
+    ...findMissingCommaCandidates(input, tokens),
+    ...findTrailingCommaCandidates(input),
+    ...findMissingColonCandidates(input, tokens),
+    ...findMissingClosingDelimiterCandidates(input),
+    ...findSingleQuoteDelimiterCandidates(input, tokens),
+  ];
+};
 
 const findMissingCommaCandidates = (
   input: string,
@@ -80,9 +87,14 @@ const findTrailingCommaCandidates = (
 
     const nextMeaningful = findNextMeaningfulOffset(input, offset + 1);
 
+    const previous = findPreviousMeaningfulOffset(input, offset - 1);
+
+    // A comma with no value before it may stand for a missing value.
     if (
       nextMeaningful !== null &&
-      (input[nextMeaningful] === "}" || input[nextMeaningful] === "]")
+      (input[nextMeaningful] === "}" || input[nextMeaningful] === "]") &&
+      previous !== null &&
+      !"[{,:".includes(input.charAt(previous))
     ) {
       candidates.push(
         createCandidate("trailing-comma", [removeEdit(offset, offset + 1)]),
