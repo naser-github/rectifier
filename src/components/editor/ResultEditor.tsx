@@ -1,7 +1,7 @@
 import { useEffect, useRef, forwardRef, useImperativeHandle } from "react";
 import { defaultKeymap, history, historyKeymap } from "@codemirror/commands";
 import { EditorView, keymap, lineNumbers } from "@codemirror/view";
-import { Annotation, EditorState } from "@codemirror/state";
+import { Annotation, EditorState, Transaction } from "@codemirror/state";
 import { json } from "@codemirror/lang-json";
 import {
   codeFolding,
@@ -74,8 +74,14 @@ export const ResultEditor = forwardRef<ResultEditorHandle, ResultEditorProps>(
       }
 
       const view = new EditorView({
-        state: EditorState.create({ doc: value, extensions }),
+        state: EditorState.create({ extensions }),
         parent: container,
+      });
+      // Inserted after creation on purpose, as in InputEditor: a view created
+      // with a long wrapped line lays out the whole line.
+      view.dispatch({
+        changes: { from: 0, insert: value },
+        annotations: [fromOutside.of(true), Transaction.addToHistory.of(false)],
       });
 
       viewRef.current = view;

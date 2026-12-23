@@ -81,6 +81,19 @@ The input editor inserts the document after it is created. A CodeMirror view
 created with a very long wrapped line first lays out the whole line, which took
 3.5 to 4.2 s for a 10 MB one-line file.
 
+### Showing a large result
+
+Click to result on screen, installed Chrome (headless, production build), 10 MB
+input, measured 2026-12-24, load average 7 to 9, two runs.
+
+| Result | Longest task | Shown after | Budget |
+| --- | --- | --- | --- |
+| Minify, one line | 101 to 102 ms | 343 to 826 ms | task ≤ 500 ms |
+| Beautify, pretty-printed (17 MB) | 294 to 307 ms | 1,112 to 1,915 ms | task ≤ 500 ms |
+
+The result editor also inserts its document after it is created. Before that
+change the one-line Minify result blocked the page for 4,799 ms.
+
 ### Highlighting cut-off
 
 Highlighting and folding are off for documents longer than 1,048,576 characters.

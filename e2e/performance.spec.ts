@@ -254,6 +254,47 @@ test.describe("Large file and responsiveness", () => {
     });
   }
 
+  for (const [name, action, build, shown] of [
+    ["one-line", "Minify", () => generateJson(10 * 1024 * 1024 - 1024), '[{"k":0,'],
+    [
+      "pretty-printed",
+      "Beautify",
+      () => generateSmallObjectArray(10 * 1024 * 1024).text,
+      '"id": 0,',
+    ],
+  ] as const) {
+    test(`shows a large ${name} ${action} result without freezing`, async ({
+      page,
+    }) => {
+      test.setTimeout(120000);
+      await page.goto("/");
+      const path = test.info().outputPath("large.json");
+      await writeFile(path, build());
+      const chooser = page.waitForEvent("filechooser");
+      await page.getByRole("button", { name: "Upload JSON" }).click();
+      await (await chooser).setFiles(path);
+      await expectUploadedValid(page, "[", 60000);
+      const button = page.locator("button", { hasText: action });
+      await expect(button).toBeEnabled();
+
+      await startLongTaskMonitor(page);
+      const start = Date.now();
+      await button.click();
+      await expect(page.locator(".cm-content").nth(1)).toContainText(shown, {
+        timeout: 60000,
+      });
+      const elapsed = Date.now() - start;
+      // The frame after the result can still hold layout work
+      await page.waitForTimeout(1000);
+      const maxLongTask = await stopLongTaskMonitor(page);
+      console.log(
+        `10 MB ${name} ${action}: shown after ${String(elapsed)} ms, ` +
+          `longest task ${String(Math.round(maxLongTask))} ms`,
+      );
+      expect(maxLongTask).toBeLessThanOrEqual(500);
+    });
+  }
+
   test("handles 10 MB file upload without crashing", async ({ page }) => {
     test.setTimeout(120000);
     await page.goto("/");

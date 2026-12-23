@@ -55,7 +55,8 @@ const requests = () => {
   return (): WorkerRequest[] => spy.mock.calls.map(([request]) => request);
 };
 
-describe("a 30 KB file", () => {
+// The first app render in a file can pass 5 s on a loaded machine
+describe("a 30 KB file", { timeout: 30_000 }, () => {
   it.each([
     ["LF", "\n"],
     ["CRLF", "\r\n"],
