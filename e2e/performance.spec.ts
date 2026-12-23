@@ -126,6 +126,134 @@ test.describe("Large file and responsiveness", () => {
     return heapMetric?.value ?? 0;
   }
 
+  for (const [name, eol] of [
+    ["LF", "\n"],
+    ["CRLF", "\r\n"],
+    ["CR", "\r"],
+  ] as const) {
+    test(`edits a 30 KB ${name} file and goes to the error on line 1501`, async ({
+      page,
+    }) => {
+      await page.goto("/");
+      const lines = ["[", ...Array.from({ length: 2998 }, () => "1234567,"), "1", "]"];
+      lines[1500] = '{"a":1 "b":2},';
+      const text = lines.join(eol);
+      expect(text.length).toBeGreaterThan(25_000);
+      await uploadJson(page, text);
+
+      await page.getByRole("button", { name: /line 1501, col 8/i }).click();
+      const editor = page.locator(".cm-content").first();
+      await expect(editor.locator(".cm-error-focus")).toBeInViewport();
+      // Typing the comma where the caret is makes the document valid
+      await page.keyboard.type(",");
+      await expect(editor).toContainText('{"a":1 ,"b":2},');
+      await expect(page.getByText("JSON is valid")).toBeVisible();
+    });
+  }
+
+  /** Records, for each key press, the time until the frame after it is done. */
+  async function startKeyTimer(page: Page) {
+    await page.evaluate(() => {
+      const globalWindow = window as typeof window & { __keyTimes?: number[] };
+      globalWindow.__keyTimes = [];
+      window.addEventListener(
+        "keydown",
+        (event) => {
+          requestAnimationFrame(() => {
+            setTimeout(() => {
+              globalWindow.__keyTimes?.push(performance.now() - event.timeStamp);
+            });
+          });
+        },
+        true,
+      );
+    });
+  }
+
+  async function takeKeyTimes(page: Page, count: number): Promise<number[]> {
+    await page.waitForFunction(
+      (expected) =>
+        ((window as typeof window & { __keyTimes?: number[] }).__keyTimes?.length ??
+          0) >= expected,
+      count,
+    );
+    return page.evaluate(
+      () =>
+        (window as typeof window & { __keyTimes?: number[] }).__keyTimes?.splice(0) ??
+        [],
+    );
+  }
+
+  const prettyJson = (): string => {
+    const items = Array.from({ length: 155_000 }, (_, i) => ({
+      k: i,
+      v: "x".repeat(30),
+    }));
+    return JSON.stringify(items, null, 2);
+  };
+
+  for (const [name, build] of [
+    ["one-line", () => generateJson(10 * 1024 * 1024 - 1024)],
+    ["pretty-printed", prettyJson],
+  ] as const) {
+    test(`keeps typing within budget in a ${name} 10 MB file`, async ({ page }) => {
+      test.setTimeout(180000);
+      await page.goto("/");
+      const text = build();
+      const bytes = Buffer.byteLength(text, "utf-8");
+      expect(bytes).toBeGreaterThan(9 * 1024 * 1024);
+      expect(bytes).toBeLessThanOrEqual(10 * 1024 * 1024 - 64);
+      const path = test.info().outputPath("large.json");
+      await writeFile(path, text);
+      const chooser = page.waitForEvent("filechooser");
+      await page.getByRole("button", { name: "Upload JSON" }).click();
+      await (await chooser).setFiles(path);
+      await expectUploadedValid(page, "[", 60000);
+      const editor = page.locator(".cm-content").first();
+      await expect(editor).toContainText('"k"', { timeout: 60000 });
+      await startKeyTimer(page);
+      await startLongTaskMonitor(page);
+
+      // Near the start: a new first item
+      await editor.click();
+      await page.keyboard.press("Control+Home");
+      await page.keyboard.press("ArrowRight");
+      await takeKeyTimes(page, 2);
+      await page.keyboard.type("98765,", { delay: 50 });
+      const startTimes = await takeKeyTimes(page, 6);
+      await expect(editor).toContainText("[98765,");
+
+      // Near the end: a new last item
+      await page.keyboard.press("Control+End");
+      await page.keyboard.press("ArrowLeft");
+      await takeKeyTimes(page, 2);
+      await expect(editor).not.toContainText(",12345");
+      await page.keyboard.type(",12345", { delay: 50 });
+      const endTimes = await takeKeyTimes(page, 6);
+      await expect(editor).toContainText(/,12345\s*\]$/u);
+      // Slower typing, so that validation answers arrive between the keys
+      await page.keyboard.type(",678", { delay: 700 });
+      const slowTimes = await takeKeyTimes(page, 4);
+      await expect(editor).toContainText(/,12345,678\s*\]$/u);
+      // The workspace holds the change: a broken end is reported on the last lines
+      await page.keyboard.type("x");
+      await expect(page.getByText("1 validation error")).toBeVisible({
+        timeout: 60000,
+      });
+      const maxLongTask = await stopLongTaskMonitor(page);
+
+      const worst = (times: number[]) => Math.round(Math.max(...times));
+      console.log(
+        `10 MB ${name} typing, worst key to frame: start ${String(worst(startTimes))} ms, ` +
+          `end ${String(worst(endTimes))} ms, between validations ${String(worst(slowTimes))} ms, ` +
+          `longest task ${String(Math.round(maxLongTask))} ms`,
+      );
+      for (const time of [...startTimes, ...endTimes, ...slowTimes]) {
+        expect(time).toBeLessThanOrEqual(250);
+      }
+    });
+  }
+
   test("handles 10 MB file upload without crashing", async ({ page }) => {
     test.setTimeout(120000);
     await page.goto("/");

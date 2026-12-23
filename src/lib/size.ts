@@ -42,7 +42,31 @@ export function isWithinSizeLimit(text: string): boolean {
  * 10 MB limit (i.e. > MAX_INPUT_BYTES). Complement of isWithinSizeLimit.
  */
 export function exceedsSizeLimit(text: string): boolean {
-  // One UTF-16 unit is at most 3 UTF-8 bytes, so most text needs no encoding.
+  // One UTF-16 unit is 1 to 3 UTF-8 bytes, so most text needs no encoding.
   if (text.length * 3 <= MAX_INPUT_BYTES) return false;
+  if (text.length > MAX_INPUT_BYTES) return true;
+  if (text === knownWithinLimit) return false;
   return getEncodedByteSize(text) > MAX_INPUT_BYTES;
+}
+
+// The editor counts the size edit by edit. Telling it here spares every later
+// check of the same text a full encode.
+let knownWithinLimit = "";
+
+export function noteWithinSizeLimit(text: string): void {
+  knownWithinLimit = text;
+}
+
+/**
+ * UTF-8 size of a piece of text, never too small. It is exact except for
+ * surrogates (each counted as 3, a pair takes 4), so counts of separate pieces
+ * can be added and subtracted even when a piece ends inside a pair.
+ */
+export function getByteSizeBound(piece: string): number {
+  let bytes = piece.length;
+  for (let index = 0; index < piece.length; index += 1) {
+    const unit = piece.charCodeAt(index);
+    if (unit > 0x7f) bytes += unit > 0x7ff ? 2 : 1;
+  }
+  return bytes;
 }

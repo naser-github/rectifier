@@ -12,9 +12,9 @@
 
 import { Decoration, type DecorationSet } from "@codemirror/view";
 import { RangeSetBuilder } from "@codemirror/state";
-import type { EditorState } from "@codemirror/state";
+import type { EditorState, Text } from "@codemirror/state";
 
-import type { Diagnostic } from "../../domain/diagnostics";
+import type { Diagnostic, SourcePosition } from "../../domain/diagnostics";
 
 // ---------------------------------------------------------------------------
 // CSS class applied to confirmed-error ranges
@@ -27,6 +27,8 @@ export const ERROR_MARK_CLASS = "cm-error-mark";
 // Minimum visible span (in characters) for an error mark/selection so a
 // single-character or zero-width error still shows a visible highlight.
 const MIN_ERROR_RANGE_LENGTH = 1;
+// A minified document can be one run of non-whitespace of several MB.
+const MAX_ERROR_RANGE_LENGTH = 200;
 
 /** A half-open [from, to) range within the document. */
 export interface ErrorRange {
@@ -89,10 +91,26 @@ export function errorTokenRange(text: string, offset: number): ErrorRange {
 }
 
 /**
+ * The highlight range of a position in the editor document. The editor stores
+ * every line break as one character, so the offset in a CRLF file does not fit;
+ * line and column do. Only the text near the error is read.
+ */
+export function diagnosticRange(doc: Text, position: SourcePosition): ErrorRange {
+  const line = doc.line(Math.min(Math.max(position.line, 1), doc.lines));
+  const offset = Math.min(line.from + position.column - 1, line.to);
+  const start = Math.max(Math.min(offset, doc.length - 1), 0);
+  const range = errorTokenRange(
+    doc.sliceString(start, start + MAX_ERROR_RANGE_LENGTH),
+    0,
+  );
+  return { from: start + range.from, to: start + range.to };
+}
+
+/**
  * Converts the confirmed diagnostics into a CodeMirror `DecorationSet`.
  *
  * Only `reliability: "confirmed"` entries are decorated. Each decorated range
- * spans the error token at the diagnostic's offset (see {@link errorTokenRange}).
+ * spans the error token at the diagnostic's position (see {@link diagnosticRange}).
  *
  * The returned `DecorationSet` uses a `mark` decoration so it renders as an
  * inline span — enabling the underline non-color cue via CSS.
@@ -111,12 +129,10 @@ export function buildErrorDecorations(
     return Decoration.none;
   }
 
-  const text = state.doc.toString();
-
   // Resolve each diagnostic to a bounded range, then sort and de-duplicate so
   // the builder receives strictly increasing, non-equal start ranges.
   const ranges = confirmed
-    .map((d) => errorTokenRange(text, d.position.offset))
+    .map((d) => diagnosticRange(state.doc, d.position))
     .filter((r) => r.to > r.from)
     .sort((a, b) => a.from - b.from || a.to - b.to);
 

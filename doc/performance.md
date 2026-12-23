@@ -57,6 +57,46 @@ Fixture: compact array of small objects (`generateSmallObjectArray`), input
 The Node time exceeded 5 s when the whole unit suite ran in parallel with other
 heavy work on the same machine.
 
+### Editing large input
+
+The input editor holds the full document up to 10 MB. Measured 2026-12-24 in
+installed Chrome (headless, production build) on a shared machine, load average
+5 to 11. Time is from the key press to the end of the next frame.
+
+| 10 MB file (9.4 to 10 MB) | Near the start | Near the end | Between validation answers | Longest task | Budget |
+| --- | --- | --- | --- | --- | --- |
+| One line (minified), two runs | 124 to 154 ms | 74 to 90 ms | 89 to 121 ms | 119 to 149 ms | ≤ 250 ms |
+| Pretty-printed, two runs | 59 to 77 ms | 44 to 68 ms | 33 to 59 ms | 56 to 72 ms | ≤ 250 ms |
+
+One earlier run of the one-line file missed the budget (402 ms near the start,
+549 ms between validations, longest task 533 ms) while other test runs loaded the
+machine. Most of the main-thread time per key in a one-line file is CodeMirror
+comparing the changed line with the screen, which grows with the line length.
+
+A third run after the last change: one line 94 to 132 ms, pretty-printed 33 to
+59 ms, longest task 129 ms. In the same run the longest main-thread task after a
+10 MB upload was 165 ms (budget ≤ 500 ms) and 10 MB validation took 2,312 ms.
+
+The input editor inserts the document after it is created. A CodeMirror view
+created with a very long wrapped line first lays out the whole line, which took
+3.5 to 4.2 s for a 10 MB one-line file.
+
+### Highlighting cut-off
+
+Highlighting and folding are off for documents longer than 1,048,576 characters.
+Measured with highlighting forced on: caret moved to the end, then six keys.
+
+| Size | Shape | End coloured after 3 s | Worst key | Total long-task time | Used heap |
+| --- | --- | --- | --- | --- | --- |
+| 1 MB | one line | yes | 41 ms | 0 ms | 8 MB |
+| 2 MB | one line | yes | 71 ms | 121 ms | 11 MB |
+| 4 MB | one line | yes | 66 ms | 775 ms | 16 MB |
+| 9 MB | one line | no | 193 ms | 3,140 ms | 46 MB |
+| 1 MB | pretty | yes | 29 ms | 410 ms | 11 MB |
+| 2 MB | pretty | yes | 20 ms | 802 ms | 17 MB |
+| 4 MB | pretty | yes | 29 ms | 1,507 ms | 27 MB |
+| 9 MB | pretty | no | 98 ms | 2,615 ms | 65 MB |
+
 ## How to Run
 
 ```bash

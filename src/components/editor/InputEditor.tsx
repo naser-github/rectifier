@@ -5,6 +5,7 @@
  * - JSON syntax highlighting via @codemirror/lang-json
  * - Line numbers and code folding for objects / arrays
  * - Controlled value + onChange (never mutates caller's value)
+ * - Holds the full document up to 10 MB; no highlighting for large documents
  * - Error decorations from `diagnostics` prop (confirmed only)
  * - Without editor focus, caret + highlight + scroll to the first confirmed
  *   error. A focused editor keeps its caret and selection (PRD §7.3)
@@ -24,7 +25,15 @@
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from "react";
 
 import { defaultKeymap, history, historyKeymap } from "@codemirror/commands";
-import { Compartment, StateEffect, StateField, Transaction } from "@codemirror/state";
+import {
+  Compartment,
+  EditorState,
+  StateEffect,
+  StateField,
+  Transaction,
+  type Extension,
+  type Text,
+} from "@codemirror/state";
 import {
   Decoration,
   EditorView,
@@ -41,17 +50,21 @@ import {
   syntaxHighlighting,
 } from "@codemirror/language";
 import { json } from "@codemirror/lang-json";
-import { EditorState, type Extension } from "@codemirror/state";
 
 import type { SourcePosition } from "../../domain/diagnostics";
 import type { Diagnostic } from "../../domain/diagnostics";
 import {
   buildErrorDecorations,
-  errorTokenRange,
+  diagnosticRange,
   firstConfirmedError,
   type ErrorRange,
 } from "./errorDecorations";
-import { exceedsSizeLimit, MAX_INPUT_BYTES } from "../../lib/size";
+import {
+  exceedsSizeLimit,
+  getByteSizeBound,
+  MAX_INPUT_BYTES,
+  noteWithinSizeLimit,
+} from "../../lib/size";
 
 // CSS variable holding the red accent — defined in src/styles/global.css :root.
 // Using the variable keeps the token in one place and avoids a global.css edit.
@@ -66,7 +79,9 @@ const ERROR_SELECTION_BACKGROUND = `color-mix(in srgb, ${RED_ACCENT_VAR} 28%, tr
 // CSS class applied to the .cm-editor element when the editor has errors.
 const ERROR_FOCUSED_CLASS = "cm-error-focused";
 const ERROR_FOCUS_CLASS = "cm-error-focus";
-const LARGE_INPUT_PREVIEW_LIMIT = 20_000;
+// Longer documents are not parsed, coloured or folded. Measured in
+// doc/performance.md.
+const MAX_HIGHLIGHTED_LENGTH = 1024 * 1024;
 
 // ---------------------------------------------------------------------------
 // CodeMirror theme extension
@@ -141,12 +156,73 @@ const errorFocusField = StateField.define<DecorationSet>({
   },
 });
 
+// ---------------------------------------------------------------------------
+// Size limit: the UTF-8 size is counted edit by edit, never from a full copy.
+// ---------------------------------------------------------------------------
+const rangeByteSize = (doc: Text, from: number, to: number): number => {
+  let bytes = 0;
+  for (const chunk of doc.iterRange(from, to)) bytes += getByteSizeBound(chunk);
+  return bytes;
+};
+
+const byteSizeAfter = (bytes: number, tr: Transaction): number => {
+  let next = bytes;
+  tr.changes.iterChanges((fromA, toA, _fromB, _toB, inserted) => {
+    next +=
+      rangeByteSize(inserted, 0, inserted.length) -
+      rangeByteSize(tr.startState.doc, fromA, toA);
+  });
+  return next;
+};
+
+/** Upper bound of the document's UTF-8 size, see `getByteSizeBound`. */
+const byteSizeField = StateField.define<number>({
+  create(state) {
+    return rangeByteSize(state.doc, 0, state.doc.length);
+  },
+  update(bytes, tr) {
+    return tr.docChanged ? byteSizeAfter(bytes, tr) : bytes;
+  },
+});
+
+/** Refuses an edit before the document changes, so nothing is lost. */
+const sizeLimit = (onOversize: () => void): Extension => [
+  byteSizeField,
+  EditorState.transactionFilter.of((tr) => {
+    if (!tr.docChanged || tr.newDoc.length * 3 <= MAX_INPUT_BYTES) return tr;
+    const bound = byteSizeAfter(tr.startState.field(byteSizeField), tr);
+    // Near the limit with surrogate pairs the bound is too high: count exactly
+    if (bound <= MAX_INPUT_BYTES || !exceedsSizeLimit(tr.newDoc.toString())) return tr;
+    onOversize();
+    return [];
+  }),
+];
+
+// ---------------------------------------------------------------------------
+// Highlighting, switched off for large documents.
+// ---------------------------------------------------------------------------
+const highlightingFor = (length: number): Extension =>
+  length > MAX_HIGHLIGHTED_LENGTH
+    ? []
+    : [json(), syntaxHighlighting(defaultHighlightStyle)];
+
+const sizedHighlighting = (length: number): Extension => {
+  const compartment = new Compartment();
+  return [
+    compartment.of(highlightingFor(length)),
+    EditorState.transactionExtender.of((tr) => {
+      const isLarge = tr.newDoc.length > MAX_HIGHLIGHTED_LENGTH;
+      if (isLarge === tr.startState.doc.length > MAX_HIGHLIGHTED_LENGTH) return null;
+      return {
+        effects: compartment.reconfigure(highlightingFor(tr.newDoc.length)),
+      };
+    }),
+  ];
+};
+
 /** Puts a collapsed caret and the highlight on the error and scrolls to it. */
-const showError = (view: EditorView, offset: number): void => {
-  const range = errorTokenRange(
-    view.state.doc.toString(),
-    Math.min(offset, view.state.doc.length),
-  );
+const showError = (view: EditorView, position: SourcePosition): void => {
+  const range = diagnosticRange(view.state.doc, position);
   view.dispatch({
     selection: { anchor: range.from },
     effects: setErrorFocusEffect.of(range),
@@ -161,9 +237,12 @@ const makeOnChangePlugin = (onChange: (text: string) => void): Extension =>
   ViewPlugin.fromClass(
     class {
       update(update: ViewUpdate): void {
-        if (update.docChanged) {
-          onChange(update.state.doc.toString());
+        if (!update.docChanged) return;
+        const text = update.state.doc.toString();
+        if (update.state.field(byteSizeField) <= MAX_INPUT_BYTES) {
+          noteWithinSizeLimit(text);
         }
+        onChange(text);
       }
     },
   );
@@ -194,9 +273,9 @@ export const InputEditor = forwardRef<InputEditorHandle, InputEditorProps>(
     const containerRef = useRef<HTMLDivElement>(null);
     const viewRef = useRef<EditorView | null>(null);
     const suppressChangeRef = useRef(false);
-    const readOnlyCompartmentRef = useRef(new Compartment());
-    const isLargeInput = value.length > LARGE_INPUT_PREVIEW_LIMIT;
-    const displayValue = getDisplayValue(value);
+    // The text the editor document stands for. The document itself differs for
+    // CRLF and CR files, and reading it back would copy all of it.
+    const textRef = useRef(value);
 
     // Track whether the editor currently has confirmed errors.
     const [hasConfirmedError, setHasConfirmedError] = useState(false);
@@ -218,35 +297,22 @@ export const InputEditor = forwardRef<InputEditorHandle, InputEditorProps>(
 
       const view = new EditorView({
         state: EditorState.create({
-          doc: displayValue,
           extensions: [
             lineNumbers(),
             foldGutter(),
             codeFolding(),
-            json(),
-            syntaxHighlighting(defaultHighlightStyle),
+            sizedHighlighting(value.length),
             history(),
             keymap.of([...defaultKeymap, ...historyKeymap]),
             errorDecorationsField,
             errorFocusField,
             errorFocusTheme,
-            readOnlyCompartmentRef.current.of([
-              EditorState.readOnly.of(isLargeInput),
-              EditorView.editable.of(!isLargeInput),
-            ]),
-            // Refused before the document changes, so nothing is lost
-            EditorState.transactionFilter.of((tr) => {
-              // One UTF-16 unit is at most 3 UTF-8 bytes: skip the string copy
-              // for documents that cannot pass the limit.
-              if (!tr.docChanged || tr.newDoc.length * 3 <= MAX_INPUT_BYTES) return tr;
-              if (!exceedsSizeLimit(tr.newDoc.toString())) return tr;
-              onOversizeRef.current?.();
-              return [];
-            }),
+            sizeLimit(() => onOversizeRef.current?.()),
             makeOnChangePlugin((text) => {
               if (suppressChangeRef.current) {
                 return;
               }
+              textRef.current = text;
               onChangeRef.current(text);
             }),
             EditorView.lineWrapping,
@@ -254,6 +320,15 @@ export const InputEditor = forwardRef<InputEditorHandle, InputEditorProps>(
         }),
         parent: container,
       });
+      // Inserted after creation on purpose: a view created with a long wrapped
+      // line draws its line gap unwrapped, then lays out the whole line, which
+      // blocks the page for seconds at 10 MB.
+      suppressChangeRef.current = true;
+      view.dispatch({
+        changes: { from: 0, insert: value },
+        annotations: Transaction.addToHistory.of(false),
+      });
+      suppressChangeRef.current = false;
 
       viewRef.current = view;
 
@@ -271,31 +346,19 @@ export const InputEditor = forwardRef<InputEditorHandle, InputEditorProps>(
       const view = viewRef.current;
       if (view === null) return;
 
-      const current = view.state.doc.toString();
-      if (current === displayValue) return;
+      if (value === textRef.current) return;
+      textRef.current = value;
 
       suppressChangeRef.current = true;
       try {
         view.dispatch({
-          changes: { from: 0, to: view.state.doc.length, insert: displayValue },
+          changes: { from: 0, to: view.state.doc.length, insert: value },
           annotations: Transaction.addToHistory.of(false),
         });
       } finally {
         suppressChangeRef.current = false;
       }
-    }, [displayValue]);
-
-    useEffect(() => {
-      const view = viewRef.current;
-      if (view === null) return;
-
-      view.dispatch({
-        effects: readOnlyCompartmentRef.current.reconfigure([
-          EditorState.readOnly.of(isLargeInput),
-          EditorView.editable.of(!isLargeInput),
-        ]),
-      });
-    }, [isLargeInput]);
+    }, [value]);
 
     // -----------------------------------------------------------------------
     // Sync diagnostics → decorations + error-focused state.
@@ -314,7 +377,7 @@ export const InputEditor = forwardRef<InputEditorHandle, InputEditorProps>(
         view.dispatch({ effects: setErrorFocusEffect.of(null) });
       } else if (view.contentDOM.ownerDocument.activeElement !== view.contentDOM) {
         // Never move the caret of a user who is typing (PRD §7.3).
-        showError(view, first.position.offset);
+        showError(view, first.position);
       }
     }, [diagnostics]);
 
@@ -328,7 +391,7 @@ export const InputEditor = forwardRef<InputEditorHandle, InputEditorProps>(
           const view = viewRef.current;
           if (view === null) return;
 
-          showError(view, position.offset);
+          showError(view, position);
           view.focus();
         },
       }),
@@ -345,21 +408,8 @@ export const InputEditor = forwardRef<InputEditorHandle, InputEditorProps>(
         data-has-error={hasConfirmedError ? "" : undefined}
         className="h-full w-full overflow-hidden"
       >
-        {isLargeInput && (
-          <div className="border-b border-line bg-paper px-3 py-2 text-xs text-muted">
-            Large input preview only. Actions use the full input.
-          </div>
-        )}
         <div ref={containerRef} className="h-full w-full font-mono text-sm" />
       </div>
     );
   },
 );
-
-function getDisplayValue(value: string): string {
-  if (value.length <= LARGE_INPUT_PREVIEW_LIMIT) {
-    return value;
-  }
-
-  return `${value.slice(0, LARGE_INPUT_PREVIEW_LIMIT)}\n\nLarge input preview only. Actions use the full input.`;
-}

@@ -173,7 +173,11 @@ export function useWorkspacePersistence(): PersistenceAPI {
         if (clearCountRef.current === clearCount) setClearedMarker(false);
       };
 
-      if (getEncodedByteSize(state.input) > MAX_PERSISTED_INPUT_BYTES) {
+      // A character is at least one byte, so a long input needs no encoding
+      if (
+        state.input.length > MAX_PERSISTED_INPUT_BYTES ||
+        getEncodedByteSize(state.input) > MAX_PERSISTED_INPUT_BYTES
+      ) {
         void enqueueWrite(async () => {
           await del(STORAGE_KEY);
           dropMarker();

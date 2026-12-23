@@ -156,6 +156,7 @@ const isTrailingComma = (text: string, offset: number): boolean => {
 
 // ---------------------------------------------------------------------------
 // Position: compute 1-based line and column from a 0-based character offset.
+// LF, CRLF and CR each end a line, as in the editor.
 // ---------------------------------------------------------------------------
 const computePosition = (
   text: string,
@@ -165,7 +166,7 @@ const computePosition = (
   let column = 1;
 
   for (let i = 0; i < offset && i < text.length; i++) {
-    if (text[i] === "\n") {
+    if (text[i] === "\n" || (text[i] === "\r" && text[i + 1] !== "\n")) {
       line += 1;
       column = 1;
     } else {
