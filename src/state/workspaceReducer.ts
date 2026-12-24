@@ -207,7 +207,9 @@ export function workspaceReducer(
         ...INITIAL_WORKSPACE_STATE,
         ...action.state,
         lastValidJson: null,
-        inputGeneration: state.inputGeneration + 1,
+        // Loaded only before the first input edit, so there is no undo history to
+        // leave behind. A new editor would drop the focus and lose a paste.
+        inputGeneration: state.inputGeneration,
         resultGeneration: state.resultGeneration + 1,
       };
     }

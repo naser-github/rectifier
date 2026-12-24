@@ -384,7 +384,7 @@ describe("input over 10 MB", () => {
     });
     await sleep(400);
 
-    expect(editorView(container)).toBe(view);
+    expect(editorView(container) === view).toBe(true);
     expect(inputText(container)).toBe(before);
     expect(resultText(container)).toContain('"John"');
     expect(tray()).toHaveTextContent("larger than 10 MB");
@@ -420,5 +420,55 @@ describe("empty input and schema verdict", () => {
     typeSchema('{"type":"array"}');
     expect(screen.queryByText(/must be object/)).toBeNull();
     expect(screen.getByText("Not checked yet.")).toBeVisible();
+  });
+});
+
+describe("the saved workspace arriving under a focused input", () => {
+  /** The user is in the empty editor before the browser storage has answered. */
+  const focusBeforeLoad = async (record: unknown) => {
+    const load = deferred<unknown>();
+    vi.mocked(get).mockImplementation(() => load.promise);
+    const { container } = render(<App />);
+    await waitFor(() => editorView(container));
+    const view = editorView(container);
+    act(() => {
+      view.contentDOM.focus();
+    });
+    await act(async () => {
+      load.resolve(record);
+      await load.promise;
+    });
+    await waitFor(() => {
+      expect(inputText(container)).not.toBe("");
+    });
+    // The same editor, still focused: a paste has somewhere to go
+    expect(editorView(container) === view).toBe(true);
+    expect(view.contentDOM).toHaveFocus();
+    return { container, view };
+  };
+
+  it("lets a paste replace the example that has just appeared", async () => {
+    const { container, view } = await focusBeforeLoad(undefined);
+
+    act(() => {
+      view.dispatch(view.state.replaceSelection('{"a":1 "b":2}'));
+    });
+
+    expect(inputText(container)).toBe('{"a":1 "b":2}');
+    await waitFor(() => {
+      expect(button("Repair JSON")).toBeEnabled();
+    });
+  });
+
+  it("does not select restored work, so typing cannot wipe it", async () => {
+    const { view } = await focusBeforeLoad({
+      input: "[1]",
+      result: null,
+      schemaText: "",
+      isExample: false,
+      isCleared: false,
+    });
+
+    expect(view.state.selection.main.empty).toBe(true);
   });
 });

@@ -255,6 +255,8 @@ export interface InputEditorProps {
   readonly value: string;
   readonly onChange: (text: string) => void;
   readonly diagnostics: readonly Diagnostic[];
+  /** The value is the sample, not the user's own document. */
+  readonly isExample?: boolean;
   /** An edit was refused because the document would pass 10 MB. */
   readonly onOversize?: (() => void) | undefined;
 }
@@ -271,7 +273,10 @@ export interface InputEditorHandle {
 // ---------------------------------------------------------------------------
 
 export const InputEditor = forwardRef<InputEditorHandle, InputEditorProps>(
-  function InputEditor({ value, onChange, diagnostics, onOversize }, ref) {
+  function InputEditor(
+    { value, onChange, diagnostics, isExample = false, onOversize },
+    ref,
+  ) {
     const containerRef = useRef<HTMLDivElement>(null);
     const viewRef = useRef<EditorView | null>(null);
     const suppressChangeRef = useRef(false);
@@ -360,7 +365,15 @@ export const InputEditor = forwardRef<InputEditorHandle, InputEditorProps>(
       } finally {
         suppressChangeRef.current = false;
       }
-    }, [value]);
+      // The sample can arrive under a user who is about to paste: their text
+      // replaces it instead of landing in front of it.
+      if (
+        isExample &&
+        view.contentDOM.ownerDocument.activeElement === view.contentDOM
+      ) {
+        view.dispatch({ selection: { anchor: 0, head: view.state.doc.length } });
+      }
+    }, [value, isExample]);
 
     // -----------------------------------------------------------------------
     // Sync diagnostics → decorations + error-focused state.

@@ -74,6 +74,7 @@ export function InputPanel({
           onChange={onInputChange}
           onOversize={onOversizeInput}
           diagnostics={diagnostics}
+          isExample={isExample}
         />
       </div>
     </Panel>
