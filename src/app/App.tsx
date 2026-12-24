@@ -1,13 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import type { SourcePosition } from "../domain/diagnostics";
-import { VALIDATION_FAILED_MESSAGE } from "../domain/workspace";
 import type { WorkerRequest, WorkerResponse } from "../domain/workerProtocol";
 import { ActionDock } from "../components/actions/ActionDock";
-import { ErrorTray } from "../components/errors/ErrorTray";
 import { RepairChoiceDialog } from "../components/errors/RepairChoiceDialog";
 import { RepairManualGuidance } from "../components/errors/RepairManualGuidance";
 import { RepairPreviewDialog } from "../components/errors/RepairPreviewDialog";
+import { StatusTray } from "../components/errors/StatusTray";
 import { Header } from "../components/layout/Header";
 import type { MobileTab } from "../components/layout/MobileWorkspaceTabs";
 import {
@@ -16,10 +15,11 @@ import {
 } from "../components/layout/MobileWorkspaceTabs";
 import { Workspace } from "../components/layout/Workspace";
 import { ResultPanel } from "../components/result/ResultPanel";
-import { SchemaDrawer } from "../components/schema/SchemaDrawer";
+import { SCHEMA_OPENER, SchemaDrawer } from "../components/schema/SchemaDrawer";
 import { InputPanel } from "../components/editor/InputPanel";
 import type { InputEditorHandle } from "../components/editor/InputEditor";
 import { TooltipProvider } from "../components/ui/Tooltip";
+import { useMediaQuery } from "../hooks/useMediaQuery";
 import { useProcessingActions } from "../hooks/useProcessingActions";
 import { useRepairFlow } from "../hooks/useRepairFlow";
 import { useWorkspaceController } from "../hooks/useWorkspaceController";
@@ -31,7 +31,7 @@ import {
 } from "../hooks/useWorkerClient";
 import { getActionEligibility } from "../state/actionEligibility";
 
-/** Below Tailwind's `lg`, where Input and Result are tabs. */
+/** Below Tailwind's `lg`: Input and Result are tabs, the drawer is a sheet. */
 const PHONE_QUERY = "(max-width: 1023px)";
 
 export interface AppProps {
@@ -140,7 +140,13 @@ function RectifierApp({ workerClient }: { readonly workerClient: WorkerClient })
   );
 
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const [schemaOpen, setSchemaOpen] = useState(false);
+  // The button that opened the schema drawer; null while it is closed.
+  const [schemaOpener, setSchemaOpener] = useState<HTMLElement | null>(null);
+  const isNarrow = useMediaQuery(PHONE_QUERY);
+  const isSheetOpen = schemaOpener !== null && isNarrow;
+  const toggleSchema = useCallback((button: HTMLElement): void => {
+    setSchemaOpener((opener) => (opener === null ? button : null));
+  }, []);
   const { resultError, schemaText } = controller.state;
   const [seenError, setSeenError] = useState(resultError);
   // On phones the error lives on the Result tab, so a new one opens it.
@@ -179,168 +185,166 @@ function RectifierApp({ workerClient }: { readonly workerClient: WorkerClient })
 
   return (
     <div className="h-screen overflow-hidden bg-paper bg-paper-texture text-black">
-      <div className="relative flex h-full min-h-0 flex-col overflow-hidden">
-        <Header onClearSaved={handleClearSaved} />
+      <div className="flex h-full min-h-0 flex-col overflow-hidden">
+        <div inert={isSheetOpen}>
+          <Header onClearSaved={handleClearSaved} />
+        </div>
 
-        <MobileWorkspaceTabs
-          activeTab={mobileTab}
-          onTabChange={setMobileTab}
-          hasResult={controller.state.result !== null || resultError !== null}
-        />
+        <div className="relative flex min-h-0 flex-1 flex-col">
+          {/* The right padding keeps the schema tab off every control. */}
+          <div inert={isSheetOpen} className="flex min-h-0 flex-1 flex-col lg:pr-4">
+            <MobileWorkspaceTabs
+              activeTab={mobileTab}
+              onTabChange={setMobileTab}
+              hasResult={controller.state.result !== null || resultError !== null}
+              trailing={
+                isNarrow && (
+                  <button
+                    type="button"
+                    {...{ [SCHEMA_OPENER]: "" }}
+                    onClick={(e) => {
+                      toggleSchema(e.currentTarget);
+                    }}
+                    className="mx-2 min-h-10 shrink-0 rounded-md border border-black bg-black px-3 text-xs font-extrabold text-white"
+                  >
+                    Schema
+                  </button>
+                )
+              }
+            />
 
-        <Workspace
-          input={
-            <div
-              className={`${mobileTab === "input" ? "block" : "hidden"} h-full min-h-0 lg:block`}
-            >
-              <InputPanel
+            <Workspace
+              input={
+                <div
+                  className={`${mobileTab === "input" ? "block" : "hidden"} h-full min-h-0 lg:block`}
+                >
+                  <InputPanel
+                    input={controller.state.input}
+                    documentGeneration={controller.state.inputGeneration}
+                    diagnostics={controller.state.diagnostics}
+                    validationState={controller.state.validationState}
+                    isExample={controller.state.isExample}
+                    sizeError={controller.state.sizeError}
+                    editorRef={editorRef}
+                    onInputChange={controller.handleInputChange}
+                    onOversizeInput={controller.handleInputRejected}
+                    onUpload={handleUploadClick}
+                    onClear={controller.handleClear}
+                    onFocusLocation={handleFocusLocation}
+                  />
+                </div>
+              }
+              actions={
+                <div
+                  className={`${mobileTab === "input" ? "block" : "hidden"} h-full min-h-0 lg:block`}
+                >
+                  <ActionDock
+                    state={controller.state}
+                    onBeautify={processing.beautify}
+                    onMinify={processing.minify}
+                    onConvertToYaml={processing.convertToYaml}
+                    onConvertToXml={processing.convertToXml}
+                    onConvertToCsv={processing.convertToCsv}
+                    onRepair={repairFlow.startRepairAnalysis}
+                    repairButtonRef={repairButtonRef}
+                  />
+                </div>
+              }
+              result={
+                <div
+                  className={`${mobileTab === "result" ? "block" : "hidden"} h-full min-h-0 lg:block`}
+                >
+                  <ResultPanel
+                    viewRef={resultViewRef}
+                    result={controller.state.result}
+                    resultError={controller.state.resultError}
+                    lastValidJson={controller.state.lastValidJson}
+                    isResultInvalid={controller.state.isResultInvalid}
+                    documentGeneration={controller.state.resultGeneration}
+                    onResultEdit={controller.handleResultEdit}
+                    tree={controller.tree}
+                    onRequestTree={controller.requestTree}
+                  />
+                </div>
+              }
+            />
+
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept=".json"
+              className="hidden"
+              onChange={handleFileSelected}
+            />
+
+            {repairFlow.showSafePreview && repairFlow.safeCandidate && (
+              <RepairPreviewDialog
                 input={controller.state.input}
-                documentGeneration={controller.state.inputGeneration}
-                diagnostics={controller.state.diagnostics}
-                validationState={controller.state.validationState}
-                isExample={controller.state.isExample}
-                sizeError={controller.state.sizeError}
-                editorRef={editorRef}
-                onInputChange={controller.handleInputChange}
-                onOversizeInput={controller.handleInputRejected}
-                onUpload={handleUploadClick}
-                onClear={controller.handleClear}
-                onFocusLocation={handleFocusLocation}
+                candidate={repairFlow.safeCandidate}
+                open={true}
+                onAccept={repairFlow.acceptRepair}
+                onReject={handleReject}
               />
-            </div>
-          }
-          actions={
-            <div
-              className={`${mobileTab === "input" ? "block" : "hidden"} h-full min-h-0 lg:block`}
-            >
-              <ActionDock
-                state={controller.state}
-                onBeautify={processing.beautify}
-                onMinify={processing.minify}
-                onConvertToYaml={processing.convertToYaml}
-                onConvertToXml={processing.convertToXml}
-                onConvertToCsv={processing.convertToCsv}
-                onRepair={repairFlow.startRepairAnalysis}
-                repairButtonRef={repairButtonRef}
+            )}
+
+            {repairFlow.showAmbiguousChoices && (
+              <RepairChoiceDialog
+                input={controller.state.input}
+                choices={repairFlow.ambiguousChoices}
+                manualGuidance=""
+                open={true}
+                onApply={repairFlow.applyAmbiguousChoice}
+                onEditManually={repairFlow.editManually}
+                onClose={handleReject}
               />
-            </div>
-          }
-          result={
-            <div
-              className={`${mobileTab === "result" ? "block" : "hidden"} h-full min-h-0 lg:block`}
-            >
-              <ResultPanel
-                viewRef={resultViewRef}
-                result={controller.state.result}
-                resultError={controller.state.resultError}
-                lastValidJson={controller.state.lastValidJson}
-                isResultInvalid={controller.state.isResultInvalid}
-                documentGeneration={controller.state.resultGeneration}
-                onResultEdit={controller.handleResultEdit}
-                tree={controller.tree}
-                onRequestTree={controller.requestTree}
+            )}
+
+            {repairFlow.showManualGuidance && repairFlow.manualGuidance && (
+              <RepairManualGuidance
+                open={true}
+                guidance={repairFlow.manualGuidance}
+                onEditManually={() => {
+                  repairFlow.editManually();
+                }}
+                onClose={handleReject}
               />
-            </div>
-          }
-        />
+            )}
 
-        <input
-          ref={fileInputRef}
-          type="file"
-          accept=".json"
-          className="hidden"
-          onChange={handleFileSelected}
-        />
-
-        {repairFlow.showSafePreview && repairFlow.safeCandidate && (
-          <RepairPreviewDialog
-            input={controller.state.input}
-            candidate={repairFlow.safeCandidate}
-            open={true}
-            onAccept={repairFlow.acceptRepair}
-            onReject={handleReject}
-          />
-        )}
-
-        {repairFlow.showAmbiguousChoices && (
-          <RepairChoiceDialog
-            input={controller.state.input}
-            choices={repairFlow.ambiguousChoices}
-            manualGuidance=""
-            open={true}
-            onApply={repairFlow.applyAmbiguousChoice}
-            onEditManually={repairFlow.editManually}
-            onClose={handleReject}
-          />
-        )}
-
-        {repairFlow.showManualGuidance && repairFlow.manualGuidance && (
-          <RepairManualGuidance
-            open={true}
-            guidance={repairFlow.manualGuidance}
-            onEditManually={() => {
-              repairFlow.editManually();
-            }}
-            onClose={handleReject}
-          />
-        )}
-
-        <section
-          aria-label="Validation status"
-          className="border-t border-line bg-white/45 px-5 py-3"
-        >
-          {controller.state.uploadError !== null && (
-            <p role="alert" className="text-sm font-semibold text-red-accent">
-              {controller.state.uploadError}
-            </p>
-          )}
-          {controller.state.sizeError !== null ? (
-            <p className="text-sm font-semibold text-red-accent">
-              {controller.state.sizeError}
-            </p>
-          ) : controller.state.validationState === "failed" ? (
-            <p className="text-sm font-semibold text-red-accent">
-              {VALIDATION_FAILED_MESSAGE}
-            </p>
-          ) : confirmedDiagnostics.length > 0 ? (
-            <ErrorTray
-              diagnostics={confirmedDiagnostics}
+            <StatusTray
+              hasInput={controller.state.input !== ""}
+              validationState={controller.state.validationState}
+              errors={confirmedDiagnostics}
+              sizeError={controller.state.sizeError}
+              uploadError={controller.state.uploadError}
               onFocusLocation={handleFocusLocation}
             />
-          ) : (
-            <p className="text-sm font-semibold text-muted">
-              {controller.state.input === ""
-                ? "Paste or upload JSON to start."
-                : controller.state.eligibility === null
-                  ? "Checking JSON\u2026"
-                  : "JSON is valid. Validation runs automatically."}
-            </p>
-          )}
-        </section>
+          </div>
 
-        <SchemaDrawer
-          open={schemaOpen}
-          schemaText={schemaText}
-          schemaStatus={controller.state.schemaStatus}
-          schemaDiagnostics={controller.state.schemaDiagnostics}
-          schemaWarnings={controller.state.schemaWarnings}
-          schemaDraft={controller.state.schemaDraft}
-          eligible={getActionEligibility(controller.state, "schema-check").enabled}
-          eligibilityReason={
-            getActionEligibility(controller.state, "schema-check").reason
-          }
-          onToggle={() => {
-            setSchemaOpen(!schemaOpen);
-          }}
-          onSchemaTextChange={controller.handleSchemaChange}
-          onSchemaUpload={controller.handleSchemaUpload}
-          onCheckSchema={() => {
-            processing.validateSchema(schemaText);
-          }}
-          onClear={() => {
-            controller.handleSchemaChange("");
-          }}
-        />
+          <SchemaDrawer
+            open={schemaOpener !== null}
+            modal={isNarrow}
+            returnFocusTo={schemaOpener}
+            uploadError={isSheetOpen ? controller.state.uploadError : null}
+            schemaText={schemaText}
+            schemaStatus={controller.state.schemaStatus}
+            schemaDiagnostics={controller.state.schemaDiagnostics}
+            schemaWarnings={controller.state.schemaWarnings}
+            schemaDraft={controller.state.schemaDraft}
+            eligible={getActionEligibility(controller.state, "schema-check").enabled}
+            eligibilityReason={
+              getActionEligibility(controller.state, "schema-check").reason
+            }
+            onToggle={toggleSchema}
+            onSchemaTextChange={controller.handleSchemaChange}
+            onSchemaUpload={controller.handleSchemaUpload}
+            onCheckSchema={() => {
+              processing.validateSchema(schemaText);
+            }}
+            onClear={() => {
+              controller.handleSchemaChange("");
+            }}
+          />
+        </div>
       </div>
     </div>
   );

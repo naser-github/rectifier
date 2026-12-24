@@ -9,12 +9,15 @@ interface MobileWorkspaceTabsProps {
   readonly activeTab: MobileTab;
   readonly onTabChange: (tab: MobileTab) => void;
   readonly hasResult: boolean;
+  /** Sits at the end of the tab row without being a tab. */
+  readonly trailing?: ReactNode;
 }
 
 export function MobileWorkspaceTabs({
   activeTab,
   onTabChange,
   hasResult,
+  trailing,
 }: MobileWorkspaceTabsProps): ReactNode {
   const tabs: { id: MobileTab; label: string }[] = [
     { id: "input", label: "Input" },
@@ -22,35 +25,34 @@ export function MobileWorkspaceTabs({
   ];
 
   return (
-    <div
-      role="tablist"
-      aria-label="Workspace tabs"
-      className="flex border-b border-line lg:hidden"
-    >
-      {tabs.map(({ id, label }) => {
-        const active = activeTab === id;
-        return (
-          <button
-            key={id}
-            id={id === "result" ? RESULT_TAB_ID : undefined}
-            role="tab"
-            aria-selected={active}
-            disabled={id === "result" && !hasResult}
-            onClick={() => {
-              onTabChange(id);
-            }}
-            className={cn(
-              "flex-1 px-4 py-2.5 text-center text-xs font-extrabold transition-colors",
-              active
-                ? "border-b-2 border-red-accent text-black"
-                : "text-muted hover:text-black",
-              id === "result" && !hasResult && "pointer-events-none opacity-40",
-            )}
-          >
-            {label}
-          </button>
-        );
-      })}
+    <div className="flex items-center border-b border-line lg:hidden">
+      <div role="tablist" aria-label="Workspace tabs" className="flex flex-1">
+        {tabs.map(({ id, label }) => {
+          const active = activeTab === id;
+          return (
+            <button
+              key={id}
+              id={id === "result" ? RESULT_TAB_ID : undefined}
+              role="tab"
+              aria-selected={active}
+              disabled={id === "result" && !hasResult}
+              onClick={() => {
+                onTabChange(id);
+              }}
+              className={cn(
+                "flex-1 px-4 py-2.5 text-center text-xs font-extrabold transition-colors",
+                active
+                  ? "border-b-2 border-red-accent text-black"
+                  : "text-muted hover:text-black",
+                id === "result" && !hasResult && "pointer-events-none opacity-40",
+              )}
+            >
+              {label}
+            </button>
+          );
+        })}
+      </div>
+      {trailing}
     </div>
   );
 }

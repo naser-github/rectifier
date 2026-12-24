@@ -259,18 +259,32 @@ The following prototype behaviors must not be copied:
   - Clear action.
   - Check Schema action.
   - Schema result message.
+- From 1024px the drawer is a panel under the header, at most 390px wide, above
+  the workspace. It is not modal and covers no action button. The **SCHEMA**
+  tab covers no control.
+- Below 1024px there is no vertical tab. A **Schema** button at the end of the
+  Input/Result tab row opens the drawer as a modal sheet over the whole width,
+  under the header. Focus stays inside it.
+- Opening focuses the schema editor. Escape and the close button close the
+  drawer and return focus to the button that opened it. While the drawer is not
+  modal, Escape typed elsewhere in the workspace does not close it.
 - Schema Check must not appear in the main Action dock.
 
 #### Status and Error Tray
 
 - The tray stays below the three-column workspace.
 - It shows:
-  - Checking, valid, or error state.
-  - Main error message.
-  - Short explanation.
+  - A badge: the error count, a check mark when valid, or "…" while checking.
+  - A summary, for example "3 errors", "JSON is valid", "Checking JSON", or
+    "No JSON yet" for empty input.
+  - One line of detail. With errors it gives the place of the first one.
   - **Go to error** action when an error exists.
-- Selecting **Go to error** moves the editor to the error and shows the red
-  caret.
+- Selecting **Go to error** moves the editor to the first error and shows the
+  red caret.
+- The error list stays below the summary.
+- A refused upload or an input over the size limit shows as a red line inside
+  the tray. A refused schema file also shows in the drawer while the drawer is a
+  modal sheet and hides the tray.
 
 #### Repair Dialog
 
