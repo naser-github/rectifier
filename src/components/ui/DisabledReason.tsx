@@ -12,6 +12,7 @@ interface DisabledReasonProps {
   readonly children: ReactNode;
   readonly reason: string;
   readonly className?: string;
+  readonly side?: "top" | "bottom";
 }
 
 /**
@@ -29,6 +30,7 @@ export function DisabledReason({
   children,
   reason,
   className,
+  side,
 }: DisabledReasonProps): ReactNode {
   const childId = useId();
 
@@ -41,7 +43,7 @@ export function DisabledReason({
     : children;
 
   return (
-    <Tooltip content={reason}>
+    <Tooltip content={reason} {...(side && { side })}>
       <span
         tabIndex={0}
         role="button"

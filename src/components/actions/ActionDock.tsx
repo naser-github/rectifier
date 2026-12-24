@@ -38,12 +38,22 @@ export function ActionDock({
 }: ActionDockProps): ReactNode {
   const [convertOpen, setConvertOpen] = useState(false);
   const sectionRef = useRef<HTMLElement>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
   const convertRef = useRef<HTMLButtonElement>(null);
 
   // The menu never offers a conversion that Convert itself refuses.
   if (convertOpen && !getActionEligibility(state, "convert").enabled) {
     setConvertOpen(false);
   }
+
+  // On phones the menu opens low on the page.
+  useEffect(() => {
+    const menu = menuRef.current;
+    // jsdom has no scrolling.
+    if (convertOpen && typeof menu?.scrollIntoView === "function") {
+      menu.scrollIntoView({ block: "nearest" });
+    }
+  }, [convertOpen]);
 
   // On the document, because a click does not focus a button in every browser.
   useEffect(() => {
@@ -67,7 +77,7 @@ export function ActionDock({
     <section
       ref={sectionRef}
       aria-labelledby="actions-title"
-      className="flex h-full min-h-0 flex-col overflow-hidden rounded-[8px] border border-line bg-white/45"
+      className="flex flex-col overflow-hidden rounded-[8px] border border-line bg-white/45 lg:h-full lg:min-h-0"
     >
       <div className="border-b border-line px-3 py-3 text-center">
         <h2 id="actions-title" className="text-sm font-extrabold">
@@ -77,7 +87,7 @@ export function ActionDock({
           Validation runs automatically
         </p>
       </div>
-      <div className="flex min-h-0 flex-col gap-2 overflow-auto p-3">
+      <div className="grid grid-cols-2 gap-2 p-3 lg:flex lg:min-h-0 lg:flex-col lg:overflow-auto">
         {TOP_ACTIONS.map(({ id, label, Icon }) => {
           const { enabled, reason } = getActionEligibility(state, id);
 
@@ -113,7 +123,7 @@ export function ActionDock({
       </div>
 
       {convertOpen && (
-        <div className="border-t border-line p-3">
+        <div ref={menuRef} className="border-t border-line p-3 lg:p-2">
           <div className="mb-2 text-[11px] font-semibold text-muted">Convert to:</div>
           <div className="flex flex-col gap-1.5">
             {(["yaml", "xml", "csv"] as const).map((fmt) => (
@@ -126,7 +136,7 @@ export function ActionDock({
                   else onConvertToCsv();
                   setConvertOpen(false);
                 }}
-                className="w-full rounded-sm border border-line bg-white px-3 py-1.5 text-left text-xs font-extrabold hover:bg-paper min-h-10 lg:min-h-8"
+                className="min-h-10 w-full rounded-sm border border-line bg-white px-3 py-1.5 text-left text-xs font-extrabold hover:bg-paper lg:min-h-8 lg:px-2 lg:text-[11px]"
               >
                 Convert to {fmt.toUpperCase()}
               </button>
@@ -149,14 +159,14 @@ export function ActionDock({
         {(() => {
           const { enabled, reason } = getActionEligibility(state, "repair-json");
           return (
-            <DisabledReason reason={reason}>
+            <DisabledReason reason={reason} className="w-full">
               <button
                 ref={repairButtonRef}
                 type="button"
                 disabled={!enabled}
                 onClick={onRepair}
                 className={cn(
-                  "flex min-h-11 w-full items-center gap-2 rounded-[6px] border px-3 text-xs font-extrabold transition-colors",
+                  "flex min-h-11 w-full items-center gap-2 rounded-[6px] border px-3 text-xs font-extrabold transition-colors lg:justify-center lg:gap-1.5 lg:px-1",
                   enabled
                     ? "border-red-accent bg-red-accent text-white hover:brightness-110"
                     : "pointer-events-none border-line bg-white opacity-40",
@@ -170,7 +180,13 @@ export function ActionDock({
         })()}
       </div>
 
-      <div className="border-t border-line px-3 py-2 text-center">
+      <div
+        className={cn(
+          "border-t border-line px-3 py-2 text-center",
+          // The open menu needs this room on a short window.
+          convertOpen && "lg:hidden",
+        )}
+      >
         <p className="text-[11px] font-semibold text-muted">
           Validation runs automatically
         </p>

@@ -11,8 +11,7 @@ import {
 
 const LISTED_CHANGES = 20;
 const LISTED_TEXT_LENGTH = 20;
-// Tailwind cannot add opacity to a variable colour, so the tint is mixed here.
-const MARK = "bg-[color-mix(in_srgb,var(--color-red)_15%,transparent)] text-red-accent";
+const MARK = "bg-red-accent/15 text-red-accent";
 
 export function Segment({ segment }: { readonly segment: DiffSegment }): ReactNode {
   switch (segment.kind) {

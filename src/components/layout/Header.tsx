@@ -25,7 +25,7 @@ export function Header({ onClearSaved }: HeaderProps): ReactNode {
           onClick={() => {
             setOpen(true);
           }}
-          className="flex items-center gap-1.5 text-xs font-semibold text-muted hover:text-black focus-visible:outline-2 focus-visible:outline-red-accent focus-visible:outline-offset-2"
+          className="flex min-h-10 items-center gap-1.5 rounded-sm px-2 text-xs font-semibold text-muted hover:text-black focus-visible:outline-2 focus-visible:outline-red-accent focus-visible:outline-offset-2 lg:min-h-8"
         >
           <LockKeyhole size={14} aria-hidden="true" />
           <span className="hidden sm:inline">Your JSON stays in this browser</span>

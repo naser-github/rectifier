@@ -90,7 +90,7 @@ function OpenDialog({
       aria-modal="true"
       aria-labelledby={title === undefined ? undefined : titleId}
       aria-describedby={description === undefined ? undefined : descriptionId}
-      className="fixed inset-0 z-50 flex items-center justify-center bg-[color-mix(in_srgb,var(--color-black)_60%,transparent)] p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4"
       onClick={handleOverlayClick}
     >
       <div

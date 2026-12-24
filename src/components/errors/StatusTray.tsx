@@ -96,7 +96,7 @@ export function StatusTray({
     <section
       aria-label="Validation status"
       className={cn(
-        "mx-5 mb-[18px] shrink-0 rounded-md border bg-white/75 px-[11px] py-[9px]",
+        "mx-3 mb-3 shrink-0 rounded-md border bg-white/75 px-[11px] py-[9px] lg:mx-5 lg:mb-[18px]",
         isProblem || sizeError !== null || uploadError !== null
           ? "border-red-accent"
           : "border-line",

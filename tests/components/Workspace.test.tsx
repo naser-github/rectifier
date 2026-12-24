@@ -28,7 +28,7 @@ describe("Workspace", () => {
     expect(container.querySelector("main")).toBeInTheDocument();
   });
 
-  it("owns the fixed viewport workspace area without becoming the page scroll container", () => {
+  it("owns the fixed viewport workspace area on wide windows only", () => {
     const { container } = render(
       <Workspace
         input={<div>Input content</div>}
@@ -39,6 +39,8 @@ describe("Workspace", () => {
 
     const main = container.querySelector("main");
 
-    expect(main).toHaveClass("min-h-0", "flex-1", "overflow-hidden");
+    // Below `lg` the page scrolls instead, so only the wide layout is fixed.
+    expect(main).toHaveClass("lg:min-h-0", "lg:flex-1", "lg:overflow-hidden");
+    expect(main).not.toHaveClass("overflow-hidden");
   });
 });

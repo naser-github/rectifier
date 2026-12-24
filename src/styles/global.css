@@ -1,3 +1,10 @@
+@import "@fontsource/prompt/400.css";
+@import "@fontsource/prompt/500.css";
+@import "@fontsource/prompt/600.css";
+@import "@fontsource/prompt/700.css";
+@import "@fontsource/prompt/800.css";
+@import "@fontsource/prompt/900.css";
+
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
@@ -9,6 +16,13 @@
   --color-white: #ffffff;
   --color-line: #a09d98;
   --color-muted: #706d68;
+  /* The same colours as channels, so that Tailwind can add an opacity. */
+  --rgb-black: 0 0 0;
+  --rgb-red: 234 66 66;
+  --rgb-paper: 246 244 241;
+  --rgb-white: 255 255 255;
+  --rgb-line: 160 157 152;
+  --rgb-muted: 112 109 104;
   font-family: Prompt, "Trebuchet MS", system-ui, sans-serif;
   color: var(--color-black);
   background: #292929;
@@ -18,16 +32,22 @@
   box-sizing: border-box;
 }
 
-html,
-#root {
-  height: 100%;
-}
-
 body {
   min-width: 320px;
-  height: 100%;
   margin: 0;
-  overflow: hidden;
+}
+
+/* The wide layout fills the window; below it the page scrolls. */
+@media (min-width: 1024px) {
+  html,
+  body,
+  #root {
+    height: 100%;
+  }
+
+  body {
+    overflow: hidden;
+  }
 }
 
 button {

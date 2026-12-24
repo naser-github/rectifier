@@ -7,12 +7,14 @@ interface IconButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
   readonly icon: ReactNode;
   readonly label: string;
   readonly tooltip?: string;
+  readonly tooltipSide?: "top" | "bottom";
 }
 
 export function IconButton({
   icon,
   label,
   tooltip,
+  tooltipSide,
   className,
   disabled,
   ...rest
@@ -21,7 +23,7 @@ export function IconButton({
     <button
       aria-label={label}
       className={cn(
-        "inline-flex size-7 items-center justify-center rounded-sm text-muted transition-colors",
+        "inline-flex size-10 items-center justify-center rounded-sm text-muted transition-colors lg:size-8",
         "hover:bg-black/5 hover:text-black active:bg-black/10",
         "focus-visible:outline-2 focus-visible:outline-red-accent focus-visible:outline-offset-2",
         "disabled:pointer-events-none disabled:opacity-40",
@@ -35,7 +37,11 @@ export function IconButton({
   );
 
   if (tooltip) {
-    return <Tooltip content={tooltip}>{button}</Tooltip>;
+    return (
+      <Tooltip content={tooltip} {...(tooltipSide && { side: tooltipSide })}>
+        {button}
+      </Tooltip>
+    );
   }
 
   return button;

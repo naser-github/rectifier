@@ -40,7 +40,7 @@ export function MobileWorkspaceTabs({
                 onTabChange(id);
               }}
               className={cn(
-                "flex-1 px-4 py-2.5 text-center text-xs font-extrabold transition-colors",
+                "min-h-10 flex-1 px-4 py-2.5 text-center text-xs font-extrabold transition-colors",
                 active
                   ? "border-b-2 border-red-accent text-black"
                   : "text-muted hover:text-black",

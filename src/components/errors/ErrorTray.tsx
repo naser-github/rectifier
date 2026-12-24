@@ -73,7 +73,10 @@ export function ErrorTray({
         </p>
       )}
       {lastPage > 0 && (
-        <nav aria-label="Error pages" className="flex items-center gap-2 text-xs">
+        <nav
+          aria-label="Error pages"
+          className="flex flex-wrap items-center gap-2 text-xs"
+        >
           <span aria-live="polite">
             {first + 1}–{first + rows.length} of {confirmed.length}
           </span>
@@ -81,7 +84,7 @@ export function ErrorTray({
             <Button
               key={label}
               aria-label={label}
-              className="px-2 py-0.5 text-xs"
+              className="min-h-10 px-2 py-0.5 text-xs lg:min-h-8"
               disabled={target === shownPage || target < 0 || target > lastPage}
               onClick={() => {
                 setPage(target);

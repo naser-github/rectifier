@@ -47,7 +47,9 @@ export function Toast({
       role="status"
       aria-live="polite"
       className={cn(
-        "pointer-events-none fixed z-50 bottom-6 left-1/2 -translate-x-1/2 transition-all duration-200",
+        // On phones it takes its own place in the flow, so it covers nothing.
+        "pointer-events-none z-50 my-1 self-center transition-all duration-200",
+        "lg:fixed lg:bottom-6 lg:left-1/2 lg:my-0 lg:-translate-x-1/2",
         visible ? "translate-y-0 opacity-100" : "translate-y-2 opacity-0",
       )}
     >

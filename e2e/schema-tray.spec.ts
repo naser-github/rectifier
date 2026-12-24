@@ -69,11 +69,13 @@ for (const viewport of WIDTHS) {
     const drawer = page.getByRole("dialog", { name: "JSON Schema" });
     await expect(page.getByRole("textbox", { name: "Schema text" })).toBeFocused();
     const panel = await box(drawer);
-    expect(panel.x + panel.width).toBe(width);
+    // The frame insets the page from 1024px; below, the paper is the window.
+    const paper = await box(page.getByTestId("paper"));
+    expect(panel.x + panel.width).toBe(paper.x + paper.width);
     expect(panel.width).toBe(isWide ? 390 : width);
     const header = await box(page.locator("header"));
     expect(panel.y).toBe(header.y + header.height);
-    expect(panel.y + panel.height).toBe(viewport.height);
+    expect(panel.y + panel.height).toBe(paper.y + paper.height);
 
     if (isWide) {
       for (const name of ACTIONS) {
@@ -122,16 +124,23 @@ for (const viewport of WIDTHS) {
     await expect(tray.getByRole("alert")).toContainText("Only .json files");
 
     const goTo = tray.getByRole("button", { name: "Go to error" });
-    await expect(goTo).toBeInViewport({ ratio: 1 });
+    // Below 1024px the page scrolls, so a control may first be brought up.
+    const bringUp = async (control: Locator): Promise<void> => {
+      if (!isWide) {
+        await control.evaluate((node) => {
+          node.scrollIntoView({ block: "center" });
+        });
+      }
+      await expect(control).toBeInViewport({ ratio: 1 });
+    };
+    await bringUp(goTo);
     await goTo.click();
     await expect(page.locator(".cm-content").first()).toBeFocused();
     await page.keyboard.type("#");
     await expect(page.locator(".cm-line").nth(2)).toHaveText('  #"b": 2');
 
     for (const name of ACTIONS) {
-      await expect(page.locator("button", { hasText: name }), name).toBeInViewport({
-        ratio: 1,
-      });
+      await bringUp(page.locator("button", { hasText: name }));
     }
   });
 }

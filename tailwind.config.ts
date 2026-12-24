@@ -5,12 +5,12 @@ const config = {
   theme: {
     extend: {
       colors: {
-        black: "var(--color-black)",
-        line: "var(--color-line)",
-        muted: "var(--color-muted)",
-        paper: "var(--color-paper)",
-        "red-accent": "var(--color-red)",
-        white: "var(--color-white)",
+        black: "rgb(var(--rgb-black) / <alpha-value>)",
+        line: "rgb(var(--rgb-line) / <alpha-value>)",
+        muted: "rgb(var(--rgb-muted) / <alpha-value>)",
+        paper: "rgb(var(--rgb-paper) / <alpha-value>)",
+        "red-accent": "rgb(var(--rgb-red) / <alpha-value>)",
+        white: "rgb(var(--rgb-white) / <alpha-value>)",
       },
       fontFamily: {
         code: ["ui-monospace", "SFMono-Regular", "Consolas", "monospace"],

@@ -1,7 +1,7 @@
 import "@testing-library/jest-dom/vitest";
 
 import { screen } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   click,
@@ -28,7 +28,7 @@ const download = () => control("Download result");
 const resultTab = () => screen.getByRole("tab", { name: "Result" });
 
 describe("App action errors", () => {
-  it("shows a failed conversion without any result, also on the phone tabs", async () => {
+  it("shows a failed conversion without any result", async () => {
     const { container } = await renderApp();
     await upload(container, "[1,2]");
 
@@ -36,7 +36,6 @@ describe("App action errors", () => {
 
     expect(screen.getByText(CSV_MESSAGE)).toBeInTheDocument();
     expect(resultTab()).toBeEnabled();
-    expect(resultTab()).toHaveAttribute("aria-selected", "true");
   });
 
   it("keeps the earlier result and removes the error before the next answer", async () => {
@@ -64,6 +63,49 @@ describe("App action errors", () => {
     else await click("Clear input");
 
     expect(screen.queryByText(CSV_MESSAGE)).not.toBeInTheDocument();
+  });
+});
+
+describe("App on phones", () => {
+  beforeEach(() => {
+    vi.stubGlobal("matchMedia", () => ({
+      matches: true,
+      addEventListener: () => undefined,
+      removeEventListener: () => undefined,
+    }));
+  });
+
+  it("opens the Result tab and focuses it after a successful action", async () => {
+    const { container } = await renderApp();
+    await upload(container, "[1,2]");
+
+    await click("Minify");
+
+    expect(resultTab()).toHaveAttribute("aria-selected", "true");
+    expect(resultTab()).toHaveFocus();
+  });
+
+  it("stays on the Input tab and shows the error beside the actions", async () => {
+    const { container } = await renderApp();
+    await upload(container, "[1,2]");
+
+    await convertTo("CSV");
+
+    expect(resultTab()).toHaveAttribute("aria-selected", "false");
+    const actions = screen.getByRole("heading", { name: "Actions" });
+    expect(actions.closest("section")?.parentElement).toHaveTextContent(CSV_MESSAGE);
+  });
+
+  it("does not open Result for an answer to input that has changed", async () => {
+    const { container } = await renderApp();
+    await upload(container, "[1,2]");
+    FakeWorker.held = true;
+    await click("Minify");
+
+    typeInput(container, "[1]");
+    await FakeWorker.flush();
+
+    expect(resultTab()).toHaveAttribute("aria-selected", "false");
   });
 });
 

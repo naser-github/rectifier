@@ -53,12 +53,14 @@ export function InputPanel({
             icon={<Upload size={15} />}
             label="Upload JSON"
             tooltip="Upload a .json file"
+            tooltipSide="bottom"
             onClick={onUpload}
           />
           <IconButton
             icon={<X size={15} />}
             label="Clear input"
             tooltip="Clear input"
+            tooltipSide="bottom"
             onClick={onClear}
           />
         </>

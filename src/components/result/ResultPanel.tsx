@@ -17,7 +17,6 @@ type ViewMode = "code" | "tree" | "object";
 const NO_RESULT_REASON = "Create a result first.";
 const JSON_ONLY_REASON = "Only JSON results have Tree and Object views.";
 const COPY_FAILED_MESSAGE = "Could not copy. Select the text and copy it yourself.";
-const ICON_SIZE_CLASS = "size-10 lg:size-8";
 
 interface ResultPanelProps {
   readonly result: ResultDocument | null;
@@ -155,7 +154,7 @@ export function ResultPanel({
               const reason = viewReason(mode);
               const isShown = result !== null && shownView === mode;
               return (
-                <DisabledReason key={mode} reason={reason}>
+                <DisabledReason key={mode} reason={reason} side="bottom">
                   <button
                     type="button"
                     disabled={reason !== ""}
@@ -180,25 +179,25 @@ export function ResultPanel({
             })}
           </div>
           <div className="flex items-center gap-1">
-            <DisabledReason reason={resultReason}>
+            <DisabledReason reason={resultReason} side="bottom">
               <IconButton
                 icon={<Copy size={14} />}
                 label="Copy result"
                 {...(result ? { tooltip: "Copy result" } : {})}
                 disabled={!result}
-                className={ICON_SIZE_CLASS}
+                tooltipSide="bottom"
                 onClick={() => {
                   void handleCopy();
                 }}
               />
             </DisabledReason>
-            <DisabledReason reason={resultReason}>
+            <DisabledReason reason={resultReason} side="bottom">
               <IconButton
                 icon={<Download size={14} />}
                 label="Download result"
                 {...(result ? { tooltip: "Download result" } : {})}
                 disabled={!result}
-                className={ICON_SIZE_CLASS}
+                tooltipSide="bottom"
                 onClick={handleDownload}
               />
             </DisabledReason>
