@@ -1,5 +1,5 @@
 import { Copy, Download } from "lucide-react";
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode, type Ref } from "react";
 import type { ResultDocument } from "../../domain/result";
 import type { TreeRow } from "../../domain/tree";
 import { useDownload } from "../../hooks/useDownload";
@@ -26,6 +26,8 @@ interface ResultPanelProps {
     readonly error?: string;
   } | null;
   readonly onRequestTree?: (text: string) => void;
+  /** The area under the header, for moving focus to a new result. */
+  readonly viewRef?: Ref<HTMLDivElement>;
 }
 
 /**
@@ -41,6 +43,7 @@ export function ResultPanel({
   onResultEdit,
   tree = null,
   onRequestTree,
+  viewRef,
 }: ResultPanelProps): ReactNode {
   const [viewMode, setViewMode] = useState<ViewMode>("code");
   const [copied, setCopied] = useState(false);
@@ -164,17 +167,25 @@ export function ResultPanel({
         </>
       }
     >
-      {shownView === "code" && (
-        <CodeResultView
-          key={documentGeneration}
-          text={result.text}
-          format={result.format}
-          onChange={handleCodeChange}
-        />
-      )}
-      {shownView === "tree" && renderRows((built) => <TreeResultView rows={built} />)}
-      {shownView === "object" &&
-        renderRows((built) => <ObjectResultView rows={built} />)}
+      <div
+        ref={viewRef}
+        role="region"
+        aria-label="Result view"
+        tabIndex={-1}
+        className="flex min-h-0 flex-1 flex-col focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-red-accent"
+      >
+        {shownView === "code" && (
+          <CodeResultView
+            key={documentGeneration}
+            text={result.text}
+            format={result.format}
+            onChange={handleCodeChange}
+          />
+        )}
+        {shownView === "tree" && renderRows((built) => <TreeResultView rows={built} />)}
+        {shownView === "object" &&
+          renderRows((built) => <ObjectResultView rows={built} />)}
+      </div>
       {errorMessage}
     </Panel>
   );

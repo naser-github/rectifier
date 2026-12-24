@@ -3,6 +3,8 @@ import { cn } from "../../lib/cn";
 
 export type MobileTab = "input" | "result";
 
+export const RESULT_TAB_ID = "result-tab";
+
 interface MobileWorkspaceTabsProps {
   readonly activeTab: MobileTab;
   readonly onTabChange: (tab: MobileTab) => void;
@@ -30,6 +32,7 @@ export function MobileWorkspaceTabs({
         return (
           <button
             key={id}
+            id={id === "result" ? RESULT_TAB_ID : undefined}
             role="tab"
             aria-selected={active}
             disabled={id === "result" && !hasResult}

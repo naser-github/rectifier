@@ -1,5 +1,5 @@
 import "@testing-library/jest-dom/vitest";
-import { act, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 import * as engine from "../../src/engine/repair/candidates";
@@ -42,6 +42,17 @@ async function openRepair(text: string) {
   return { ...view, dialog: await screen.findByRole("dialog") };
 }
 
+/** Text of the proposed result, without screen reader labels. */
+const proposed = (dialog: HTMLElement) => {
+  const pane = within(dialog)
+    .getByRole("group", { name: "Proposed result" })
+    .cloneNode(true) as HTMLElement;
+  pane.querySelectorAll(".sr-only").forEach((node) => {
+    node.remove();
+  });
+  return pane.textContent;
+};
+
 const resultText = (container: HTMLElement) =>
   editorView(container, 1).state.doc.toString();
 
@@ -55,9 +66,9 @@ describe("worker to enabled button", () => {
   ])("repairs %s without a cut-file warning", async (input, expected) => {
     const { container, dialog } = await openRepair(input);
 
-    expect(within(dialog).getByText(expected)).toBeInTheDocument();
+    expect(proposed(dialog)).toBe(expected);
     expect(within(dialog).queryByText(CUT_WARNING)).toBeNull();
-    await click("Accept");
+    await click("Accept repair");
 
     await waitFor(() => {
       expect(resultText(container)).toBe(expected);
@@ -75,7 +86,7 @@ describe("worker to enabled button", () => {
     const { dialog } = await openRepair(input);
 
     expect(within(dialog).getByText(CUT_WARNING)).toBeInTheDocument();
-    expect(within(dialog).getByRole("button", { name: "Accept" })).toBeEnabled();
+    expect(within(dialog).getByRole("button", { name: "Accept repair" })).toBeEnabled();
   });
 
   it.each([
@@ -86,9 +97,15 @@ describe("worker to enabled button", () => {
   ])("applies exactly the chosen repair of %s: %s", async (input, expected) => {
     const { container, dialog } = await openRepair(input);
 
-    expect(within(dialog).queryByRole("button", { name: "Accept" })).toBeNull();
+    expect(within(dialog).queryByRole("button", { name: "Accept repair" })).toBeNull();
     await act(async () => {
-      within(dialog).getByText(expected).closest("button")?.click();
+      const radio = within(dialog)
+        .getAllByRole<HTMLInputElement>("radio")
+        .find((each) => {
+          fireEvent.click(each);
+          return proposed(dialog) === expected;
+        });
+      expect(radio).toBeChecked();
       await Promise.resolve();
     });
     await click("Apply selected fix");
@@ -101,9 +118,13 @@ describe("worker to enabled button", () => {
 
   it("warns beside the choice that adds a closer at the end", async () => {
     const { dialog } = await openRepair("[[1,2]");
-    const warned = within(dialog).getByText(CUT_WARNING).closest("button");
+    const warned = within(dialog).getByRole("note").closest<HTMLElement>(".border");
+    if (warned === null) throw new Error("no warned card");
 
     expect(warned).toHaveTextContent("[[1,2]]");
+    fireEvent.click(within(warned).getByRole("radio"));
+    expect(within(dialog).getAllByText(CUT_WARNING)).toHaveLength(1);
+    expect(proposed(dialog)).toBe("[[1,2]]");
   });
 });
 

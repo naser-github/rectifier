@@ -1,11 +1,12 @@
 import "@testing-library/jest-dom/vitest";
 
-import { render, screen } from "@testing-library/react";
+import { render as renderBare, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { RepairChoiceDialog } from "../../src/components/errors/RepairChoiceDialog";
 import { RepairManualGuidance } from "../../src/components/errors/RepairManualGuidance";
 import { RepairPreviewDialog } from "../../src/components/errors/RepairPreviewDialog";
+import { TooltipProvider } from "../../src/components/ui/Tooltip";
 import type { RepairCandidate } from "../../src/domain/repair";
 import { INITIAL_WORKSPACE_STATE } from "../../src/domain/workspace";
 import { workspaceReducer } from "../../src/state/workspaceReducer";
@@ -30,6 +31,8 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+const render = (ui: React.ReactElement) => renderBare(ui, { wrapper: TooltipProvider });
+
 // ---------------------------------------------------------------------------
 // Fixtures
 // ---------------------------------------------------------------------------
@@ -39,8 +42,8 @@ const safeCandidate: RepairCandidate = {
   summary: "Insert one missing comma between name and value.",
   edits: [
     {
-      startOffset: 18,
-      endOffset: 18,
+      startOffset: 14,
+      endOffset: 14,
       replacement: ",",
       type: "insert",
     },
@@ -61,6 +64,7 @@ describe("RepairPreviewDialog", () => {
   it("renders the repair summary", () => {
     render(
       <RepairPreviewDialog
+        input='{"name":"John""active":true}'
         candidate={safeCandidate}
         open={true}
         onAccept={vi.fn()}
@@ -76,6 +80,7 @@ describe("RepairPreviewDialog", () => {
   it("renders the repaired JSON", () => {
     render(
       <RepairPreviewDialog
+        input='{"name":"John""active":true}'
         candidate={safeCandidate}
         open={true}
         onAccept={vi.fn()}
@@ -83,31 +88,15 @@ describe("RepairPreviewDialog", () => {
       />,
     );
 
-    expect(screen.getByText('{"name":"John","active":true}')).toBeInTheDocument();
-  });
-
-  it("truncates very large repaired JSON in the preview only", () => {
-    const largeCandidate: RepairCandidate = {
-      ...safeCandidate,
-      repairedText: "x".repeat(25_000),
-    };
-
-    render(
-      <RepairPreviewDialog
-        candidate={largeCandidate}
-        open={true}
-        onAccept={vi.fn()}
-        onReject={vi.fn()}
-      />,
+    expect(screen.getByRole("group", { name: "Proposed result" })).toHaveTextContent(
+      '{"name":"John","active":true}',
     );
-
-    expect(screen.getByText(/Preview truncated/i)).toBeInTheDocument();
-    expect(screen.queryByText("x".repeat(25_000))).not.toBeInTheDocument();
   });
 
-  it("renders syntax edit descriptions", () => {
+  it("shows the original beside the proposed result", () => {
     render(
       <RepairPreviewDialog
+        input='{"name":"John""active":true}'
         candidate={safeCandidate}
         open={true}
         onAccept={vi.fn()}
@@ -115,14 +104,17 @@ describe("RepairPreviewDialog", () => {
       />,
     );
 
-    expect(screen.getByText("insert")).toBeInTheDocument();
-    expect(screen.getByText("18")).toBeInTheDocument();
-    expect(screen.getByText(",")).toBeInTheDocument();
+    expect(screen.getByRole("group", { name: "Original input" })).toBeInTheDocument();
+    expect(screen.getByText("1 syntax change")).toBeInTheDocument();
+    expect(screen.getByRole("listitem")).toHaveTextContent(
+      "Added , at line 1, column 15",
+    );
   });
 
   it("renders Accept and Reject buttons", () => {
     render(
       <RepairPreviewDialog
+        input='{"name":"John""active":true}'
         candidate={safeCandidate}
         open={true}
         onAccept={vi.fn()}
@@ -130,13 +122,14 @@ describe("RepairPreviewDialog", () => {
       />,
     );
 
-    expect(screen.getByRole("button", { name: "Accept" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Accept repair" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Reject" })).toBeInTheDocument();
   });
 
   it("does not render when closed", () => {
     const { container } = render(
       <RepairPreviewDialog
+        input='{"name":"John""active":true}'
         candidate={safeCandidate}
         open={false}
         onAccept={vi.fn()}
@@ -145,6 +138,7 @@ describe("RepairPreviewDialog", () => {
     );
 
     expect(container.innerHTML).toBe("");
+    expect(screen.queryByRole("dialog")).toBeNull();
   });
 
   it("calls onAccept when Accept is clicked", () => {
@@ -152,6 +146,7 @@ describe("RepairPreviewDialog", () => {
 
     render(
       <RepairPreviewDialog
+        input='{"name":"John""active":true}'
         candidate={safeCandidate}
         open={true}
         onAccept={onAccept}
@@ -159,7 +154,7 @@ describe("RepairPreviewDialog", () => {
       />,
     );
 
-    screen.getByRole("button", { name: "Accept" }).click();
+    screen.getByRole("button", { name: "Accept repair" }).click();
     expect(onAccept).toHaveBeenCalledOnce();
   });
 
@@ -168,6 +163,7 @@ describe("RepairPreviewDialog", () => {
 
     render(
       <RepairPreviewDialog
+        input='{"name":"John""active":true}'
         candidate={safeCandidate}
         open={true}
         onAccept={vi.fn()}
@@ -203,6 +199,7 @@ describe("RepairChoiceDialog", () => {
   it("renders the ambiguous guidance message", () => {
     render(
       <RepairChoiceDialog
+        input='{"name":"John""active":true}'
         choices={ambiguousChoices}
         manualGuidance="Choose the correct structure."
         open={true}
@@ -218,6 +215,7 @@ describe("RepairChoiceDialog", () => {
   it("renders each candidate as a selectable card", () => {
     render(
       <RepairChoiceDialog
+        input='{"name":"John""active":true}'
         choices={ambiguousChoices}
         manualGuidance=""
         open={true}
@@ -236,6 +234,7 @@ describe("RepairChoiceDialog", () => {
   it("disables Apply until a choice is selected", () => {
     render(
       <RepairChoiceDialog
+        input='{"name":"John""active":true}'
         choices={ambiguousChoices}
         manualGuidance=""
         open={true}
@@ -245,12 +244,13 @@ describe("RepairChoiceDialog", () => {
       />,
     );
 
-    expect(screen.getByRole("button", { name: "Apply selected fix" })).toBeDisabled();
+    expect(screen.getByText("Apply selected fix").closest("button")).toBeDisabled();
   });
 
   it("renders Edit manually button", () => {
     render(
       <RepairChoiceDialog
+        input='{"name":"John""active":true}'
         choices={ambiguousChoices}
         manualGuidance=""
         open={true}
@@ -266,6 +266,7 @@ describe("RepairChoiceDialog", () => {
   it("does not render when closed", () => {
     const { container } = render(
       <RepairChoiceDialog
+        input='{"name":"John""active":true}'
         choices={ambiguousChoices}
         manualGuidance=""
         open={false}
@@ -276,6 +277,7 @@ describe("RepairChoiceDialog", () => {
     );
 
     expect(container.innerHTML).toBe("");
+    expect(screen.queryByRole("dialog")).toBeNull();
   });
 });
 
@@ -337,6 +339,7 @@ describe("RepairManualGuidance", () => {
     );
 
     expect(container.innerHTML).toBe("");
+    expect(screen.queryByRole("dialog")).toBeNull();
   });
 });
 

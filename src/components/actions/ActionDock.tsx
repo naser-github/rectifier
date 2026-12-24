@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useState, type ReactNode, type Ref } from "react";
 import { ArrowLeftRight, Hammer, Shrink, WandSparkles } from "lucide-react";
 import { DisabledReason } from "../ui/DisabledReason";
 import { cn } from "../../lib/cn";
@@ -13,6 +13,7 @@ interface ActionDockProps {
   readonly onConvertToXml: () => void;
   readonly onConvertToCsv: () => void;
   readonly onRepair: () => void;
+  readonly repairButtonRef?: Ref<HTMLButtonElement>;
 }
 
 const TOP_ACTIONS: {
@@ -33,6 +34,7 @@ export function ActionDock({
   onConvertToXml,
   onConvertToCsv,
   onRepair,
+  repairButtonRef,
 }: ActionDockProps): ReactNode {
   const [convertOpen, setConvertOpen] = useState(false);
 
@@ -120,6 +122,7 @@ export function ActionDock({
           return (
             <DisabledReason reason={reason}>
               <button
+                ref={repairButtonRef}
                 type="button"
                 disabled={!enabled}
                 onClick={onRepair}

@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef } from "react";
+import type { SourcePosition } from "../domain/diagnostics";
 import type { RepairCandidate } from "../domain/repair";
 import type { WorkspaceAction, WorkspaceState } from "../domain/workspace";
+import { positionsAt } from "../lib/position";
 import type { WorkerClient } from "./useWorkerClient";
 
 export interface RepairFlowAPI {
@@ -16,10 +18,16 @@ export interface RepairFlowAPI {
   readonly acceptRepair: () => void;
   readonly applyAmbiguousChoice: (candidate: RepairCandidate) => void;
   readonly rejectRepair: () => void;
-  readonly editManually: () => void;
+  /** Gets the selected choice, so the editor goes to its first change. */
+  readonly editManually: (selected?: RepairCandidate) => void;
 }
 
-type EditManuallyCallback = () => void;
+export interface RepairFlowCallbacks {
+  /** The place of the first proposed change; null when there is no proposal. */
+  readonly onEditManually?: (position: SourcePosition | null) => void;
+  /** The accepted repair is now the result. */
+  readonly onApplied?: () => void;
+}
 
 /**
  * Manages the repair-analysis flow from user click through dialog to result.
@@ -39,7 +47,7 @@ export function useRepairFlow(
   state: WorkspaceState,
   client: WorkerClient,
   dispatch: React.Dispatch<WorkspaceAction>,
-  onEditManually?: EditManuallyCallback,
+  { onEditManually, onApplied }: RepairFlowCallbacks = {},
 ): RepairFlowAPI {
   const lastRevisionRef = useRef(state.revision);
   const analysisRevisionRef = useRef<number | null>(null);
@@ -98,6 +106,7 @@ export function useRepairFlow(
       });
       dispatch({ type: "SET_REPAIR_ACCEPTED" });
       dispatch({ type: "CLEAR_REPAIR" });
+      onApplied?.();
     } else {
       dispatch({
         type: "SET_RESULT_ERROR",
@@ -105,7 +114,7 @@ export function useRepairFlow(
       });
       dispatch({ type: "CLEAR_REPAIR" });
     }
-  }, [state.repairValidation, state.revision, dispatch]);
+  }, [state.repairValidation, state.revision, dispatch, onApplied]);
 
   const analysis = state.repairAnalysis;
 
@@ -177,11 +186,27 @@ export function useRepairFlow(
     dispatch({ type: "CLEAR_REPAIR" });
   }, [dispatch]);
 
-  const editManually = useCallback((): void => {
-    pendingValidationRef.current = null;
-    dispatch({ type: "CLEAR_REPAIR" });
-    onEditManually?.();
-  }, [dispatch, onEditManually]);
+  const editManually = useCallback(
+    (selected?: RepairCandidate): void => {
+      const candidates =
+        selected !== undefined
+          ? [selected]
+          : analysis?.kind === "ambiguous"
+            ? analysis.choices
+            : [];
+      const offsets = candidates.flatMap((candidate) =>
+        candidate.edits.map((edit) => edit.startOffset),
+      );
+      const [position] =
+        offsets.length === 0
+          ? []
+          : positionsAt(state.input, [offsets.reduce((a, b) => Math.min(a, b))]);
+      pendingValidationRef.current = null;
+      dispatch({ type: "CLEAR_REPAIR" });
+      onEditManually?.(position ?? null);
+    },
+    [analysis, state.input, dispatch, onEditManually],
+  );
 
   return {
     showSafePreview: isSafe,

@@ -1,11 +1,27 @@
 import "@testing-library/jest-dom/vitest";
 
-import { render, screen } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { fireEvent, render as renderBare, screen } from "@testing-library/react";
+import type { ReactElement } from "react";
+import { beforeAll, describe, expect, it, vi } from "vitest";
 
 import { Dialog } from "../../../src/components/ui/Dialog";
+import { TooltipProvider } from "../../../src/components/ui/Tooltip";
+
+const render = (ui: ReactElement) => renderBare(ui, { wrapper: TooltipProvider });
 
 describe("Dialog", () => {
+  // The Close tooltip measures its trigger when focus opens it.
+  beforeAll(() => {
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        observe = vi.fn();
+        unobserve = vi.fn();
+        disconnect = vi.fn();
+      },
+    );
+  });
+
   it("renders nothing when closed", () => {
     const { container } = render(
       <Dialog open={false} onClose={vi.fn()}>
@@ -68,5 +84,45 @@ describe("Dialog", () => {
 
     document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
     expect(onClose).toHaveBeenCalledOnce();
+  });
+
+  it("cycles Tab and Shift+Tab inside the dialog", () => {
+    render(
+      <Dialog
+        open={true}
+        onClose={vi.fn()}
+        title="Title"
+        actions={<button>Last</button>}
+      >
+        <p>Content</p>
+      </Dialog>,
+    );
+    const close = screen.getByRole("button", { name: "Close" });
+    const last = screen.getByRole("button", { name: "Last" });
+
+    last.focus();
+    fireEvent.keyDown(last, { key: "Tab" });
+    expect(close).toHaveFocus();
+    fireEvent.keyDown(close, { key: "Tab", shiftKey: true });
+    expect(last).toHaveFocus();
+    screen.getByRole("heading", { name: "Title" }).focus();
+    fireEvent.keyDown(document, { key: "Tab", shiftKey: true });
+    expect(last).toHaveFocus();
+  });
+
+  it("is labelled by its heading, described, and leaves the page inert", () => {
+    const { container, unmount } = render(
+      <Dialog open={true} onClose={vi.fn()} title="Title" description="One line">
+        <p>Content</p>
+      </Dialog>,
+    );
+
+    const dialog = screen.getByRole("dialog");
+    expect(dialog).toHaveAccessibleName("Title");
+    expect(dialog).toHaveAccessibleDescription("One line");
+    expect(screen.getByRole("heading", { name: "Title" })).toHaveFocus();
+    expect(container).toHaveAttribute("inert");
+    unmount();
+    expect(container).not.toHaveAttribute("inert");
   });
 });

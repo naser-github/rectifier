@@ -80,7 +80,7 @@ interface TestHarnessProps {
 function TestHarness({ client, initialState }: TestHarnessProps): ReactNode {
   const [state, dispatch] = useReducer(workspaceReducer, initialState);
   const onEditManually = vi.fn();
-  const api = useRepairFlow(state, client, dispatch, onEditManually);
+  const api = useRepairFlow(state, client, dispatch, { onEditManually });
 
   return (
     <div>
@@ -141,7 +141,7 @@ function TestHarness({ client, initialState }: TestHarnessProps): ReactNode {
 function AmbiguousHarness({ client, initialState }: TestHarnessProps): ReactNode {
   const [state, dispatch] = useReducer(workspaceReducer, initialState);
   const onEditManually = vi.fn();
-  const api = useRepairFlow(state, client, dispatch, onEditManually);
+  const api = useRepairFlow(state, client, dispatch, { onEditManually });
 
   return (
     <div>

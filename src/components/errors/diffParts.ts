@@ -1,0 +1,190 @@
+/**
+ * Splits a repair into the parts around its changes, for display. Only the
+ * shown text is copied, so the size of the document does not matter.
+ */
+import type { SyntaxEdit } from "../../domain/repair";
+import { isLineBreakEnd } from "../../lib/position";
+
+export interface DiffSegment {
+  readonly kind: "text" | "del" | "ins" | "insert-here" | "removed-here";
+  readonly text: string;
+}
+
+export type DiffPart =
+  | {
+      readonly kind: "change";
+      readonly original: readonly DiffSegment[];
+      readonly result: readonly DiffSegment[];
+    }
+  | { readonly kind: "gap"; readonly label: string };
+
+export interface Diff {
+  readonly parts: readonly DiffPart[];
+  readonly hiddenChanges: number;
+}
+
+export interface DiffLimits {
+  /** Lines of context before and after a change. */
+  readonly lines: number;
+  /** Most characters of context before and after a change. */
+  readonly context: number;
+  /** Most characters one pane may render. */
+  readonly pane: number;
+}
+
+export const PANE_LIMITS: DiffLimits = { lines: 3, context: 200, pane: 20_000 };
+
+/** Rendered size allowed for a gap row, and for a screen reader label. */
+const GAP_COST = 50;
+const LABEL_COST = 13;
+
+export const sortEdits = (edits: readonly SyntaxEdit[]): SyntaxEdit[] =>
+  [...edits].sort((first, second) => first.startOffset - second.startOffset);
+
+const isLowSurrogate = (text: string, index: number): boolean => {
+  const code = text.charCodeAt(index);
+  return code >= 0xdc00 && code <= 0xdfff;
+};
+
+const contextStart = (text: string, at: number, limits: DiffLimits): number => {
+  const floor = Math.max(0, at - limits.context);
+  let breaks = 0;
+  for (let index = at - 1; index >= floor; index -= 1) {
+    if (isLineBreakEnd(text, index) && (breaks += 1) > limits.lines) return index + 1;
+  }
+  return isLowSurrogate(text, floor) ? floor + 1 : floor;
+};
+
+const contextEnd = (text: string, at: number, limits: DiffLimits): number => {
+  const ceiling = Math.min(text.length, at + limits.context);
+  let breaks = 0;
+  for (let index = at; index < ceiling; index += 1) {
+    if (isLineBreakEnd(text, index) && (breaks += 1) > limits.lines) return index + 1;
+  }
+  return isLowSurrogate(text, ceiling) ? ceiling + 1 : ceiling;
+};
+
+/** Line breaks in [from, to). Native search: a gap can be most of 10 MB. */
+const countBreaks = (text: string, from: number, to: number): number => {
+  let count = 0;
+  for (const mark of ["\n", "\r"]) {
+    let index = text.indexOf(mark, from);
+    while (index !== -1 && index < to) {
+      if (isLineBreakEnd(text, index)) count += 1;
+      index = text.indexOf(mark, index + 1);
+    }
+  }
+  return count;
+};
+
+const gapLabel = (text: string, from: number, to: number): string => {
+  let lines = countBreaks(text, from, to);
+  // The last line of the document has no break of its own.
+  if (lines > 0 && to === text.length && !isLineBreakEnd(text, to - 1)) lines += 1;
+  const [count, unit] = lines > 0 ? [lines, "line"] : [to - from, "character"];
+  return `… ${String(count)} ${unit}${count === 1 ? "" : "s"} unchanged …`;
+};
+
+/** Makes changed spaces, tabs and line breaks visible. */
+export const showWhitespace = (text: string): string =>
+  text.replace(/\r\n|[\r\n\t ]/g, (found) =>
+    found === " " ? "␠" : found === "\t" ? "⇥" : "↵\n",
+  );
+
+interface Range {
+  readonly start: number;
+  end: number;
+  readonly edits: SyntaxEdit[];
+}
+
+const buildChange = (input: string, range: Range, limit: number): DiffPart => {
+  const original: DiffSegment[] = [];
+  const result: DiffSegment[] = [];
+  // Only a single huge change can reach this; context is bounded already.
+  const changed = (text: string): string => {
+    const shown = showWhitespace(text.slice(0, limit));
+    return text.length > limit || shown.length > limit
+      ? `${shown.slice(0, limit)}…`
+      : shown;
+  };
+  const keep = (from: number, to: number): void => {
+    if (to <= from) return;
+    const segment: DiffSegment = { kind: "text", text: input.slice(from, to) };
+    original.push(segment);
+    result.push(segment);
+  };
+
+  let cursor = range.start;
+  for (const edit of range.edits) {
+    keep(cursor, edit.startOffset);
+    if (edit.endOffset > edit.startOffset) {
+      const removed = input.slice(edit.startOffset, edit.endOffset);
+      original.push({ kind: "del", text: changed(removed) });
+    } else {
+      original.push({ kind: "insert-here", text: "" });
+    }
+    result.push(
+      edit.replacement === ""
+        ? { kind: "removed-here", text: "" }
+        : { kind: "ins", text: changed(edit.replacement) },
+    );
+    cursor = edit.endOffset;
+  }
+  keep(cursor, range.end);
+
+  return { kind: "change", original, result };
+};
+
+export const buildDiff = (
+  input: string,
+  edits: readonly SyntaxEdit[],
+  limits: DiffLimits = PANE_LIMITS,
+): Diff => {
+  const sorted = sortEdits(edits);
+  const ranges: Range[] = [];
+  let cost = 0;
+  let shown = 0;
+
+  for (const edit of sorted) {
+    const start = contextStart(input, edit.startOffset, limits);
+    const end = contextEnd(input, edit.endOffset, limits);
+    const last = ranges.at(-1);
+    const isMerged = last !== undefined && start <= last.end;
+    const added =
+      (isMerged ? Math.max(end - last.end, 0) : end - start + GAP_COST) +
+      2 * edit.replacement.length +
+      LABEL_COST;
+    // The first change is always shown.
+    if (last !== undefined && cost + added > limits.pane) break;
+    cost += added;
+    shown += 1;
+    if (isMerged) {
+      last.end = Math.max(last.end, end);
+      last.edits.push(edit);
+    } else {
+      ranges.push({ start, end, edits: [edit] });
+    }
+  }
+
+  // Context must not show a hidden change as if it were unchanged.
+  const hidden = sorted[shown];
+  const final = ranges.at(-1);
+  if (hidden !== undefined && final !== undefined) {
+    final.end = Math.min(final.end, hidden.startOffset);
+  }
+
+  const parts: DiffPart[] = [];
+  let cursor = 0;
+  for (const range of ranges) {
+    if (range.start > cursor) {
+      parts.push({ kind: "gap", label: gapLabel(input, cursor, range.start) });
+    }
+    parts.push(buildChange(input, range, Math.floor(limits.pane / 4)));
+    cursor = range.end;
+  }
+  if (hidden === undefined && cursor < input.length) {
+    parts.push({ kind: "gap", label: gapLabel(input, cursor, input.length) });
+  }
+
+  return { parts, hiddenChanges: sorted.length - shown };
+};

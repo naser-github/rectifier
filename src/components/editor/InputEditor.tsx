@@ -262,6 +262,8 @@ export interface InputEditorProps {
 export interface InputEditorHandle {
   /** Move the editor caret and focus to the given source position. */
   focusLocation(position: SourcePosition): void;
+  /** Same, without a highlight: the caret goes exactly there, also at the end. */
+  focusCaret(position: SourcePosition): void;
 }
 
 // ---------------------------------------------------------------------------
@@ -392,6 +394,18 @@ export const InputEditor = forwardRef<InputEditorHandle, InputEditorProps>(
           if (view === null) return;
 
           showError(view, position);
+          view.focus();
+        },
+        focusCaret(position: SourcePosition): void {
+          const view = viewRef.current;
+          if (view === null) return;
+
+          const { doc } = view.state;
+          const line = doc.line(Math.min(Math.max(position.line, 1), doc.lines));
+          view.dispatch({
+            selection: { anchor: Math.min(line.from + position.column - 1, line.to) },
+            scrollIntoView: true,
+          });
           view.focus();
         },
       }),

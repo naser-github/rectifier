@@ -10,7 +10,10 @@ import { RepairManualGuidance } from "../components/errors/RepairManualGuidance"
 import { RepairPreviewDialog } from "../components/errors/RepairPreviewDialog";
 import { Header } from "../components/layout/Header";
 import type { MobileTab } from "../components/layout/MobileWorkspaceTabs";
-import { MobileWorkspaceTabs } from "../components/layout/MobileWorkspaceTabs";
+import {
+  MobileWorkspaceTabs,
+  RESULT_TAB_ID,
+} from "../components/layout/MobileWorkspaceTabs";
 import { Workspace } from "../components/layout/Workspace";
 import { ResultPanel } from "../components/result/ResultPanel";
 import { SchemaDrawer } from "../components/schema/SchemaDrawer";
@@ -27,6 +30,9 @@ import {
   type WorkerLike,
 } from "../hooks/useWorkerClient";
 import { getActionEligibility } from "../state/actionEligibility";
+
+/** Below Tailwind's `lg`, where Input and Result are tabs. */
+const PHONE_QUERY = "(max-width: 1023px)";
 
 export interface AppProps {
   readonly workerClient?: WorkerClient;
@@ -66,19 +72,66 @@ function RectifierApp({ workerClient }: { readonly workerClient: WorkerClient })
   const controller = useWorkspaceController(workerClient);
   const editorRef = useRef<InputEditorHandle>(null);
 
-  const handleEditManually = useCallback((): void => {
-    const err = controller.state.diagnostics.find((d) => d.reliability === "confirmed");
-    if (err && editorRef.current) {
-      editorRef.current.focusLocation(err.position);
-    }
-  }, [controller.state.diagnostics]);
+  const repairButtonRef = useRef<HTMLButtonElement>(null);
+  const resultViewRef = useRef<HTMLDivElement>(null);
+  const [mobileTab, setMobileTab] = useState<MobileTab>("input");
+  // Where focus goes once the repair dialog is gone and the page works again.
+  const [focusRequest, setFocusRequest] = useState<
+    | { readonly target: "repair-button" | "result" }
+    | { readonly target: "input"; readonly position: SourcePosition }
+    | null
+  >(null);
+
+  const handleEditManually = useCallback(
+    (changeAt: SourcePosition | null): void => {
+      // Without a proposal: the first error, else the start of the document.
+      const error = controller.state.diagnostics.find(
+        (d) => d.reliability === "confirmed",
+      );
+      setMobileTab("input");
+      setFocusRequest({
+        target: "input",
+        position: changeAt ?? error?.position ?? { offset: 0, line: 1, column: 1 },
+      });
+    },
+    [controller.state.diagnostics],
+  );
+
+  const handleApplied = useCallback((): void => {
+    setMobileTab("result");
+    setFocusRequest({ target: "result" });
+  }, []);
 
   const repairFlow = useRepairFlow(
     controller.state,
     workerClient,
     controller.dispatch,
-    handleEditManually,
+    {
+      onEditManually: handleEditManually,
+      onApplied: handleApplied,
+    },
   );
+
+  const handleReject = useCallback((): void => {
+    repairFlow.rejectRepair();
+    setFocusRequest({ target: "repair-button" });
+  }, [repairFlow]);
+
+  useEffect(() => {
+    if (focusRequest === null) return;
+    if (focusRequest.target === "repair-button") {
+      repairButtonRef.current?.focus();
+    } else if (focusRequest.target === "input") {
+      editorRef.current?.focusCaret(focusRequest.position);
+    } else if (
+      typeof window.matchMedia === "function" &&
+      window.matchMedia(PHONE_QUERY).matches
+    ) {
+      document.getElementById(RESULT_TAB_ID)?.focus();
+    } else {
+      resultViewRef.current?.focus();
+    }
+  }, [focusRequest]);
 
   const processing = useProcessingActions(
     workerClient,
@@ -88,7 +141,6 @@ function RectifierApp({ workerClient }: { readonly workerClient: WorkerClient })
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [schemaOpen, setSchemaOpen] = useState(false);
-  const [mobileTab, setMobileTab] = useState<MobileTab>("input");
   const { resultError, schemaText } = controller.state;
   const [seenError, setSeenError] = useState(resultError);
   // On phones the error lives on the Result tab, so a new one opens it.
@@ -169,6 +221,7 @@ function RectifierApp({ workerClient }: { readonly workerClient: WorkerClient })
                 onConvertToXml={processing.convertToXml}
                 onConvertToCsv={processing.convertToCsv}
                 onRepair={repairFlow.startRepairAnalysis}
+                repairButtonRef={repairButtonRef}
               />
             </div>
           }
@@ -177,6 +230,7 @@ function RectifierApp({ workerClient }: { readonly workerClient: WorkerClient })
               className={`${mobileTab === "result" ? "block" : "hidden"} h-full min-h-0 lg:block`}
             >
               <ResultPanel
+                viewRef={resultViewRef}
                 result={controller.state.result}
                 resultError={controller.state.resultError}
                 lastValidJson={controller.state.lastValidJson}
@@ -200,21 +254,23 @@ function RectifierApp({ workerClient }: { readonly workerClient: WorkerClient })
 
         {repairFlow.showSafePreview && repairFlow.safeCandidate && (
           <RepairPreviewDialog
+            input={controller.state.input}
             candidate={repairFlow.safeCandidate}
             open={true}
             onAccept={repairFlow.acceptRepair}
-            onReject={repairFlow.rejectRepair}
+            onReject={handleReject}
           />
         )}
 
         {repairFlow.showAmbiguousChoices && (
           <RepairChoiceDialog
+            input={controller.state.input}
             choices={repairFlow.ambiguousChoices}
             manualGuidance=""
             open={true}
             onApply={repairFlow.applyAmbiguousChoice}
             onEditManually={repairFlow.editManually}
-            onClose={repairFlow.rejectRepair}
+            onClose={handleReject}
           />
         )}
 
@@ -222,8 +278,10 @@ function RectifierApp({ workerClient }: { readonly workerClient: WorkerClient })
           <RepairManualGuidance
             open={true}
             guidance={repairFlow.manualGuidance}
-            onEditManually={repairFlow.editManually}
-            onClose={repairFlow.rejectRepair}
+            onEditManually={() => {
+              repairFlow.editManually();
+            }}
+            onClose={handleReject}
           />
         )}
 
