@@ -2,6 +2,7 @@ import type { Diagnostic } from "./diagnostics";
 import type { RepairAnalysisResult, RepairEligibility } from "./repair";
 import type { ResultDocument, ResultFormat } from "./result";
 import type { TreeRow } from "./tree";
+import type { SchemaReport } from "./workspace";
 
 export interface WorkerSourceRevision {
   readonly revision: number;
@@ -89,9 +90,9 @@ export type WorkerResponse =
       readonly revision: number;
     }
   | {
-      readonly diagnostics: readonly Diagnostic[];
       readonly id: string;
       readonly kind: "schema-validation-complete";
+      readonly report: SchemaReport;
       readonly revision: number;
     }
   | {

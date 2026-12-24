@@ -282,13 +282,11 @@ const handleValidateSchema = (
     };
   }
 
-  const { diagnostics } = validateJsonSchema(stored.text, request.schemaText);
-
   return {
     response: {
-      diagnostics,
       id: request.id,
       kind: "schema-validation-complete",
+      report: validateJsonSchema(stored.text, request.schemaText),
       revision: stored.revision,
     },
     state,

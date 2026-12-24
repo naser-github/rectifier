@@ -421,7 +421,7 @@ describe("handleWorkerRequest validate-schema", () => {
 
     expect(response.kind).toBe("schema-validation-complete");
     if (response.kind !== "schema-validation-complete") return;
-    expect(response.diagnostics).toHaveLength(0);
+    expect(response.report.status).toBe("valid");
   });
 
   it("reports schema errors", () => {
@@ -441,7 +441,7 @@ describe("handleWorkerRequest validate-schema", () => {
 
     expect(response.kind).toBe("schema-validation-complete");
     if (response.kind !== "schema-validation-complete") return;
-    expect(response.diagnostics.length).toBeGreaterThan(0);
+    expect(response.report.diagnostics.length).toBeGreaterThan(0);
   });
 
   it("does not modify the stored source or produce a result", () => {

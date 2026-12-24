@@ -1,91 +1,230 @@
-import Ajv from "ajv";
+import Ajv, { type ErrorObject } from "ajv";
+import Ajv2020 from "ajv/dist/2020";
 import addFormats from "ajv-formats";
 import type { Diagnostic } from "../domain/diagnostics";
+import type { SchemaDraft, SchemaReport } from "../domain/workspace";
+import { readJson, type JsonNode } from "../engine/json/reader";
 
-const ajv = new Ajv({ allErrors: true, strict: false });
-addFormats(ajv);
+/** More than this is not readable in the drawer. */
+const MAX_LISTED = 100;
+const MAX_SHOWN_NUMBER = 40;
 
-export interface SchemaValidationResult {
-  readonly diagnostics: readonly Diagnostic[];
-}
+const DRAFTS: ReadonlyMap<string, SchemaDraft> = new Map(
+  ["http", "https"].flatMap((scheme): [string, SchemaDraft][] => [
+    [`${scheme}://json-schema.org/draft-07/schema`, "draft-07"],
+    [`${scheme}://json-schema.org/draft/2020-12/schema`, "2020-12"],
+  ]),
+);
+
+const toDiagnostic = (code: string, message: string): Diagnostic => ({
+  code,
+  message,
+  position: { offset: 0, line: 1, column: 1 },
+  reliability: "confirmed",
+  repairState: "not-applicable",
+  severity: "error",
+});
+
+const failed = (
+  code: string,
+  message: string,
+  draft: SchemaDraft | null = null,
+  warnings: readonly string[] = [],
+): SchemaReport => ({
+  status: "error",
+  draft,
+  diagnostics: [toDiagnostic(code, message)],
+  warnings,
+});
+
+const limit = (lines: readonly string[], noun: string): readonly string[] =>
+  lines.length <= MAX_LISTED
+    ? lines
+    : [
+        ...lines.slice(0, MAX_LISTED),
+        `${String(lines.length - MAX_LISTED)} more ${noun} not listed.`,
+      ];
+
+/** The decimal value of a JSON number, written one way only. */
+const decimalValue = (source: string): string => {
+  const [mantissa = "", exponent = "0"] = source.toLowerCase().split("e");
+  const [whole = "", fraction = ""] = mantissa.replace("-", "").split(".");
+  const digits = (whole + fraction).replace(/^0+/u, "");
+  if (digits === "") return "0";
+
+  const significant = digits.replace(/0+$/u, "");
+  const power = Number(exponent) - fraction.length + digits.length - significant.length;
+  return `${mantissa.startsWith("-") ? "-" : ""}${significant}e${String(power)}`;
+};
+
+const isExact = (source: string): boolean => {
+  const value = Number(source);
+  return Number.isFinite(value) && decimalValue(source) === decimalValue(String(value));
+};
+
+const shorten = (text: string): string =>
+  text.length <= MAX_SHOWN_NUMBER ? text : `${text.slice(0, MAX_SHOWN_NUMBER)}…`;
+
+/** Names what JSON.parse changes without telling: repeated keys and rounded numbers. */
+const findInexact = (text: string, document: "input" | "schema"): readonly string[] => {
+  const read = readJson(text);
+  if (!read.ok) return [];
+
+  const keys = new Set<string>();
+  const numbers = new Set<string>();
+  const pending: JsonNode[] = [read.root];
+  for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
+    if (node.kind === "number") {
+      if (!isExact(node.source)) numbers.add(node.source);
+    } else if (node.kind === "array") {
+      for (const item of [...node.items].reverse()) pending.push(item);
+    } else if (node.kind === "object") {
+      const seen = new Set<string>();
+      for (const member of node.members) {
+        if (seen.has(member.key)) keys.add(member.key);
+        seen.add(member.key);
+      }
+      for (const member of [...node.members].reverse()) pending.push(member.value);
+    }
+  }
+
+  const used = document === "input" ? "checked" : "used";
+  return [
+    ...[...keys].map(
+      (key) =>
+        `The ${document} has the key ${JSON.stringify(key)} more than once. Only the last value was ${used}.`,
+    ),
+    ...[...numbers].map(
+      (source) =>
+        `The ${document} has a number that cannot be held exactly: ${shorten(source)} (read as ${String(Number(source))}).`,
+    ),
+  ];
+};
+
+const describeError = ({ instancePath, message }: ErrorObject): string =>
+  `${message ?? "Validation error"} at ${instancePath || "/"}`;
+
+const createValidator = (draft: SchemaDraft): Ajv => {
+  // ownProperties: "toString" is not a key of the input just because objects have it.
+  const options = { allErrors: true, strict: false, ownProperties: true };
+  const ajv = draft === "draft-07" ? new Ajv(options) : new Ajv2020(options);
+  addFormats(ajv);
+  return ajv;
+};
 
 /**
- * Validates a JSON instance against a JSON Schema using Ajv.
+ * Validates a JSON instance against a draft-07 or 2020-12 JSON Schema.
  *
- * Returns a list of diagnostics. An empty list means the instance is valid
- * against the schema.
+ * "warning" means the instance passes, but JSON.parse changed something in one
+ * of the two documents, so the verdict may be wrong.
  */
 export function validateJsonSchema(
   instanceText: string,
   schemaText: string,
-): SchemaValidationResult {
-  const diagnostics: Diagnostic[] = [];
-
+): SchemaReport {
   let schema: unknown;
   try {
     schema = JSON.parse(schemaText) as unknown;
   } catch {
-    return {
-      diagnostics: [
-        {
-          code: "schema.invalid",
-          message: "The schema is not valid JSON.",
-          position: { offset: 0, line: 1, column: 1 },
-          reliability: "confirmed",
-          repairState: "not-applicable",
-          severity: "error",
-        },
-      ],
-    };
+    return failed("schema.invalid", "The schema is not valid JSON.");
   }
 
   let instance: unknown;
   try {
     instance = JSON.parse(instanceText) as unknown;
   } catch {
-    return {
-      diagnostics: [
-        {
-          code: "schema.invalid-instance",
-          message:
-            "The input JSON is not valid. Fix syntax errors before checking the schema.",
-          position: { offset: 0, line: 1, column: 1 },
-          reliability: "confirmed",
-          repairState: "not-applicable",
-          severity: "error",
-        },
-      ],
-    };
+    return failed(
+      "schema.invalid-instance",
+      "The input JSON is not valid. Fix syntax errors before checking the schema.",
+    );
   }
+
+  if (
+    typeof schema !== "boolean" &&
+    (typeof schema !== "object" || schema === null || Array.isArray(schema))
+  ) {
+    return failed("schema.invalid", "A schema must be an object, true or false.");
+  }
+
+  let draft: SchemaDraft = "2020-12";
+  let body: boolean | Record<string, unknown> = schema as boolean;
+  if (typeof schema === "object") {
+    // The meta-schema is chosen here, so every accepted spelling of $schema works.
+    const { $schema, ...rest } = schema as Record<string, unknown>;
+    body = rest;
+    if ($schema !== undefined) {
+      const named =
+        typeof $schema === "string"
+          ? DRAFTS.get($schema.replace(/#$/u, ""))
+          : undefined;
+      if (named === undefined) {
+        return failed(
+          "schema.unsupported-draft",
+          `This schema draft is not supported: ${JSON.stringify($schema)}. Use draft-07 or 2020-12.`,
+        );
+      }
+      draft = named;
+    }
+  }
+
+  const warnings = limit(
+    [...findInexact(instanceText, "input"), ...findInexact(schemaText, "schema")],
+    "warnings",
+  );
 
   try {
-    const validate = ajv.compile(schema as Record<string, unknown>);
-    const valid = validate(instance);
-
-    if (!valid && validate.errors) {
-      for (const err of validate.errors) {
-        const path = err.instancePath || "/";
-        diagnostics.push({
-          code: `schema.${err.keyword}`,
-          message: `${err.message ?? "Validation error"} at ${path}`,
-          position: { offset: 0, line: 1, column: 1 },
-          reliability: "confirmed",
-          repairState: "not-applicable",
-          severity: "error",
-        });
-      }
+    // A new instance for each check, so an $id is never taken.
+    const ajv = createValidator(draft);
+    if (ajv.validateSchema(body) !== true) {
+      const [first] = ajv.errors ?? [];
+      return failed(
+        "schema.invalid",
+        `The schema is not a valid ${draft} schema${first ? `: ${describeError(first)}` : "."}`,
+        draft,
+        warnings,
+      );
     }
+
+    const validate = ajv.compile(body);
+    // An async validator returns a promise, which would read as "valid".
+    if ("$async" in validate) {
+      return failed(
+        "schema.invalid",
+        '"$async" schemas are not supported.',
+        draft,
+        warnings,
+      );
+    }
+
+    if (validate(instance)) {
+      return {
+        status: warnings.length === 0 ? "valid" : "warning",
+        draft,
+        diagnostics: [],
+        warnings,
+      };
+    }
+
+    const errors = validate.errors ?? [];
+    const diagnostics = errors
+      .slice(0, MAX_LISTED)
+      .map((error) => toDiagnostic(`schema.${error.keyword}`, describeError(error)));
+    if (errors.length > MAX_LISTED) {
+      diagnostics.push(
+        toDiagnostic(
+          "schema.more",
+          `${String(errors.length - MAX_LISTED)} more errors not listed.`,
+        ),
+      );
+    }
+    return { status: "invalid", draft, diagnostics, warnings };
   } catch (err) {
     const message = err instanceof Error ? err.message : "Unknown schema error";
-    diagnostics.push({
-      code: "schema.error",
-      message: `Schema compilation error: ${message}`,
-      position: { offset: 0, line: 1, column: 1 },
-      reliability: "confirmed",
-      repairState: "not-applicable",
-      severity: "error",
-    });
+    return failed(
+      "schema.error",
+      `The schema could not be used: ${message}`,
+      draft,
+      warnings,
+    );
   }
-
-  return { diagnostics };
 }

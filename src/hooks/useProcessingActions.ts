@@ -48,6 +48,7 @@ export function useProcessingActions(
   const validateSchema = useCallback(
     (schemaText: string): void => {
       dispatch({ type: "CLEAR_RESULT_ERROR" });
+      dispatch({ type: "SET_SCHEMA_CHECKING" });
       client.validateSchema(revision, schemaText);
     },
     [client, revision, dispatch],

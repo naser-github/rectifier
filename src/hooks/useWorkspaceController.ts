@@ -119,6 +119,27 @@ export function useWorkspaceController(client: WorkerClient): WorkspaceControlle
     if (job === "analysis" || job === "repair-check") {
       dispatch({ type: "CLEAR_REPAIR" });
     }
+    if (job === "schema") {
+      dispatch({
+        type: "SET_SCHEMA_REPORT",
+        report: {
+          status: "error",
+          draft: null,
+          diagnostics: [
+            {
+              code: "schema.failed",
+              message,
+              position: { offset: 0, line: 1, column: 1 },
+              reliability: "confirmed",
+              repairState: "not-applicable",
+              severity: "error",
+            },
+          ],
+          warnings: [],
+        },
+      });
+      return;
+    }
     if (job === "edit-check") hasEditCheckFailedRef.current = true;
     dispatch({ type: "SET_RESULT_ERROR", error: message });
   }, []);
@@ -181,8 +202,8 @@ export function useWorkspaceController(client: WorkerClient): WorkspaceControlle
           break;
         case "schema-validation-complete":
           dispatch({
-            type: "SET_SCHEMA_DIAGNOSTICS",
-            diagnostics: response.diagnostics,
+            type: "SET_SCHEMA_REPORT",
+            report: response.report,
           });
           break;
         case "failed":

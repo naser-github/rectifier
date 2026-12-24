@@ -143,6 +143,17 @@ test.describe("Rectifier user flows", () => {
         required: ["name"],
       }),
     );
+
+    const report = page.getByRole("status", { name: "Schema check result" });
+    await page.getByRole("button", { name: "Check Schema" }).click();
+    await expect(report).toContainText("JSON is valid against the schema.");
+    await expect(report).toContainText("Draft used: 2020-12");
+
+    await schemaTextarea.fill('{"const":1,"const":2}');
+    await expect(report).toContainText("Not checked yet.");
+    await page.getByRole("button", { name: "Check Schema" }).click();
+    await expect(report).toContainText("Invalid");
+    await expect(report).toContainText('the key "const" more than once');
   });
 
   // ---- 8. Collapse result objects and arrays ----

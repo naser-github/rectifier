@@ -232,7 +232,9 @@ describe("worker crash after the input was checked", () => {
     FakeWorker.held = false;
     await FakeWorker.flush();
 
-    expect(screen.getByRole("alert")).toHaveTextContent(STOPPED);
+    expect(
+      screen.getByRole("status", { name: "Schema check result" }),
+    ).toHaveTextContent(STOPPED);
     await click("Check Schema");
     expect(screen.getByText("JSON is valid against the schema.")).toBeInTheDocument();
   });

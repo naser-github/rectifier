@@ -30,6 +30,8 @@ const baseProps = {
   schemaText: "",
   schemaStatus: "not-checked" as const,
   schemaDiagnostics: [],
+  schemaWarnings: [],
+  schemaDraft: null,
   eligible: true,
   eligibilityReason: "",
   onToggle: vi.fn(),

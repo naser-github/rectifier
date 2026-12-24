@@ -323,6 +323,8 @@ function RectifierApp({ workerClient }: { readonly workerClient: WorkerClient })
           schemaText={schemaText}
           schemaStatus={controller.state.schemaStatus}
           schemaDiagnostics={controller.state.schemaDiagnostics}
+          schemaWarnings={controller.state.schemaWarnings}
+          schemaDraft={controller.state.schemaDraft}
           eligible={getActionEligibility(controller.state, "schema-check").enabled}
           eligibilityReason={
             getActionEligibility(controller.state, "schema-check").reason

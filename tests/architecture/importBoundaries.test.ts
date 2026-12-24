@@ -83,9 +83,9 @@ describe("architecture import boundaries", () => {
       },
       { id: "conversion-complete", kind: "conversion-complete", result, revision: 1 },
       {
-        diagnostics: [],
         id: "schema-validation-complete",
         kind: "schema-validation-complete",
+        report: { status: "valid", draft: "2020-12", diagnostics: [], warnings: [] },
         revision: 1,
       },
       {

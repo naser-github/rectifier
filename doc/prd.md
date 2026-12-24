@@ -592,6 +592,15 @@ Users can convert valid JSON to:
 - Users can paste, edit, or upload a JSON Schema.
 - Schema checking is available only when the input JSON is valid.
 - Schema errors use simple messages and show the related data path.
+- The drawer names the state in words: not checked, checking, valid, valid with
+  warnings, invalid, or check failed. A finished check also names the draft.
+- "Check failed" means the input got no verdict: the schema is not valid JSON,
+  is not a valid schema, names an unsupported draft, cannot be used (for
+  example an unresolved `$ref` or `$async`), or the background worker stopped.
+  The reason shows in the drawer, not in the Result panel.
+- A change of the schema or the input returns the state to not checked, and an
+  answer for the older one is ignored.
+- Long lists of errors or warnings show the first 100 and count the rest.
 - Schema Check does not change the input or result.
 - When unavailable, Schema Check explains why on hover.
 - Schema Check supports draft-07 and 2020-12. Without `$schema` it uses

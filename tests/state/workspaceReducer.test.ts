@@ -441,7 +441,7 @@ describe("workspaceReducer — SET_RESULT_ERROR", () => {
 });
 
 // ---------------------------------------------------------------------------
-// SET_SCHEMA_TEXT / SET_SCHEMA_DIAGNOSTICS
+// SET_SCHEMA_TEXT / SET_SCHEMA_REPORT
 // ---------------------------------------------------------------------------
 
 describe("workspaceReducer — schema actions", () => {
@@ -454,18 +454,39 @@ describe("workspaceReducer — schema actions", () => {
     expect(state.schemaText).toBe('{"type":"object"}');
   });
 
-  it("SET_SCHEMA_DIAGNOSTICS updates schema diagnostics", () => {
+  const reportWith = (diagnostic: Diagnostic) => ({
+    type: "SET_SCHEMA_REPORT" as const,
+    report: {
+      status: "invalid" as const,
+      draft: "2020-12" as const,
+      diagnostics: [diagnostic],
+      warnings: [],
+    },
+  });
+
+  it("SET_SCHEMA_REPORT ends a running check", () => {
     const diagnostic = aDiagnostic({ code: "schema-error" });
 
-    const state = workspaceReducer(INITIAL_WORKSPACE_STATE, {
-      type: "SET_SCHEMA_DIAGNOSTICS",
-      diagnostics: [diagnostic],
-    });
+    const state = workspaceReducer(
+      { ...INITIAL_WORKSPACE_STATE, schemaStatus: "checking" },
+      reportWith(diagnostic),
+    );
 
+    expect(state.schemaStatus).toBe("invalid");
+    expect(state.schemaDraft).toBe("2020-12");
     expect(state.schemaDiagnostics).toEqual([diagnostic]);
   });
 
-  it("SET_SCHEMA_DIAGNOSTICS preserves current input and result", () => {
+  it("SET_SCHEMA_REPORT is ignored when no check is running", () => {
+    const state = workspaceReducer(
+      INITIAL_WORKSPACE_STATE,
+      reportWith(aDiagnostic({ code: "schema-error" })),
+    );
+
+    expect(state).toBe(INITIAL_WORKSPACE_STATE);
+  });
+
+  it("SET_SCHEMA_REPORT preserves current input and result", () => {
     const result = aResult({ text: '{"formatted":true}' });
     const state = workspaceReducer(
       {
@@ -473,11 +494,9 @@ describe("workspaceReducer — schema actions", () => {
         input: '{"name":"John"}',
         revision: 3,
         result,
+        schemaStatus: "checking",
       },
-      {
-        type: "SET_SCHEMA_DIAGNOSTICS",
-        diagnostics: [aDiagnostic({ code: "schema.type" })],
-      },
+      reportWith(aDiagnostic({ code: "schema.type" })),
     );
 
     expect(state.input).toBe('{"name":"John"}');
@@ -534,6 +553,8 @@ describe("workspaceReducer — CLEAR_WORKSPACE", () => {
       schemaText: '{"type":"object"}',
       schemaStatus: "invalid",
       schemaDiagnostics: [aDiagnostic({ code: "schema-error" })],
+      schemaWarnings: ["a warning"],
+      schemaDraft: "2020-12",
       mobilePanel: "schema",
     };
 

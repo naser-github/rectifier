@@ -5,8 +5,19 @@ import type { ResultDocument } from "./result";
 export type ValidationState = "idle" | "validating" | "validated" | "failed";
 export type RepairState = "idle" | "analyzing" | "ready" | "accepted";
 export type MobilePanel = "input" | "result" | "schema";
-/** A verdict exists only after a check of the current input and schema. */
-export type SchemaStatus = "not-checked" | "valid" | "invalid";
+export type SchemaDraft = "draft-07" | "2020-12";
+
+/** What one check of the current input and schema found. */
+export interface SchemaReport {
+  /** "warning": passes, but the verdict may be wrong. "error": no verdict. */
+  readonly status: "valid" | "warning" | "invalid" | "error";
+  /** Null when the check ended before a draft was chosen. */
+  readonly draft: SchemaDraft | null;
+  readonly diagnostics: readonly Diagnostic[];
+  readonly warnings: readonly string[];
+}
+
+export type SchemaStatus = "not-checked" | "checking" | SchemaReport["status"];
 
 /** The durable part of the workspace: all that is saved in the browser. */
 export interface StoredWorkspace {
@@ -51,6 +62,8 @@ export interface WorkspaceState {
   readonly schemaText: string;
   readonly schemaStatus: SchemaStatus;
   readonly schemaDiagnostics: readonly Diagnostic[];
+  readonly schemaWarnings: readonly string[];
+  readonly schemaDraft: SchemaDraft | null;
 
   readonly mobilePanel: MobilePanel;
 }
@@ -87,10 +100,9 @@ export type WorkspaceAction =
     }
   | { readonly type: "CLEAR_REPAIR" }
   | { readonly type: "SET_SCHEMA_TEXT"; readonly text: string }
-  | {
-      readonly type: "SET_SCHEMA_DIAGNOSTICS";
-      readonly diagnostics: readonly Diagnostic[];
-    }
+  | { readonly type: "SET_SCHEMA_CHECKING" }
+  /** Ignored unless a check is running. */
+  | { readonly type: "SET_SCHEMA_REPORT"; readonly report: SchemaReport }
   | { readonly type: "SET_MOBILE_PANEL"; readonly panel: MobilePanel }
   | { readonly type: "SET_LOADED_STATE"; readonly state: WorkspaceState }
   | { readonly type: "SET_EXAMPLE" }
@@ -138,6 +150,8 @@ export const INITIAL_WORKSPACE_STATE: WorkspaceState = {
   schemaText: "",
   schemaStatus: "not-checked",
   schemaDiagnostics: [],
+  schemaWarnings: [],
+  schemaDraft: null,
 
   mobilePanel: "input",
 };

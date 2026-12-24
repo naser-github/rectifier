@@ -1,7 +1,17 @@
-import { Upload, X } from "lucide-react";
+import {
+  CircleCheck,
+  CircleDashed,
+  CircleX,
+  LoaderCircle,
+  OctagonAlert,
+  TriangleAlert,
+  Upload,
+  X,
+  type LucideIcon,
+} from "lucide-react";
 import { useCallback, useRef, type ReactNode } from "react";
 import type { Diagnostic } from "../../domain/diagnostics";
-import type { SchemaStatus } from "../../domain/workspace";
+import type { SchemaDraft, SchemaStatus } from "../../domain/workspace";
 import { DisabledReason } from "../ui/DisabledReason";
 import { IconButton } from "../ui/IconButton";
 import { cn } from "../../lib/cn";
@@ -11,6 +21,8 @@ interface SchemaDrawerProps {
   readonly schemaText: string;
   readonly schemaStatus: SchemaStatus;
   readonly schemaDiagnostics: readonly Diagnostic[];
+  readonly schemaWarnings: readonly string[];
+  readonly schemaDraft: SchemaDraft | null;
   readonly eligible: boolean;
   readonly eligibilityReason: string;
   readonly onToggle: () => void;
@@ -20,11 +32,47 @@ interface SchemaDrawerProps {
   readonly onClear: () => void;
 }
 
+interface StatusText {
+  readonly label: string;
+  readonly detail: string;
+  readonly icon: LucideIcon;
+  readonly isProblem?: boolean;
+}
+
+const STATUS_TEXT: Readonly<Record<SchemaStatus, StatusText>> = {
+  "not-checked": { label: "Not checked yet.", detail: "", icon: CircleDashed },
+  checking: { label: "Checking\u2026", detail: "", icon: LoaderCircle },
+  valid: {
+    label: "Valid",
+    detail: "JSON is valid against the schema.",
+    icon: CircleCheck,
+  },
+  warning: {
+    label: "Valid with warnings",
+    detail: "JSON passes the schema, but the verdict may be wrong.",
+    icon: TriangleAlert,
+  },
+  invalid: {
+    label: "Invalid",
+    detail: "JSON does not match the schema.",
+    icon: CircleX,
+    isProblem: true,
+  },
+  error: {
+    label: "Check failed",
+    detail: "JSON was not checked.",
+    icon: OctagonAlert,
+    isProblem: true,
+  },
+};
+
 export function SchemaDrawer({
   open,
   schemaText,
   schemaStatus,
   schemaDiagnostics,
+  schemaWarnings,
+  schemaDraft,
   eligible,
   eligibilityReason,
   onToggle,
@@ -34,6 +82,7 @@ export function SchemaDrawer({
   onClear,
 }: SchemaDrawerProps): ReactNode {
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const status = STATUS_TEXT[schemaStatus];
 
   const handleUpload = useCallback((): void => {
     fileInputRef.current?.click();
@@ -66,7 +115,7 @@ export function SchemaDrawer({
       </button>
 
       {open && (
-        <div className="flex w-72 flex-col border-l border-line bg-paper p-3">
+        <div className="flex max-h-[60dvh] w-full shrink-0 flex-col overflow-y-auto border-l border-line bg-paper p-3 pr-11 sm:w-72 sm:pr-3">
           <div className="mb-2 flex items-center justify-between">
             <span className="text-xs font-extrabold uppercase tracking-wider text-muted">
               JSON Schema
@@ -84,7 +133,7 @@ export function SchemaDrawer({
               onSchemaTextChange(e.target.value);
             }}
             placeholder="Paste or upload a JSON Schema..."
-            className="min-h-[120px] flex-1 resize-none rounded-sm border border-line bg-white p-2 font-code text-xs leading-relaxed focus-visible:outline-2 focus-visible:outline-red-accent"
+            className="min-h-[120px] flex-1 shrink-0 resize-none rounded-sm border border-line bg-white p-2 font-code text-xs leading-relaxed focus-visible:outline-2 focus-visible:outline-red-accent"
           />
 
           <input
@@ -128,24 +177,42 @@ export function SchemaDrawer({
             </DisabledReason>
           </div>
 
-          {schemaDiagnostics.length > 0 && (
-            <div className="mt-3 space-y-1">
-              {schemaDiagnostics.map((d, i) => (
-                <p key={i} className="text-[11px] leading-relaxed text-red-accent">
-                  {d.message}
-                </p>
-              ))}
-            </div>
-          )}
-
-          {schemaStatus === "not-checked" && schemaText && (
-            <p className="mt-3 text-[11px] text-muted">Not checked yet.</p>
-          )}
-          {schemaStatus === "valid" && (
-            <p className="mt-3 text-[11px] text-muted">
-              JSON is valid against the schema.
+          <div
+            role="status"
+            aria-label="Schema check result"
+            className="mt-3 space-y-1 break-words text-[11px] leading-relaxed"
+          >
+            <p
+              className={cn(
+                "flex items-center gap-1 text-xs font-extrabold",
+                status.isProblem && "text-red-accent",
+              )}
+            >
+              <status.icon size={14} aria-hidden="true" />
+              {status.label}
             </p>
-          )}
+            {status.detail !== "" && <p className="text-muted">{status.detail}</p>}
+            {schemaDraft !== null && (
+              <p className="text-muted">Draft used: {schemaDraft}</p>
+            )}
+            {schemaDiagnostics.length > 0 && (
+              <ul aria-label="Schema errors" className="space-y-1 text-red-accent">
+                {schemaDiagnostics.map((d, i) => (
+                  <li key={i}>{d.message}</li>
+                ))}
+              </ul>
+            )}
+            {schemaWarnings.length > 0 && (
+              <ul
+                aria-label="Schema warnings"
+                className="list-disc space-y-1 pl-4 text-black"
+              >
+                {schemaWarnings.map((warning) => (
+                  <li key={warning}>{warning}</li>
+                ))}
+              </ul>
+            )}
+          </div>
         </div>
       )}
     </>

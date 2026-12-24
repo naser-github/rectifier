@@ -45,9 +45,9 @@ describe("validateJsonSchema", () => {
 
   it("never changes the current input or result — only sets diagnostics", () => {
     const result = validateJsonSchema('{"name":"John"}', '{"type":"object"}');
-    // Schema validation returns diagnostics, not a result document or input change
+    // Schema validation returns a report, not a result document or input change
     expect(result).toHaveProperty("diagnostics");
-    expect(Object.keys(result)).toEqual(["diagnostics"]);
+    expect(Object.keys(result)).toEqual(["status", "draft", "diagnostics", "warnings"]);
   });
 
   it("uses plain messages with data paths", () => {

@@ -170,14 +170,31 @@ export function workspaceReducer(
         uploadError: null,
         schemaStatus: "not-checked",
         schemaDiagnostics: [],
+        schemaWarnings: [],
+        schemaDraft: null,
       };
     }
 
-    case "SET_SCHEMA_DIAGNOSTICS": {
+    case "SET_SCHEMA_CHECKING": {
       return {
         ...state,
-        schemaStatus: action.diagnostics.length === 0 ? "valid" : "invalid",
-        schemaDiagnostics: action.diagnostics,
+        schemaStatus: "checking",
+        schemaDiagnostics: [],
+        schemaWarnings: [],
+        schemaDraft: null,
+      };
+    }
+
+    case "SET_SCHEMA_REPORT": {
+      // An answer for an older schema or input finds no running check.
+      if (state.schemaStatus !== "checking") return state;
+      const { status, diagnostics, warnings, draft } = action.report;
+      return {
+        ...state,
+        schemaStatus: status,
+        schemaDiagnostics: diagnostics,
+        schemaWarnings: warnings,
+        schemaDraft: draft,
       };
     }
 
