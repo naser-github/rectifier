@@ -6,15 +6,17 @@ AI service.
 
 ## Prerequisites
 
-- **Node.js** ≥ 18
+- **Node.js** `^20.19.0 || ^22.13.0 || >=24.0.0`
 - **npm** ≥ 9
-- **Docker** (optional — for containerized startup)
+- **Docker** with Compose (optional — for containerized startup)
+- **Chromium for Playwright** (only for browser tests):
+  `npx playwright install chromium`
 
 ## Quick Start
 
 ```bash
-# Install dependencies
-npm install
+# Install the locked dependencies
+npm ci
 
 # Start development server
 npm run dev
@@ -28,27 +30,15 @@ Open `http://localhost:5173` in your browser.
 | --- | --- |
 | `npm run dev` | Start Vite development server with HMR |
 | `npm run build` | Production build to `dist/` |
-| `npm run preview` | Preview the production build locally |
-| `npm test` | Run unit tests (Vitest) |
+| `npx vite preview` | Serve the production build at `http://localhost:4173` |
+| `npm test` | Run unit tests in watch mode (Vitest) |
+| `npm test -- --run` | Run all unit tests once, then the speed tests |
 | `npm run e2e` | Run Playwright browser tests |
 | `npm run typecheck` | TypeScript type checking |
 | `npm run lint` | ESLint code quality checks |
 | `npm run format:check` | Prettier formatting check |
-| `npm run format` | Auto-format all files with Prettier |
+| `npx prettier --write .` | Format all files with Prettier |
 | `npm run architecture` | Dependency-cruiser architecture check |
-
-## Development
-
-```bash
-# Install dependencies
-npm install
-
-# Start dev server with hot module replacement
-npm run dev
-
-# In another terminal, run tests in watch mode
-npm test
-```
 
 ### Testing
 
@@ -56,13 +46,20 @@ npm test
 # Run all unit tests
 npm test -- --run
 
+# Run only the speed tests (they have time limits)
+npm test -- --run --project speed
+
 # Run specific test file
 npm test -- --run tests/components/App.test.tsx
 ```
 
+The speed tests are in `tests/speed/`. They run after the other tests, one file at
+a time. They can still fail on a machine that is busy with other work.
+
 ### End-to-End Testing
 
-Playwright tests require the production build.
+Playwright builds the app and serves it on port 4173. A server that already runs
+on that port is used as it is, unless `CI` is set.
 
 ```bash
 # Build and run all e2e tests
@@ -78,10 +75,13 @@ npx playwright test --headed
 ## Docker
 
 ```bash
+# Check the Compose file
+docker compose config
+
 # Build and start the Docker Compose service
 docker compose up --build
 
-# Open http://localhost:4173
+# Open http://localhost:8080
 ```
 
 The Docker Compose setup uses a single `app` service that builds and serves
@@ -93,8 +93,8 @@ the static client from an nginx-based container.
 src/
   app/             Application shell (App.tsx)
   components/      React components (editor, errors, layout, result, schema, ui)
-  domain/          Pure TypeScript types, contracts, converters, schema validation
-  engine/          Strict repair engine (no React/DOM/worker imports)
+  domain/          Shared TypeScript types and contracts
+  engine/          Exact JSON reader and strict repair engine
   hooks/           React hooks (workspace, repair, processing, persistence)
   lib/             Small general helpers (cn, files, sampleJson)
   state/           Workspace reducer and action eligibility
@@ -113,7 +113,9 @@ browser.
 
 ## Troubleshooting
 
-- **Port in use:** Change the port with `npm run dev -- --port 3000`.
-- **Tests fail:** Ensure Node.js ≥ 18 and run `npm install` first.
+- **Port in use:** Change the port with `npm run dev -- --port 3000`. For Docker,
+  change the left number of `8080:80` in `docker-compose.yml`.
+- **Tests fail:** Check `node -v` against `^20.19.0 || ^22.13.0 || >=24.0.0` and
+  run `npm ci`. If only speed tests fail, run them again on an idle machine.
 - **Playwright fails:** Install browsers with `npx playwright install chromium`.
 - **Docker issues:** Ensure Docker is running and you have permissions.

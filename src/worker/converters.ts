@@ -4,6 +4,8 @@ import type { ResultDocument } from "../domain/result";
 import type { FormatOperation } from "../domain/workerProtocol";
 import {
   formatJsonText,
+  MAX_OUTPUT_BYTES,
+  utf8Length,
   writeJson,
   type FormatTextResult,
 } from "../engine/json/format";
@@ -298,20 +300,48 @@ export function flattenForCsv(data: unknown): FlatRow[] | null {
       );
 }
 
-export function convertToCsv(text: string, revision: number): ConvertResult {
+/**
+ * The table has a cell for every column in every row, so it can be far larger
+ * than the input. It is written row by row and stops at the limit.
+ */
+const writeCsv = (table: FlatTable, maxBytes: number): string | null => {
+  const { columns } = table;
+  const options = {
+    newline: "\n",
+    // A lone empty field would be a blank line, which readers drop.
+    quotes: columns.length === 1 && ((value: unknown) => value === ""),
+  };
+  const lines: string[] = [];
+  let bytes = -1; // The first line has no line feed before it.
+  const add = (cells: readonly string[]): boolean => {
+    const line = Papa.unparse([cells], options);
+    bytes += utf8Length(line) + 1;
+    lines.push(line);
+    return bytes <= maxBytes;
+  };
+
+  if (!add(columns)) return null;
+  for (const row of table.rows) {
+    if (!add(columns.map((column) => row.get(column) ?? ""))) return null;
+  }
+  return lines.join("\n");
+};
+
+export function convertToCsv(
+  text: string,
+  revision: number,
+  maxBytes: number = MAX_OUTPUT_BYTES,
+): ConvertResult {
   return convert(text, revision, "csv", (root) => {
     const flat = flattenTable(root);
 
     if (flat.kind === "refused") return refused(flat.message);
 
-    const { columns } = flat.table;
-    return Papa.unparse(
-      { fields: [...columns], data: toCells(flat.table) },
-      {
-        newline: "\n",
-        // A lone empty field would be a blank line, which readers drop.
-        quotes: columns.length === 1 && ((value: unknown) => value === ""),
-      },
+    return (
+      writeCsv(flat.table, maxBytes) ??
+      refused(
+        "Cannot convert to CSV: the output would pass 50 MB, because the input has too many columns or is too large.",
+      )
     );
   });
 }

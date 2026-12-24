@@ -1,14 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
 
-import {
-  MAX_INPUT_BYTES,
-  INPUT_SIZE_LIMIT_MESSAGE,
-  FILE_SIZE_LIMIT_MESSAGE,
-} from "../../src/lib/size";
+import { MAX_INPUT_BYTES, FILE_SIZE_LIMIT_MESSAGE } from "../../src/lib/size";
 import type { ReadableFile } from "../../src/lib/files";
 import {
   readJsonFile,
-  checkPasteSize,
   UNSUPPORTED_TYPE_MESSAGE,
   UNREADABLE_FILE_MESSAGE,
 } from "../../src/lib/files";
@@ -212,30 +207,6 @@ describe("readJsonFile — decoded text exceeds limit after reading", () => {
     expect(result.reason).toBe("too-large");
     expect(result.message).toMatch(/10\s*MB/i);
     expect(result.message).toBe(FILE_SIZE_LIMIT_MESSAGE);
-  });
-});
-
-// ---------------------------------------------------------------------------
-// checkPasteSize — paste/typed-input path
-// ---------------------------------------------------------------------------
-
-describe("checkPasteSize", () => {
-  it("returns null for input within the limit", () => {
-    expect(checkPasteSize('{"a":1}')).toBeNull();
-  });
-
-  it("returns null for input exactly at MAX_INPUT_BYTES", () => {
-    expect(checkPasteSize("a".repeat(MAX_INPUT_BYTES))).toBeNull();
-  });
-
-  it("returns the paste/typed-input message when over the limit", () => {
-    const result = checkPasteSize("a".repeat(MAX_INPUT_BYTES + 1));
-    expect(result).toBe(INPUT_SIZE_LIMIT_MESSAGE);
-  });
-
-  it("uses the input-context message, not the file-context message", () => {
-    const result = checkPasteSize("a".repeat(MAX_INPUT_BYTES + 1));
-    expect(result).not.toBe(FILE_SIZE_LIMIT_MESSAGE);
   });
 });
 

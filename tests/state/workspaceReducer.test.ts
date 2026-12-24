@@ -663,18 +663,6 @@ describe("workspaceReducer — SET_LOADED_STATE", () => {
 });
 
 // ---------------------------------------------------------------------------
-// SET_EXAMPLE
-// ---------------------------------------------------------------------------
-
-describe("workspaceReducer — SET_EXAMPLE", () => {
-  it("sets isExample to true", () => {
-    const state = workspaceReducer(INITIAL_WORKSPACE_STATE, { type: "SET_EXAMPLE" });
-
-    expect(state.isExample).toBe(true);
-  });
-});
-
-// ---------------------------------------------------------------------------
 // isExample clearing
 // ---------------------------------------------------------------------------
 

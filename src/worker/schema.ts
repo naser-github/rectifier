@@ -104,10 +104,58 @@ const findInexact = (text: string, document: "input" | "schema"): readonly strin
 const describeError = ({ instancePath, message }: ErrorObject): string =>
   `${message ?? "Validation error"} at ${instancePath || "/"}`;
 
+/** Keywords whose value is data, so it is never read as a schema. */
+const DATA_KEYWORDS = new Set(["const", "enum", "default", "examples"]);
+/** Keywords whose value maps names to schemas: its keys are not keywords. */
+const NAME_MAPS = new Set([
+  "properties",
+  "patternProperties",
+  "$defs",
+  "definitions",
+  "dependentSchemas",
+  "dependencies",
+  "dependentRequired",
+]);
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
+/**
+ * Removes what Ajv obeys but the draft ignores, with no option to stop it:
+ * OpenAPI `nullable`, and under draft-07 a `type` beside `$ref`. The other
+ * keywords beside `$ref` are skipped by `ignoreKeywordsWithRef`.
+ */
+const withoutIgnored = (schema: unknown, draft: SchemaDraft): unknown => {
+  if (Array.isArray(schema)) {
+    return schema.map((item) => withoutIgnored(item, draft));
+  }
+  if (!isRecord(schema)) return schema;
+
+  const besideRef = draft === "draft-07" && typeof schema.$ref === "string";
+  return Object.fromEntries(
+    Object.entries(schema)
+      .filter(([key]) => key !== "nullable" && !(besideRef && key === "type"))
+      .map(([key, value]) => {
+        if (DATA_KEYWORDS.has(key)) return [key, value];
+        if (NAME_MAPS.has(key) && isRecord(value)) {
+          const entries = Object.entries(value).map(
+            ([name, item]) => [name, withoutIgnored(item, draft)] as const,
+          );
+          return [key, Object.fromEntries(entries)];
+        }
+        return [key, withoutIgnored(value, draft)];
+      }),
+  );
+};
+
 const createValidator = (draft: SchemaDraft): Ajv => {
   // ownProperties: "toString" is not a key of the input just because objects have it.
   const options = { allErrors: true, strict: false, ownProperties: true };
-  const ajv = draft === "draft-07" ? new Ajv(options) : new Ajv2020(options);
+  const ajv =
+    draft === "draft-07"
+      ? // The option is marked deprecated; the logger would only report that.
+        new Ajv({ ...options, ignoreKeywordsWithRef: true, logger: false })
+      : new Ajv2020(options);
   addFormats(ajv);
   return ajv;
 };
@@ -185,7 +233,7 @@ export function validateJsonSchema(
       );
     }
 
-    const validate = ajv.compile(body);
+    const validate = ajv.compile(withoutIgnored(body, draft) as typeof body);
     // An async validator returns a promise, which would read as "valid".
     if ("$async" in validate) {
       return failed(

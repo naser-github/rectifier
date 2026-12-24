@@ -6,10 +6,7 @@ import {
   handleWorkerRequest,
   type WorkerState,
 } from "../../src/worker/json.worker";
-import {
-  generateDeepNestedJson,
-  generateSmallObjectArray,
-} from "../fixtures/createLargeJson";
+import { generateDeepNestedJson } from "../fixtures/createLargeJson";
 
 const load = (
   text: string,
@@ -90,19 +87,4 @@ describe("exact Beautify and Minify through the worker", () => {
       diagnostics: [{ code: "json.missing-closing-delimiter" }],
     });
   });
-
-  it("beautifies a 10 MB array of small objects within 5 seconds", () => {
-    const fixture = generateSmallObjectArray(10 * 1024 * 1024);
-    const { state } = load(fixture.text);
-
-    const start = performance.now();
-    const response = run(state, "beautify");
-    const elapsed = performance.now() - start;
-
-    expect(response.kind).toBe("format-complete");
-    console.log(
-      `10 MB Beautify in worker: ${String(Math.round(elapsed))} ms, input ${String(fixture.byteSize)} B, output ${String(response.kind === "format-complete" ? response.result.text.length : 0)} B`,
-    );
-    expect(elapsed).toBeLessThanOrEqual(5000);
-  }, 60_000);
 });

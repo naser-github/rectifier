@@ -5,8 +5,6 @@ export type ActionId =
   | "minify"
   | "convert"
   | "repair-json"
-  | "copy"
-  | "download"
   | "schema-check";
 
 export interface ActionEligibility {
@@ -33,10 +31,6 @@ export function getActionEligibility(
 
     case "repair-json":
       return getRepairJsonEligibility(state);
-
-    case "copy":
-    case "download":
-      return getResultActionEligibility(state);
 
     case "schema-check":
       return getSchemaCheckEligibility(state);
@@ -100,17 +94,6 @@ function getRepairJsonEligibility(state: WorkspaceState): ActionEligibility {
     return {
       enabled: false,
       reason: "No safe repair can be proposed. Edit the JSON manually.",
-    };
-  }
-
-  return { enabled: true, reason: "" };
-}
-
-function getResultActionEligibility(state: WorkspaceState): ActionEligibility {
-  if (!state.result) {
-    return {
-      enabled: false,
-      reason: "Create a result first using Beautify, Minify, Convert, or Repair JSON.",
     };
   }
 

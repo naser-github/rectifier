@@ -212,10 +212,6 @@ export function workspaceReducer(
       };
     }
 
-    case "SET_EXAMPLE": {
-      return { ...state, isExample: true };
-    }
-
     case "SET_REPAIR_VALIDATION": {
       return { ...state, repairValidation: { valid: action.valid, id: action.id } };
     }

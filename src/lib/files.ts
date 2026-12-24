@@ -16,12 +16,7 @@
  * controls and full state reset; this module only exposes the request surface.
  */
 
-import {
-  MAX_INPUT_BYTES,
-  INPUT_SIZE_LIMIT_MESSAGE,
-  FILE_SIZE_LIMIT_MESSAGE,
-  getEncodedByteSize,
-} from "./size";
+import { MAX_INPUT_BYTES, FILE_SIZE_LIMIT_MESSAGE, getEncodedByteSize } from "./size";
 
 // ---------------------------------------------------------------------------
 // File-reading boundary interface
@@ -93,19 +88,6 @@ export const UNSUPPORTED_TYPE_MESSAGE =
 
 /** User-facing message when the browser cannot read the chosen file. */
 export const UNREADABLE_FILE_MESSAGE = "The file could not be read. Select it again.";
-
-// ---------------------------------------------------------------------------
-// Size check for pasted / typed input (used by the Input panel — Task 04)
-// ---------------------------------------------------------------------------
-
-/**
- * Checks whether pasted or typed `text` fits within the 10 MB limit.
- * Returns the limit message when exceeded, or null when within the limit.
- * The Input panel calls this on every change to guard against oversize input.
- */
-export function checkPasteSize(text: string): string | null {
-  return getEncodedByteSize(text) > MAX_INPUT_BYTES ? INPUT_SIZE_LIMIT_MESSAGE : null;
-}
 
 // ---------------------------------------------------------------------------
 // File upload boundary

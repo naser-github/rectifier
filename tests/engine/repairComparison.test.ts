@@ -186,11 +186,3 @@ describe("a comma with no value before it", () => {
     expect(analyzeJsonRepair(input).kind).toBe("manual");
   });
 });
-
-describe("large single-quoted input", () => {
-  it("is verified in linear time", () => {
-    const input = `[${Array.from({ length: 20_000 }, () => "'a'").join(",")}]`;
-
-    expect(analyzeJsonRepair(input).kind).toBe("safe");
-  }, 5_000);
-});

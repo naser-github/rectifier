@@ -51,11 +51,12 @@ Fixture: compact array of small objects (`generateSmallObjectArray`), input
 
 | Measure | Budget | Measured | Where |
 | --- | --- | --- | --- |
-| Worker finishes Beautify | ≤ 5 s | 2,130 ms (Node, test run alone) | `tests/worker/exactFormat.test.ts` |
+| Worker finishes Beautify | ≤ 5 s | 2,130 ms (Node, test run alone) | `tests/speed/format.speed.test.ts` |
 | Click Beautify until the editor shows it | Recorded only | 1,532 ms (Chrome) | `e2e/performance.spec.ts` |
 
-The Node time exceeded 5 s when the whole unit suite ran in parallel with other
-heavy work on the same machine.
+The Node time exceeded 5 s when this test ran beside the rest of the unit suite.
+Speed tests are therefore in `tests/speed/`. `npm test -- --run` runs them after
+the other tests, one file at a time. The limits did not change.
 
 ### Editing large input
 
@@ -113,6 +114,9 @@ Measured with highlighting forced on: caret moved to the end, then six keys.
 ## How to Run
 
 ```bash
+# Speed tests only
+npm test -- --run --project speed
+
 # Production build
 npm run build
 

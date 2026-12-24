@@ -105,7 +105,6 @@ export type WorkspaceAction =
   | { readonly type: "SET_SCHEMA_REPORT"; readonly report: SchemaReport }
   | { readonly type: "SET_MOBILE_PANEL"; readonly panel: MobilePanel }
   | { readonly type: "SET_LOADED_STATE"; readonly state: WorkspaceState }
-  | { readonly type: "SET_EXAMPLE" }
   | {
       readonly type: "SET_REPAIR_VALIDATION";
       readonly valid: boolean;

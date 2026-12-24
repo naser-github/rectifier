@@ -82,24 +82,6 @@ describe("a closer that could be in more than one place", () => {
     expect(new Set(list.map((choice) => choice.id)).size).toBe(3);
     expect(new Set(list.map((choice) => choice.summary)).size).toBe(3);
   });
-
-  it.each([
-    `[[${"1,".repeat(50)}1]`,
-    `${"[".repeat(60)}1,2${"]".repeat(20)}`,
-    `[[${"1,".repeat(100_000)}1]`,
-  ])(
-    "asks for manual editing when there are too many places (%#)",
-    (input) => {
-      expect(analyzeJsonRepair(input).kind).toBe("manual");
-    },
-    5_000,
-  );
-
-  it("stays safe for a deep cut file with one place per closer", () => {
-    const input = `${"[".repeat(20_000)}1`;
-
-    expect(analyzeJsonRepair(input).kind).toBe("safe");
-  }, 5_000);
 });
 
 describe("two values with no structure", () => {

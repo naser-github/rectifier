@@ -16,7 +16,7 @@ one Docker Compose app service that builds and serves the static client in one
 container.
 
 **Tech Stack:** React, TypeScript, Vite, Tailwind CSS, CodeMirror 6,
-`jsonc-parser`, Ajv with `ajv-formats`, `js-yaml`, `fast-xml-parser`, Papa Parse,
+Ajv with `ajv-formats`, `js-yaml`, Papa Parse,
 `@tanstack/react-virtual`, `idb-keyval`, Radix Tooltip, Lucide React, `clsx`,
 `tailwind-merge`, ESLint, Prettier, dependency-cruiser, Vitest, Testing Library,
 and Playwright.

@@ -150,37 +150,6 @@ describe("getActionEligibility — repair-json", () => {
 });
 
 // ---------------------------------------------------------------------------
-// Copy / Download
-// ---------------------------------------------------------------------------
-
-const RESULT_ACTIONS: ActionId[] = ["copy", "download"];
-
-describe("getActionEligibility — copy / download", () => {
-  it.each(RESULT_ACTIONS)("disables %s when no result exists", (action) => {
-    const result = getActionEligibility(INITIAL_WORKSPACE_STATE, action);
-
-    expect(result.enabled).toBe(false);
-    expect(result.reason).toContain("Create a result first");
-  });
-
-  it.each(RESULT_ACTIONS)("enables %s when result exists", (action) => {
-    const state = {
-      ...INITIAL_WORKSPACE_STATE,
-      result: {
-        action: "beautify" as const,
-        format: "json" as const,
-        revision: 1,
-        text: '{"a":1}',
-      },
-    };
-    const result = getActionEligibility(state, action);
-
-    expect(result.enabled).toBe(true);
-    expect(result.reason).toBe("");
-  });
-});
-
-// ---------------------------------------------------------------------------
 // Schema Check
 // ---------------------------------------------------------------------------
 
