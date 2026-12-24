@@ -83,9 +83,6 @@ export function ActionDock({
         <h2 id="actions-title" className="text-sm font-extrabold">
           Actions
         </h2>
-        <p className="mt-1 text-[11px] font-semibold text-muted">
-          Validation runs automatically
-        </p>
       </div>
       <div className="grid grid-cols-2 gap-2 p-3 lg:flex lg:min-h-0 lg:flex-col lg:overflow-auto">
         {TOP_ACTIONS.map(({ id, label, Icon }) => {
