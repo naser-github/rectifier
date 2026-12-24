@@ -178,6 +178,7 @@ describe("worker refusals", () => {
     ["output too large", deep, "Beautify", /more than 50 MB/u],
     ["a duplicate key", '{"a":1,"a":2}', "YAML", /key "a" more than once/u],
     ["1e400 in YAML", '{"n":1e400}', "YAML", /1e400 is too large/u],
+    ["a character XML cannot hold", '{"a":"\\u0000"}', "XML", /U\+0000/u],
   ] as const)(
     "shows %s and keeps the previous result",
     async (_name, input, action, message) => {
@@ -186,8 +187,8 @@ describe("worker refusals", () => {
       await click("Minify");
       const previous = resultText(container);
 
-      if (action === "YAML") await convertTo("YAML");
-      else await click(action);
+      if (action === "Beautify") await click(action);
+      else await convertTo(action);
 
       expect(screen.getByRole("alert")).toHaveTextContent(message);
       expect(resultText(container)).toBe(previous);

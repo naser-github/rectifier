@@ -20,7 +20,7 @@ interface Frame {
   next: number;
 }
 
-const utf8Length = (text: string): number => {
+export const utf8Length = (text: string): number => {
   let bytes = text.length;
   for (let index = 0; index < text.length; index += 1) {
     const code = text.charCodeAt(index);

@@ -48,7 +48,10 @@ describe("exact conversions through the worker", () => {
     const text = converted('{"b":1,"10":2}', "xml");
 
     expect(text.indexOf("<b>1</b>")).toBeGreaterThanOrEqual(0);
-    expect(text.indexOf("<b>1</b>")).toBeLessThan(text.indexOf("<10>2</10>"));
+    // "10" is not a valid XML name, so it is kept in a `name` attribute (D2).
+    expect(text.indexOf("<b>1</b>")).toBeLessThan(
+      text.indexOf('<item name="10">2</item>'),
+    );
   });
 
   it("keeps key order in CSV, also across rows", () => {

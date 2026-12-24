@@ -572,7 +572,13 @@ Users can convert valid JSON to:
   and line breaks in the `name` attribute are escaped. Characters that XML 1.0
   cannot hold cause a refusal with an explanation. Known limit: `{"a":[1]}` and
   `{"a":{"item":1}}` give the same XML, because the output is for reading, not
-  for conversion back to JSON.
+  for conversion back to JSON. XML conversion is refused with an explanation
+  when the output would pass 50 MB.
+- In CSV, an empty object is written as `{}` in its cell, and an empty key has
+  its own column, so `{"":{"x":1}}` creates the column `.x`. When there is only
+  one column, an empty cell or column name is written as `""`, so no record is a
+  blank line. Objects with no keys at all cannot create CSV and show an
+  explanation.
 - In YAML, a number keeps its spelling when YAML 1.1 and 1.2 readers both read
   it as a number; otherwise it is written in an equal form (`1e3` becomes
   `1.0e+3`). A number too large for a double with an exponent (`1e400`) is
