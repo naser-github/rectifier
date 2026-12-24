@@ -23,6 +23,7 @@ describe("cold dev server start", () => {
     const imported = [...new Set(WORKER_FOLDERS.flatMap(packagesImportedBy))].sort();
 
     expect(imported).toContain("ajv/dist/2020");
+    expect(imported).toContain("ajv-draft-04");
     expect([...(config.optimizeDeps?.include ?? [])].sort()).toEqual(imported);
   });
 });

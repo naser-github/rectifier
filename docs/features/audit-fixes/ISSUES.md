@@ -5,7 +5,7 @@ Issues 1 to 39 come from the audit report of 2026-12-23, shortened here. Issues 
 test covers it. Unit tests are under `tests/`, browser tests under `e2e/`. Names in quotes are test or
 `describe` titles.
 
-Result: 46 fixed, 1 partly fixed (23), 0 not fixed. Issue 39 is documentation and has no test.
+Result: 47 fixed, 0 partly fixed, 0 not fixed. Issue 39 is documentation and has no test.
 
 | # | Issue | Status | Covering test |
 | ---: | --- | --- | --- |
@@ -31,7 +31,7 @@ Result: 46 fixed, 1 partly fixed (23), 0 not fixed. Issue 39 is documentation an
 | 20 | XML was often invalid | Fixed. `{"a":[1]}` and `{"a":{"item":1}}` still give the same XML (D2) | `tests/worker/validOutput.test.ts` "XML output"; `e2e/conversions.spec.ts` |
 | 21 | Schema panel said "valid" before any check | Fixed | `tests/components/App.schema.test.tsx` "starts as not checked" |
 | 22 | Old schema results stayed after a change | Fixed | `tests/components/App.schema.test.tsx` "late schema answers"; `tests/components/App.startup.test.tsx` "drops the verdict" |
-| 23 | A changed schema with `$id` failed; 2020-12 and draft-04 were rejected | **Partly fixed.** `$id` and 2020-12 work. Draft-04 is still rejected, now with a clear message (decision D4) | `tests/components/App.schema.test.tsx` "schema drafts" |
+| 23 | A changed schema with `$id` failed; 2020-12 and draft-04 were rejected | Fixed | `tests/components/App.schema.test.tsx` "schema drafts"; `tests/worker/schemaKeywords.test.ts` "draft-04" |
 | 24 | Repair preview had no "before" side and no red marks | Fixed | `tests/components/RepairDiff.test.tsx`; `e2e/safety.spec.ts` "Repair dialogs" |
 | 25 | Schema opened at the bottom left | Fixed | `e2e/schema-tray.spec.ts` "schema drawer at" |
 | 26 | Dialogs did not take or keep focus | Fixed | `tests/components/App.repairDialog.test.tsx`; `e2e/safety.spec.ts` "keeps focus inside" |

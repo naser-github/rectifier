@@ -5,7 +5,14 @@ export default defineConfig({
   // The worker's packages must be listed, or the dev server finds them late and
   // reloads the page on a cold start, which loses the typed input.
   optimizeDeps: {
-    include: ["ajv", "ajv/dist/2020", "ajv-formats", "js-yaml", "papaparse"],
+    include: [
+      "ajv",
+      "ajv/dist/2020",
+      "ajv-draft-04",
+      "ajv-formats",
+      "js-yaml",
+      "papaparse",
+    ],
   },
   build: {
     rollupOptions: {

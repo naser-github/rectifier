@@ -5,7 +5,7 @@ import type { ResultDocument } from "./result";
 export type ValidationState = "idle" | "validating" | "validated" | "failed";
 export type RepairState = "idle" | "analyzing" | "ready" | "accepted";
 export type MobilePanel = "input" | "result" | "schema";
-export type SchemaDraft = "draft-07" | "2020-12";
+export type SchemaDraft = "draft-04" | "draft-07" | "2020-12";
 
 /** What one check of the current input and schema found. */
 export interface SchemaReport {

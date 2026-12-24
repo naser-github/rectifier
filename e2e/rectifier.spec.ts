@@ -154,6 +154,13 @@ test.describe("Rectifier user flows", () => {
     await page.getByRole("button", { name: "Check Schema" }).click();
     await expect(report).toContainText("Invalid");
     await expect(report).toContainText('the key "const" more than once');
+
+    await schemaTextarea.fill(
+      '{"$schema":"http://json-schema.org/draft-04/schema#","required":["missing"]}',
+    );
+    await page.getByRole("button", { name: "Check Schema" }).click();
+    await expect(report).toContainText("Invalid");
+    await expect(report).toContainText("Draft used: draft-04");
   });
 
   // ---- 8. Collapse result objects and arrays ----

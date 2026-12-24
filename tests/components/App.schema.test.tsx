@@ -81,9 +81,9 @@ describe("schema check states", () => {
     ["a broken $ref", '{"$ref":"#/$defs/none"}', "The schema could not be used"],
     ["async", '{"$async":true,"type":"string"}', '"$async" schemas are not supported.'],
     [
-      "draft-04",
-      '{"$schema":"http://json-schema.org/draft-04/schema#"}',
-      'This schema draft is not supported: "http://json-schema.org/draft-04/schema#". Use draft-07 or 2020-12.',
+      "draft-06",
+      '{"$schema":"http://json-schema.org/draft-06/schema#"}',
+      'This schema draft is not supported: "http://json-schema.org/draft-06/schema#". Use draft-04, draft-07 or 2020-12.',
     ],
   ])("shows an error for a schema that is %s", async (_name, schema, message) => {
     await open();
@@ -138,6 +138,21 @@ describe("schema drafts", () => {
       expect(report()).toHaveTextContent("Draft used: draft-07");
     },
   );
+
+  it("uses draft-04 keywords with its $schema", async () => {
+    await open("5");
+
+    await check(
+      JSON.stringify({
+        $schema: "http://json-schema.org/draft-04/schema#",
+        maximum: 5,
+        exclusiveMaximum: true,
+      }),
+    );
+
+    expect(report()).toHaveTextContent("Invalid");
+    expect(report()).toHaveTextContent("Draft used: draft-04");
+  });
 
   it("accepts the same $id twice", async () => {
     await open();

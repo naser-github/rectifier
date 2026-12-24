@@ -626,9 +626,9 @@ Users can convert valid JSON to:
 - Long lists of errors or warnings show the first 100 and count the rest.
 - Schema Check does not change the input or result.
 - When unavailable, Schema Check explains why on hover.
-- Schema Check supports draft-07 and 2020-12. Without `$schema` it uses
-  2020-12. The result names the draft that was used. Other drafts get a clear
-  "not supported" message.
+- Schema Check supports draft-04, draft-07 and 2020-12. Without `$schema` it
+  uses 2020-12. The result names the draft that was used. Other drafts get a
+  clear "not supported" message.
 - Schema Check still runs when the input or the schema has duplicate keys or
   numbers that JavaScript cannot hold exactly, but it shows a warning that
   names them and never reports a plain "valid".

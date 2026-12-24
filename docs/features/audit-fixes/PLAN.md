@@ -31,7 +31,8 @@ The second review changed the step numbers. Steps 0 to 7 kept their numbers. `RE
 - D3 A repair may combine several fixes only when exactly one meaning exists. The user still previews
   and accepts it.
 - D4 Schema: support draft-07 and 2020-12. Without `$schema`, use 2020-12. The result names the draft that
-  was used. Other drafts get a clear "not supported" message.
+  was used. Other drafts get a clear "not supported" message. Changed 2026-12-24: the user asked for
+  draft-04 too (package `ajv-draft-04`).
 - D5 New packages: `@codemirror/commands` (undo) and `@fontsource/prompt` (self-hosted font).
 - D6 One execution report per phase. This is an exception to `AGENTS.md` section 14 and
   `doc/execution-reports/README.md` for this work only. Each phase report has one row for every Codex and

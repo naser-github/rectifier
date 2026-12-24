@@ -1,5 +1,6 @@
 import Ajv, { type ErrorObject } from "ajv";
 import Ajv2020 from "ajv/dist/2020";
+import Ajv04 from "ajv-draft-04";
 import addFormats from "ajv-formats";
 import type { Diagnostic } from "../domain/diagnostics";
 import type { SchemaDraft, SchemaReport } from "../domain/workspace";
@@ -11,6 +12,7 @@ const MAX_SHOWN_NUMBER = 40;
 
 const DRAFTS: ReadonlyMap<string, SchemaDraft> = new Map(
   ["http", "https"].flatMap((scheme): [string, SchemaDraft][] => [
+    [`${scheme}://json-schema.org/draft-04/schema`, "draft-04"],
     [`${scheme}://json-schema.org/draft-07/schema`, "draft-07"],
     [`${scheme}://json-schema.org/draft/2020-12/schema`, "2020-12"],
   ]),
@@ -120,10 +122,21 @@ const NAME_MAPS = new Set([
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
+/** Keywords Ajv obeys under every draft, though draft-04 does not have them. */
+const AFTER_DRAFT_04 = new Set([
+  "const",
+  "contains",
+  "propertyNames",
+  "if",
+  "then",
+  "else",
+]);
+
 /**
  * Removes what Ajv obeys but the draft ignores, with no option to stop it:
- * OpenAPI `nullable`, and under draft-07 a `type` beside `$ref`. The other
- * keywords beside `$ref` are skipped by `ignoreKeywordsWithRef`.
+ * OpenAPI `nullable`, under draft-04 the later keywords, and under draft-04 and
+ * draft-07 a `type` beside `$ref`. The other keywords beside `$ref` are skipped
+ * by `ignoreKeywordsWithRef`.
  */
 const withoutIgnored = (schema: unknown, draft: SchemaDraft): unknown => {
   if (Array.isArray(schema)) {
@@ -131,10 +144,14 @@ const withoutIgnored = (schema: unknown, draft: SchemaDraft): unknown => {
   }
   if (!isRecord(schema)) return schema;
 
-  const besideRef = draft === "draft-07" && typeof schema.$ref === "string";
+  const besideRef = draft !== "2020-12" && typeof schema.$ref === "string";
+  const isIgnored = (key: string): boolean =>
+    key === "nullable" ||
+    (besideRef && key === "type") ||
+    (draft === "draft-04" && AFTER_DRAFT_04.has(key));
   return Object.fromEntries(
     Object.entries(schema)
-      .filter(([key]) => key !== "nullable" && !(besideRef && key === "type"))
+      .filter(([key]) => !isIgnored(key))
       .map(([key, value]) => {
         if (DATA_KEYWORDS.has(key)) return [key, value];
         if (NAME_MAPS.has(key) && isRecord(value)) {
@@ -148,20 +165,17 @@ const withoutIgnored = (schema: unknown, draft: SchemaDraft): unknown => {
   );
 };
 
-const createValidator = (draft: SchemaDraft): Ajv => {
+const createValidator = (draft: SchemaDraft) => {
   // ownProperties: "toString" is not a key of the input just because objects have it.
   const options = { allErrors: true, strict: false, ownProperties: true };
-  const ajv =
-    draft === "draft-07"
-      ? // The option is marked deprecated; the logger would only report that.
-        new Ajv({ ...options, ignoreKeywordsWithRef: true, logger: false })
-      : new Ajv2020(options);
-  addFormats(ajv);
-  return ajv;
+  if (draft === "2020-12") return addFormats(new Ajv2020(options));
+  // The option is marked deprecated; the logger would only report that.
+  const older = { ...options, ignoreKeywordsWithRef: true, logger: false as const };
+  return addFormats(draft === "draft-04" ? new Ajv04(older) : new Ajv(older));
 };
 
 /**
- * Validates a JSON instance against a draft-07 or 2020-12 JSON Schema.
+ * Validates a JSON instance against a draft-04, draft-07 or 2020-12 JSON Schema.
  *
  * "warning" means the instance passes, but JSON.parse changed something in one
  * of the two documents, so the verdict may be wrong.
@@ -208,7 +222,7 @@ export function validateJsonSchema(
       if (named === undefined) {
         return failed(
           "schema.unsupported-draft",
-          `This schema draft is not supported: ${JSON.stringify($schema)}. Use draft-07 or 2020-12.`,
+          `This schema draft is not supported: ${JSON.stringify($schema)}. Use draft-04, draft-07 or 2020-12.`,
         );
       }
       draft = named;

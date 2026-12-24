@@ -22,6 +22,7 @@
     "@radix-ui/react-tooltip": "^1.2.8",
     "@tanstack/react-virtual": "^3.13.12",
     "ajv": "^8.17.1",
+    "ajv-draft-04": "^1.0.0",
     "ajv-formats": "^3.0.1",
     "clsx": "^2.1.1",
     "idb-keyval": "^6.2.2",
