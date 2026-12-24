@@ -90,7 +90,7 @@ const found = (candidates: readonly SyntaxRepairCandidate[]): SyntaxRepairSearch
 });
 
 /** Exactly a string and one more scalar, with no structure around them. */
-const isUnstructuredPair = (lexemes: readonly Lexeme[]): boolean => {
+export const isUnstructuredPair = (lexemes: readonly Lexeme[]): boolean => {
   const [first, second] = lexemes;
   return (
     lexemes.length === 2 &&
@@ -142,7 +142,7 @@ const pairCandidates = (
 };
 
 /** An object that ends with `: value value}`. */
-const isAdjacentLastValue = (lexemes: readonly Lexeme[]): boolean => {
+export const isAdjacentLastValue = (lexemes: readonly Lexeme[]): boolean => {
   const [colon, first, second, closer] = lexemes.slice(-4);
   return (
     lexemes[0]?.kind === "{" &&

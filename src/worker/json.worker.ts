@@ -314,15 +314,15 @@ const resolveEligibility = (
     input: text,
   });
 
-  const diagnostics = rawDiagnostics.map(
-    (diagnostic): Diagnostic => ({
-      ...diagnostic,
-      repairState:
-        diagnostic.reliability === "confirmed" && eligibility.isEligible
-          ? "eligible"
-          : "manual",
-    }),
-  );
+  // The engine has the last word: without eligibility nothing is repairable.
+  const diagnostics = eligibility.isEligible
+    ? rawDiagnostics
+    : rawDiagnostics.map(
+        (diagnostic): Diagnostic =>
+          diagnostic.repairState === "eligible"
+            ? { ...diagnostic, repairState: "blocked" }
+            : diagnostic,
+      );
 
   return { diagnostics, eligibility };
 };

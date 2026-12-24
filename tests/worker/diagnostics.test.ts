@@ -161,13 +161,12 @@ describe("parseDiagnostics — comments are disallowed", () => {
 
 describe("parseDiagnostics — uncertain follow-on", () => {
   it("emits at least one uncertain follow-on and never marks it confirmed", () => {
-    // Single-quoted keys and values force cascading parser-recovery errors.
-    // After recovering from the single-quote InvalidSymbol the parser emits a
-    // property-name/value-expected follow-on, which must NOT be confirmed.
-    const text = "{'name':'john'}";
+    // The structure breaks at the glued word, so the string that never closes
+    // after it may only be a consequence: it must not be confirmed.
+    const text = '["a, "b"]';
     const diagnostics = parseDiagnostics(text);
 
-    // At least one confirmed error must exist (the single-quote delimiter).
+    // At least one confirmed error must exist (where the structure breaks).
     const confirmed = diagnostics.filter((d) => d.reliability === "confirmed");
     expect(confirmed.length).toBeGreaterThanOrEqual(1);
 

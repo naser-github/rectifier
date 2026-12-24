@@ -76,7 +76,7 @@ Orchestrator.
 ### 3.2 Strict Repair Engine
 
 - Keep repair logic in pure TypeScript under `src/engine/repair/`.
-- Use `jsonc-parser` for strict diagnostics.
+- Locate errors for diagnostics with the repair token pass; no second parser.
 - Use a custom tolerant tokenizer, candidate generator, and verifier.
 - Do not use broad automatic repair as the source of truth.
 - Never invent, remove, reorder, or change user data.

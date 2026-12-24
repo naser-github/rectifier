@@ -389,3 +389,47 @@ test.describe("Tree and Object views", () => {
     }
   });
 });
+
+test("4,000 errors: the editor takes typing and the last error is reachable", async ({
+  page,
+}) => {
+  const text = `[${Array.from({ length: 4_000 }, () => '{"a":1,}').join(",\n")}]`;
+  await page.goto("/");
+
+  const chooserPromise = page.waitForEvent("filechooser");
+  await page.getByRole("button", { name: "Upload JSON" }).click();
+  const chooser = await chooserPromise;
+  const uploaded = Date.now();
+  await chooser.setFiles({
+    name: "many-errors.json",
+    mimeType: "application/json",
+    buffer: Buffer.from(text),
+  });
+
+  const tray = page.getByRole("region", { name: "Validation status" });
+  await expect(tray.getByText("1–100 of 4000")).toBeVisible({ timeout: 30_000 });
+  console.log(`4,000 errors listed ${String(Date.now() - uploaded)} ms after upload`);
+  expect(await tray.getByRole("listitem").count()).toBe(100);
+  expect((await tray.boundingBox())?.height ?? 0).toBeLessThan(300);
+
+  // By keyboard: the last page, its last row, and the caret on that line.
+  await tray.getByRole("button", { name: "Last errors" }).focus();
+  const paged = Date.now();
+  await page.keyboard.press("Enter");
+  const last = tray.getByRole("button", { name: /Line 4000,/ });
+  await expect(last).toBeAttached();
+  console.log(`last page shown in ${String(Date.now() - paged)} ms`);
+  await last.focus();
+  await page.keyboard.press("Enter");
+  await expect(page.locator(".cm-content")).toBeFocused();
+  const line = page.locator(".cm-line", { hasText: '{"a":1,}]' });
+  await expect(line).toBeInViewport();
+
+  // The editor takes typing: a new error appears where the caret was put.
+  const typed = Date.now();
+  await page.keyboard.press("End");
+  await page.keyboard.type("x");
+  await expect(line).toHaveText('{"a":1,}]x');
+  console.log(`typed text on screen after ${String(Date.now() - typed)} ms`);
+  await expect(tray.getByText("of 4001")).toBeVisible({ timeout: 30_000 });
+});

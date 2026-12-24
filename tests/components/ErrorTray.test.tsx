@@ -172,3 +172,59 @@ describe("ErrorTray — accessibility", () => {
     }
   });
 });
+
+describe("ErrorTray — explanation and repair status", () => {
+  it("shows the explanation and a text status for each error", () => {
+    render(
+      <ErrorTray
+        diagnostics={[
+          makeDiagnostic({
+            explanation: "Two values need a comma between them.",
+            repairState: "blocked",
+          }),
+          makeDiagnostic({ message: "Not a number.", repairState: "manual" }),
+          makeDiagnostic({ message: "Trailing comma.", repairState: "eligible" }),
+        ]}
+        onFocusLocation={vi.fn()}
+      />,
+    );
+
+    const rows = screen.getAllByRole("button");
+    expect(rows[0]).toHaveAccessibleDescription(/need a comma.*Repair cannot run/i);
+    expect(rows[1]).toHaveTextContent("Fix this by hand.");
+    expect(rows[2]).toHaveTextContent("Repair may fix this.");
+  });
+});
+
+describe("ErrorTray — thousands of errors", () => {
+  const many = Array.from({ length: 4_000 }, (_, index) =>
+    makeDiagnostic({
+      position: { column: 1, line: index + 1, offset: index },
+    }),
+  );
+
+  it("renders one page and reaches the last error", () => {
+    const onFocusLocation = vi.fn();
+    render(<ErrorTray diagnostics={many} onFocusLocation={onFocusLocation} />);
+
+    expect(screen.getAllByRole("listitem")).toHaveLength(100);
+    expect(screen.getByRole("list")).toHaveClass("overflow-y-auto");
+
+    fireEvent.click(screen.getByRole("button", { name: "Last errors" }));
+    expect(screen.getByText("3901–4000 of 4000")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /Line 4000,/ }));
+
+    expect(onFocusLocation).toHaveBeenCalledWith(many.at(-1)?.position);
+  });
+
+  it("stays on a page that exists when errors go away", () => {
+    const { rerender } = render(
+      <ErrorTray diagnostics={many} onFocusLocation={vi.fn()} />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Last errors" }));
+
+    rerender(<ErrorTray diagnostics={many.slice(0, 150)} onFocusLocation={vi.fn()} />);
+
+    expect(screen.getByText("101–150 of 150")).toBeInTheDocument();
+  });
+});

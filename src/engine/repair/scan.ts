@@ -25,7 +25,18 @@ export interface Lexeme {
   readonly endOffset: number;
   readonly isString: boolean;
   readonly isSingleQuoted: boolean;
+  /** Only set when reading for diagnostics, which goes past broken values. */
+  readonly isMalformed?: true;
 }
+
+export type LexemeProblem =
+  | "bad-character"
+  | "bad-number"
+  | "bad-string"
+  | "bad-word"
+  | "unclosed-string";
+
+type ReportProblem = (problem: LexemeProblem, offset: number) => void;
 
 export interface Fix {
   readonly ruleId: SyntaxRepairRuleId;
@@ -35,7 +46,7 @@ export interface Fix {
 }
 
 /** Newest fix first. Paths share their tails, so a new branch copies nothing. */
-interface FixList {
+export interface FixList {
   readonly fix: Fix;
   readonly previous: FixList | null;
 }
@@ -69,22 +80,63 @@ const present = <T>(value: T | null | undefined): T => {
 
 /**
  * Groups quotes and content into one value. Returns null when a token is
- * malformed: no fix may work around it.
+ * malformed: no fix may work around it. With `report`, a malformed token is
+ * reported and read as a value instead, so that later errors can be located.
  */
-export const readLexemes = (
+export function readLexemes(
   input: string,
   tokens: readonly RepairToken[],
-): readonly Lexeme[] | null => {
+): readonly Lexeme[] | null;
+export function readLexemes(
+  input: string,
+  tokens: readonly RepairToken[],
+  report: ReportProblem,
+): readonly Lexeme[];
+export function readLexemes(
+  input: string,
+  tokens: readonly RepairToken[],
+  report?: ReportProblem,
+): readonly Lexeme[] | null {
   const lexemes: Lexeme[] = [];
+
+  /** Scalars that touch a broken one, such as "@bad", are one broken value. */
+  const addScalar = (start: number, end: number, problem: LexemeProblem | null) => {
+    const last = lexemes.at(-1);
+    const isTouching =
+      report !== undefined &&
+      last?.kind === "value" &&
+      !last.isString &&
+      last.endOffset === start &&
+      (problem !== null || last.isMalformed === true);
+
+    if (problem !== null && !(isTouching && last.isMalformed === true)) {
+      report?.(problem, isTouching ? last.startOffset : start);
+    }
+
+    const lexeme = valueLexeme(
+      isTouching ? last.startOffset : start,
+      end,
+      false,
+      false,
+    );
+    const isMalformed = problem !== null || isTouching;
+    if (isTouching) lexemes.pop();
+    lexemes.push(isMalformed ? { ...lexeme, isMalformed: true } : lexeme);
+  };
 
   for (let index = 0; index < tokens.length; index += 1) {
     const token = present(tokens[index]);
 
     if (token.kind !== "syntax") {
-      if (token.kind === "invalid" || token.kind === "unknown") {
+      const isBroken = token.kind === "invalid" || token.kind === "unknown";
+      if (isBroken && report === undefined) {
         return null;
       }
-      lexemes.push(valueLexeme(token.startOffset, token.endOffset, false, false));
+      addScalar(
+        token.startOffset,
+        token.endOffset,
+        isBroken ? wordProblem(token.kind, token.source) : null,
+      );
       continue;
     }
 
@@ -100,21 +152,33 @@ export const readLexemes = (
     }
 
     const content = present(tokens[index + 1]);
-    if (content.kind !== "string" || !STRING_CONTENT.test(content.source)) {
+    const isClosed = content.kind === "string";
+    const isSound = isClosed && STRING_CONTENT.test(content.source);
+    if (!isSound && report === undefined) {
       return null;
     }
-    lexemes.push(
-      valueLexeme(
-        token.startOffset,
-        content.endOffset + 1,
-        true,
-        input[token.startOffset] === "'",
-      ),
+    const lexeme = valueLexeme(
+      token.startOffset,
+      // An unclosed string has no closing quote to step over.
+      content.endOffset + (isClosed ? 1 : 0),
+      true,
+      input[token.startOffset] === "'",
     );
-    index += 2;
+    if (isSound) {
+      lexemes.push(lexeme);
+    } else {
+      report?.(isClosed ? "bad-string" : "unclosed-string", token.startOffset);
+      lexemes.push({ ...lexeme, isMalformed: true });
+    }
+    index += isClosed ? 2 : 1;
   }
 
   return lexemes;
+}
+
+const wordProblem = (kind: "invalid" | "unknown", source: string): LexemeProblem => {
+  if (kind === "unknown") return "bad-character";
+  return /^[-+.\d]/u.test(source) ? "bad-number" : "bad-word";
 };
 
 const valueLexeme = (
@@ -141,7 +205,7 @@ export const quoteFixes = (lexeme: Lexeme): readonly Fix[] =>
     : [];
 
 /** The open containers. Equal shapes are the same object, so states can merge. */
-interface Stack {
+export interface Stack {
   readonly id: number;
   readonly depth: number;
   readonly opener: "{" | "[" | null;
@@ -149,9 +213,15 @@ interface Stack {
   readonly children: Map<string, Stack>;
 }
 
-type Expect = "value" | "first-item" | "first-key" | "key" | "colon" | "after-value";
+export type Expect =
+  | "value"
+  | "first-item"
+  | "first-key"
+  | "key"
+  | "colon"
+  | "after-value";
 
-interface State {
+export interface State {
   readonly stack: Stack;
   readonly expect: Expect;
   readonly paths: readonly Path[];
@@ -167,7 +237,7 @@ export const scanRepairs = (input: string, lexemes: readonly Lexeme[]): ScanResu
 export const findFirstFix = (input: string, lexemes: readonly Lexeme[]): Fix | null =>
   createScan(input, lexemes).firstFix();
 
-const createScan = (input: string, lexemes: readonly Lexeme[]) => {
+export const createScan = (input: string, lexemes: readonly Lexeme[]) => {
   let ids = 0;
   const root: Stack = {
     children: new Map(),
@@ -329,7 +399,7 @@ const createScan = (input: string, lexemes: readonly Lexeme[]) => {
   };
 
   const run = (maxClosed: number): readonly State[] | "too-many" => {
-    let states: readonly State[] = [{ expect: "value", paths: [null], stack: root }];
+    let states: readonly State[] = [start];
 
     for (let index = 0; index < lexemes.length && states.length > 0; index += 1) {
       // Fast path for almost every lexeme: one state and no place to branch.
@@ -397,7 +467,12 @@ const createScan = (input: string, lexemes: readonly Lexeme[]) => {
     return states === "too-many" ? null : (states[0] ?? null);
   };
 
+  const start: State = { expect: "value", paths: [null], stack: root };
+
   return {
+    finish,
+    start,
+    step,
     firstFix(): Fix | null {
       const plain = runPlain();
       let node = plain === null ? null : (finish(plain).paths[0] ?? null);

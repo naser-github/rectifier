@@ -2,7 +2,18 @@ export type DiagnosticSeverity = "error" | "warning";
 
 export type DiagnosticReliability = "confirmed" | "uncertain-follow-on";
 
-export type DiagnosticRepairState = "not-applicable" | "eligible" | "manual";
+/**
+ * "blocked": a repair rule fits this error, but other errors in the document
+ * need a manual fix before Repair JSON can run.
+ */
+export type DiagnosticRepairState =
+  | "blocked"
+  | "eligible"
+  | "manual"
+  | "not-applicable";
+
+/** A large document can hold a million errors; only the first ones are listed. */
+export const MAX_DIAGNOSTICS = 10_000;
 
 export interface SourcePosition {
   readonly column: number;
@@ -12,6 +23,8 @@ export interface SourcePosition {
 
 export interface Diagnostic {
   readonly code: string;
+  /** One or two sentences on what is wrong. */
+  readonly explanation?: string;
   readonly message: string;
   readonly position: SourcePosition;
   readonly reliability: DiagnosticReliability;

@@ -1,157 +1,150 @@
-import { parse, type ParseError } from "jsonc-parser";
-
-import type { Diagnostic, DiagnosticReliability } from "../domain/diagnostics";
+import {
+  MAX_DIAGNOSTICS,
+  type Diagnostic,
+  type DiagnosticRepairState,
+} from "../domain/diagnostics";
 import { readJson, type JsonReadFailure } from "../engine/json/reader";
+import {
+  locateJsonErrors,
+  type LocatedError,
+  type ManualProblem,
+  type RepairableProblem,
+} from "../engine/repair/locateErrors";
 
-// ---------------------------------------------------------------------------
-// ParseErrorCode numeric values (const enum — not available at runtime from
-// type imports, so we redeclare the subset we need as a plain object).
-// Verified against jsonc-parser source (lib/esm/impl/parser.js).
-// ---------------------------------------------------------------------------
-const PC = {
-  InvalidSymbol: 1,
-  PropertyNameExpected: 3,
-  ValueExpected: 4,
-  ColonExpected: 5,
-  CommaExpected: 6,
-  CloseBraceExpected: 7,
-  CloseBracketExpected: 8,
-  EndOfFileExpected: 9,
-  InvalidCommentToken: 10,
-  UnexpectedEndOfComment: 11,
-  UnexpectedEndOfString: 12,
-  UnexpectedEndOfNumber: 13,
-  InvalidUnicode: 14,
-  InvalidEscapeCharacter: 15,
-  InvalidCharacter: 16,
-} as const;
+interface ErrorText {
+  readonly code: string;
+  readonly message: string;
+  readonly explanation: string;
+}
 
-// ---------------------------------------------------------------------------
-// Diagnostic codes produced by this module. They must match the keys in the
-// engine's DIAGNOSTIC_RULES table for eligibility to work.
-// ---------------------------------------------------------------------------
-const DIAGNOSTIC_CODES = {
-  MISSING_COMMA: "json.missing-comma",
-  TRAILING_COMMA: "json.trailing-comma",
-  MISSING_COLON: "json.missing-colon",
-  MISSING_CLOSING_BRACE: "json.missing-closing-delimiter",
-  MISSING_CLOSING_BRACKET: "json.missing-closing-delimiter",
-  SINGLE_QUOTE_DELIMITERS: "json.single-quote-delimiters",
-  INVALID_COMMENT: "json.invalid-comment",
-  VALUE_EXPECTED: "json.value-expected",
-  PROPERTY_NAME_EXPECTED: "json.property-name-expected",
-  END_OF_FILE_EXPECTED: "json.end-of-file-expected",
-  INVALID_SYMBOL: "json.invalid-symbol",
-  UNEXPECTED_END_OF_STRING: "json.unexpected-end-of-string",
-  UNEXPECTED_END_OF_NUMBER: "json.unexpected-end-of-number",
-  UNEXPECTED_END_OF_COMMENT: "json.unexpected-end-of-comment",
-  INVALID_UNICODE: "json.invalid-unicode",
-  INVALID_ESCAPE_CHARACTER: "json.invalid-escape-character",
-  INVALID_CHARACTER: "json.invalid-character",
-} as const;
+const text = (code: string, message: string, explanation: string): ErrorText => ({
+  code: `json.${code}`,
+  explanation,
+  message,
+});
 
-// ---------------------------------------------------------------------------
-// Plain human-readable messages per ParseErrorCode
-// ---------------------------------------------------------------------------
-const MESSAGES: Readonly<Record<number, string>> = {
-  [PC.InvalidSymbol]: "This character is not valid here.",
-  [PC.PropertyNameExpected]: "Expected a property name.",
-  [PC.ValueExpected]: "Expected a value here.",
-  [PC.ColonExpected]: "Expected a colon after the property name.",
-  [PC.CommaExpected]: "Missing comma.",
-  [PC.CloseBraceExpected]: "This object is missing a closing brace.",
-  [PC.CloseBracketExpected]: "This array is missing a closing bracket.",
-  [PC.EndOfFileExpected]: "Unexpected content after the end of the JSON.",
-  [PC.InvalidCommentToken]: "Comments are not allowed in JSON.",
-  [PC.UnexpectedEndOfComment]: "The comment is not closed.",
-  [PC.UnexpectedEndOfString]: "The string is not closed.",
-  [PC.UnexpectedEndOfNumber]: "The number ended unexpectedly.",
-  [PC.InvalidUnicode]: "Invalid Unicode escape sequence.",
-  [PC.InvalidEscapeCharacter]: "Invalid escape character in string.",
-  [PC.InvalidCharacter]: "Unexpected character.",
+const ERROR_TEXTS: Readonly<Record<ManualProblem | RepairableProblem, ErrorText>> = {
+  "adjacent-values": text(
+    "missing-comma",
+    "Two values have nothing between them.",
+    "JSON needs a comma or a colon here, and brackets or braces may be missing.",
+  ),
+  "array-not-closed": text(
+    "missing-closing-delimiter",
+    "This array is missing a closing bracket.",
+    "Every [ needs a matching ].",
+  ),
+  "bad-character": text(
+    "invalid-character",
+    "This character is not valid here.",
+    "Outside strings, JSON allows only values and the characters { } [ ] : and a comma.",
+  ),
+  "bad-number": text(
+    "invalid-number",
+    "This is not a valid number.",
+    "A JSON number has no leading zero or plus sign and needs digits around its dot.",
+  ),
+  "bad-string": text(
+    "invalid-string",
+    "This string is not valid JSON.",
+    "It holds a raw line break or tab, or an escape that JSON does not know.",
+  ),
+  "bad-word": text(
+    "invalid-symbol",
+    "This word is not a JSON value.",
+    "Text must be in double quotes. Only true, false and null go without them.",
+  ),
+  "colon-expected": text(
+    "missing-colon",
+    "Expected a colon after the property name.",
+    "Each property is a name in quotes, a colon and a value.",
+  ),
+  "comma-expected": text(
+    "missing-comma",
+    "Expected a comma or a closing delimiter.",
+    "After a value comes a comma, or the } or ] that matches the opening one.",
+  ),
+  comment: text(
+    "invalid-comment",
+    "Comments are not allowed in JSON.",
+    "Remove the comment. JSON has no way to write one.",
+  ),
+  "content-after-end": text(
+    "end-of-file-expected",
+    "Unexpected content after the end of the JSON.",
+    "A document holds one value. Remove the rest or put all values in one array.",
+  ),
+  "extra-comma": text(
+    "value-expected",
+    "This comma has nothing before it.",
+    "A comma only goes between two values or two properties.",
+  ),
+  "key-expected": text(
+    "property-name-expected",
+    "Expected a property name.",
+    "Inside an object, each property starts with a name in double quotes.",
+  ),
+  "missing-colon": text(
+    "missing-colon",
+    "Missing colon.",
+    "A colon goes between a property name and its value.",
+  ),
+  "missing-comma": text(
+    "missing-comma",
+    "Missing comma.",
+    "A comma goes between two values or two properties.",
+  ),
+  "object-not-closed": text(
+    "missing-closing-delimiter",
+    "This object is missing a closing brace.",
+    "Every { needs a matching }.",
+  ),
+  "single-quotes": text(
+    "single-quote-delimiters",
+    "Single quotes are not valid JSON string delimiters.",
+    "JSON strings and property names use double quotes.",
+  ),
+  "trailing-comma": text(
+    "trailing-comma",
+    "Trailing comma is not allowed in JSON.",
+    "No comma may follow the last value of an object or array.",
+  ),
+  "unclosed-array": text(
+    "missing-closing-delimiter",
+    "This array is missing a closing bracket.",
+    "The input ends while an array is open. The file may be cut off.",
+  ),
+  "unclosed-comment": text(
+    "unexpected-end-of-comment",
+    "The comment is not closed.",
+    "JSON has no comments. Remove it.",
+  ),
+  "unclosed-object": text(
+    "missing-closing-delimiter",
+    "This object is missing a closing brace.",
+    "The input ends while an object is open. The file may be cut off.",
+  ),
+  "unclosed-string": text(
+    "unexpected-end-of-string",
+    "The string is not closed.",
+    "A closing quote is missing, so the rest of the input cannot be checked.",
+  ),
+  "value-expected": text(
+    "value-expected",
+    "Expected a value here.",
+    "A value is a string, a number, true, false, null, an object or an array.",
+  ),
 };
 
-// ---------------------------------------------------------------------------
-// Diagnostic codes per ParseErrorCode
-// ---------------------------------------------------------------------------
-const CODES: Readonly<Record<number, string>> = {
-  [PC.InvalidSymbol]: DIAGNOSTIC_CODES.INVALID_SYMBOL,
-  [PC.PropertyNameExpected]: DIAGNOSTIC_CODES.PROPERTY_NAME_EXPECTED,
-  [PC.ValueExpected]: DIAGNOSTIC_CODES.VALUE_EXPECTED,
-  [PC.ColonExpected]: DIAGNOSTIC_CODES.MISSING_COLON,
-  [PC.CommaExpected]: DIAGNOSTIC_CODES.MISSING_COMMA,
-  [PC.CloseBraceExpected]: DIAGNOSTIC_CODES.MISSING_CLOSING_BRACE,
-  [PC.CloseBracketExpected]: DIAGNOSTIC_CODES.MISSING_CLOSING_BRACKET,
-  [PC.EndOfFileExpected]: DIAGNOSTIC_CODES.END_OF_FILE_EXPECTED,
-  [PC.InvalidCommentToken]: DIAGNOSTIC_CODES.INVALID_COMMENT,
-  [PC.UnexpectedEndOfComment]: DIAGNOSTIC_CODES.UNEXPECTED_END_OF_COMMENT,
-  [PC.UnexpectedEndOfString]: DIAGNOSTIC_CODES.UNEXPECTED_END_OF_STRING,
-  [PC.UnexpectedEndOfNumber]: DIAGNOSTIC_CODES.UNEXPECTED_END_OF_NUMBER,
-  [PC.InvalidUnicode]: DIAGNOSTIC_CODES.INVALID_UNICODE,
-  [PC.InvalidEscapeCharacter]: DIAGNOSTIC_CODES.INVALID_ESCAPE_CHARACTER,
-  [PC.InvalidCharacter]: DIAGNOSTIC_CODES.INVALID_CHARACTER,
-};
-
-// ---------------------------------------------------------------------------
-// ParseErrorCodes that are considered "first" (confirmed) errors.
-// Secondary/cascading parse errors the library emits after a primary error
-// are treated as uncertain follow-ons. The list of primary codes are the ones
-// that definitively locate a real syntax problem.
-// ---------------------------------------------------------------------------
-const CONFIRMED_ERROR_CODES = new Set<number>([
-  PC.ColonExpected,
-  PC.CloseBraceExpected,
-  PC.CloseBracketExpected,
-  PC.InvalidCommentToken,
-  PC.UnexpectedEndOfComment,
-  PC.UnexpectedEndOfString,
-  PC.UnexpectedEndOfNumber,
-  PC.InvalidUnicode,
-  PC.InvalidEscapeCharacter,
-  PC.InvalidCharacter,
-  PC.InvalidSymbol,
-]);
-
-// ---------------------------------------------------------------------------
-// Trailing-comma detection
-//
-// The parser reports PropertyNameExpected (3) or ValueExpected (4) at the
-// closing delimiter position when a trailing comma is present:
-//   {"a":1,}  -> errors at offset 7 (the `}`)
-//   [1,2,]    -> error at offset 5 (the `]`)
-//
-// We verify a true trailing comma by confirming:
-//   1. The character at (or the next non-whitespace after) `offset` is `}` or `]`.
-//   2. The character immediately before `offset` (ignoring whitespace) is `,`.
-// ---------------------------------------------------------------------------
-const isTrailingComma = (text: string, offset: number): boolean => {
-  // Find the next non-whitespace at or after offset
-  let closingChar: string | undefined;
-  for (let i = offset; i < text.length; i++) {
-    const ch = text[i];
-    if (ch !== " " && ch !== "\t" && ch !== "\r" && ch !== "\n") {
-      closingChar = ch;
-      break;
-    }
-  }
-
-  if (closingChar !== "}" && closingChar !== "]") {
-    return false;
-  }
-
-  // Verify the char before offset is a comma
-  for (let i = offset - 1; i >= 0; i--) {
-    const ch = text[i];
-    if (ch === undefined) {
-      break;
-    }
-    if (ch === " " || ch === "\t" || ch === "\r" || ch === "\n") {
-      continue;
-    }
-    return ch === ",";
-  }
-
-  return false;
+/** For a refusal of the reader that the token pass does not see. */
+const READ_FAILURE_PROBLEMS: Readonly<Record<JsonReadFailure, ManualProblem>> = {
+  "array-not-closed": "array-not-closed",
+  "colon-expected": "colon-expected",
+  "comma-expected": "comma-expected",
+  "content-after-end": "content-after-end",
+  "object-not-closed": "object-not-closed",
+  "property-name-expected": "key-expected",
+  "value-expected": "value-expected",
 };
 
 // ---------------------------------------------------------------------------
@@ -184,168 +177,54 @@ const createPositionFinder = (
 };
 
 // ---------------------------------------------------------------------------
-// Deep nesting: the jsonc-parser is recursive and overflows the stack, so for
-// deep documents the one diagnostic comes from the iterative reader instead.
-// ---------------------------------------------------------------------------
-const MAX_RECURSIVE_DEPTH = 500;
-
-const isDeeplyNested = (text: string): boolean => {
-  const scanner = /"(?:[^"\\]|\\[^])*"?|[[\]{}]/gu;
-  let depth = 0;
-
-  for (let match = scanner.exec(text); match !== null; match = scanner.exec(text)) {
-    const token = match[0];
-    if (token === "{" || token === "[") {
-      depth += 1;
-      if (depth > MAX_RECURSIVE_DEPTH) return true;
-    } else if (token === "}" || token === "]") {
-      depth -= 1;
-    }
-  }
-
-  return false;
-};
-
-const READ_FAILURE_CODES: Readonly<Record<JsonReadFailure, number>> = {
-  "value-expected": PC.ValueExpected,
-  "property-name-expected": PC.PropertyNameExpected,
-  "colon-expected": PC.ColonExpected,
-  "comma-expected": PC.CommaExpected,
-  "object-not-closed": PC.CloseBraceExpected,
-  "array-not-closed": PC.CloseBracketExpected,
-  "content-after-end": PC.EndOfFileExpected,
-};
-
-const collectErrors = (
-  text: string,
-  failure: JsonReadFailure,
-  offset: number,
-): readonly { readonly error: number; readonly offset: number }[] => {
-  if (isDeeplyNested(text)) {
-    return [{ error: READ_FAILURE_CODES[failure], offset }];
-  }
-
-  const errors: ParseError[] = [];
-  parse(text, errors, {
-    allowEmptyContent: false,
-    allowTrailingComma: false,
-    disallowComments: true,
-  });
-  // The reader is the authority on validity: never report a refused text as
-  // valid.
-  return errors.length > 0 ? errors : [{ error: READ_FAILURE_CODES[failure], offset }];
-};
-
-// ---------------------------------------------------------------------------
 // Public API
 // ---------------------------------------------------------------------------
 
 /**
- * Parse `text` strictly (comments and trailing commas disallowed) and return
- * a list of `Diagnostic` values. Reliably located errors are marked
- * `"confirmed"`; uncertain follow-on errors are marked
- * `"uncertain-follow-on"`. The list is empty for valid JSON.
+ * The errors of `source`, in document order, at most `MAX_DIAGNOSTICS` of them.
+ * Empty for valid JSON. Errors that may only follow from an earlier one are
+ * marked `"uncertain-follow-on"`.
  *
- * Repair state is NOT set here — callers must apply engine eligibility.
- * This function maps ONLY confirmed parser errors to Diagnostics.
+ * A repairable error is "eligible" only when every error is repairable;
+ * otherwise Repair JSON cannot run and it is "blocked". The engine decides
+ * eligibility, and the caller applies it.
  */
-export const parseDiagnostics = (text: string): readonly Diagnostic[] => {
-  const read = readJson(text);
+export const parseDiagnostics = (source: string): readonly Diagnostic[] => {
+  const read = readJson(source);
 
   if (read.ok) {
     return [];
   }
 
-  const errors = collectErrors(text, read.failure, read.offset);
-
-  // The first error is always the most reliable root cause. Subsequent errors
-  // from the fault-tolerant parser may be follow-ons caused by recovery.
-  // We mark only the first error as confirmed unless additional errors are
-  // independently recoverable primary errors (e.g., end-of-file after an
-  // object-level error is a follow-on; a comment error anywhere is its own
-  // confirmed location).
-  //
-  // Strategy: we treat each error as confirmed if its code is in
-  // CONFIRMED_ERROR_CODES AND it is the first error OR it does not look like
-  // a cascading structural mismatch. CommaExpected emitted by the parser is
-  // ambiguous — it may be a real missing comma or a follow-on from an earlier
-  // parse recovery. We check the source to distinguish trailing-comma
-  // (the offset is on or after a `,`) from a real missing comma.
-
-  const diagnostics: Diagnostic[] = [];
-
-  let seenConfirmed = false;
-  const positionOf = createPositionFinder(text);
-
-  for (const error of errors) {
-    const errorCode = error.error;
-    const offset = error.offset;
-
-    // Check if this is a trailing comma situation:
-    // The parser reports CommaExpected (6) when it sees `}` or `]` where a
-    // value is expected after a comma — i.e., the trailing comma case.
-    // We detect this by checking if the char BEFORE the error position is `,`.
-    let diagnosticCode = CODES[errorCode] ?? DIAGNOSTIC_CODES.INVALID_SYMBOL;
-    let message = MESSAGES[errorCode] ?? "Unexpected syntax error.";
-
-    if (errorCode === PC.InvalidSymbol && text[offset] === "'") {
-      // Single-quote delimiter: jsonc-parser emits InvalidSymbol for `'`.
-      // Map to the engine-recognized diagnostic code for the single-quote rule.
-      diagnosticCode = DIAGNOSTIC_CODES.SINGLE_QUOTE_DELIMITERS;
-      message = "Single quotes are not valid JSON string delimiters.";
-    } else if (
-      (errorCode === PC.ValueExpected || errorCode === PC.PropertyNameExpected) &&
-      isTrailingComma(text, offset)
-    ) {
-      diagnosticCode = DIAGNOSTIC_CODES.TRAILING_COMMA;
-      message = "Trailing comma is not allowed in JSON.";
-    }
-
-    // Determine reliability: the first confirmed-code error is always
-    // confirmed. Subsequent errors may be follow-ons from parser recovery.
-    const isConfirmedCode = CONFIRMED_ERROR_CODES.has(errorCode);
-    // CommaExpected and ValueExpected (once we reclassify trailing commas)
-    // can be confirmed as the first primary diagnostic.
-    const isPrimaryError =
-      isConfirmedCode ||
-      errorCode === PC.CommaExpected ||
-      errorCode === PC.ValueExpected ||
-      errorCode === PC.PropertyNameExpected ||
-      errorCode === PC.EndOfFileExpected;
-
-    let reliability: DiagnosticReliability;
-
-    if (!seenConfirmed && isPrimaryError) {
-      reliability = "confirmed";
-      seenConfirmed = true;
-    } else if (
-      seenConfirmed &&
-      // Independent error types (comment errors, string errors) are each
-      // their own confirmed location even after a prior confirmed error.
-      (errorCode === PC.InvalidCommentToken ||
-        errorCode === PC.UnexpectedEndOfComment ||
-        errorCode === PC.UnexpectedEndOfString ||
-        errorCode === PC.InvalidUnicode ||
-        errorCode === PC.InvalidEscapeCharacter ||
-        errorCode === PC.InvalidCharacter)
-    ) {
-      reliability = "confirmed";
-    } else {
-      reliability = "uncertain-follow-on";
-    }
-
-    const { line, column } = positionOf(offset);
-
-    diagnostics.push({
-      code: diagnosticCode,
-      message,
-      position: { column, line, offset },
-      reliability,
-      // repairState is set by the caller after engine eligibility is resolved
-      repairState: "not-applicable",
-      severity: "error",
-    });
+  let errors = locateJsonErrors(source);
+  // The reader is the authority on validity: never report a refused text as
+  // valid.
+  if (!errors.some((error) => error.isCertain)) {
+    errors = [
+      {
+        isCertain: true,
+        isRepairable: false,
+        offset: read.offset,
+        problem: READ_FAILURE_PROBLEMS[read.failure],
+      },
+    ];
   }
 
-  return diagnostics;
+  const isAllRepairable = errors.every((error) => error.isRepairable);
+  const repairStateOf = (error: LocatedError): DiagnosticRepairState => {
+    if (!error.isRepairable) return "manual";
+    return isAllRepairable ? "eligible" : "blocked";
+  };
+  const positionOf = createPositionFinder(source);
+
+  return errors.slice(0, MAX_DIAGNOSTICS).map((error): Diagnostic => {
+    const { line, column } = positionOf(error.offset);
+    return {
+      ...ERROR_TEXTS[error.problem],
+      position: { column, line, offset: error.offset },
+      reliability: error.isCertain ? "confirmed" : "uncertain-follow-on",
+      repairState: repairStateOf(error),
+      severity: "error",
+    };
+  });
 };

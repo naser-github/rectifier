@@ -384,6 +384,13 @@ Each reliable syntax error must show:
 - A short explanation of what is wrong.
 - Whether a safe repair or guided choice is available.
 
+The repair status is text on each error. It says that Repair may fix the
+error, that Repair cannot run until other errors are fixed by hand, or that
+this error must be fixed by hand.
+
+The error list has a limited height, shows 100 errors at a time with controls for
+the other pages, and lists at most the first 10,000 errors, which it says.
+
 Examples:
 
 - `Missing comma at line 3.`
