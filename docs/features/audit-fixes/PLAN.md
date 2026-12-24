@@ -337,6 +337,7 @@ The second review changed the step numbers. Steps 0 to 7 kept their numbers. `RE
   action and an accepted repair open Result.
 - Files: `src/components/layout/*`, `src/app/App.tsx`, `src/styles/global.css`, `package.json`,
   `package-lock.json`, tests, `e2e/rectifier.spec.ts`. Claude writes the brief in `DESIGN.md` first.
+  Found in step 14: Tailwind drops opacity modifiers (`bg-black/5`) on the CSS-variable colours; fix that here.
 - Accept: after a clean `npm ci` and a production build, the browser loads Prompt and makes no outside
   request. At 390 and 320 px: no sideways scrolling, every control can be clicked, conversion and accepted
   repair show Result with focus on a visible control, a failed action shows its error. Claude compares
