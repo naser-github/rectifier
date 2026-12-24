@@ -83,9 +83,10 @@ describe("App under Strict Mode", { timeout: 60_000 }, () => {
 
     fireEvent.click(screen.getByRole("button", { name: /minify/i }));
     await waitFor(() => {
+      // Always rendered now; enabled means a result exists.
       expect(
         screen.getByRole("button", { name: "Download result" }),
-      ).toBeInTheDocument();
+      ).not.toHaveAttribute("aria-disabled");
     });
     expect(liveWorkers.size).toBe(1);
 

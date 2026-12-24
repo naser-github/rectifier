@@ -62,7 +62,7 @@ describe("ObjectResultView", () => {
     if (!firstCollapseButton) throw new Error("expected collapse button");
 
     fireEvent.click(firstCollapseButton);
-    expect(screen.getByText(/\{ 1 item }/)).toBeInTheDocument();
+    expect(screen.getByText("{…}")).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "Expand" }));
     expect(screen.getAllByRole("button", { name: "Collapse" }).length).toBeGreaterThan(
@@ -77,6 +77,6 @@ describe("ObjectResultView", () => {
       key: " ",
     });
 
-    expect(screen.getByText(/\{ 1 item }/)).toBeInTheDocument();
+    expect(screen.getByText("{…}")).toBeInTheDocument();
   });
 });

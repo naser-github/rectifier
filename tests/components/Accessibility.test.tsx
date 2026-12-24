@@ -107,13 +107,11 @@ function setViewport(width: number, height: number): void {
 }
 
 function getNativeButton(name: string): HTMLButtonElement {
-  const button = screen
-    .getAllByRole("button", { name })
-    .find(
-      (element): element is HTMLButtonElement => element instanceof HTMLButtonElement,
-    );
+  // A disabled control exposes its wrapper; the native button is inside it.
+  const exposed = screen.getByRole("button", { name });
+  const button = exposed.querySelector("button") ?? exposed;
 
-  if (!button) {
+  if (!(button instanceof HTMLButtonElement)) {
     throw new Error(`Expected native button named ${name}`);
   }
 

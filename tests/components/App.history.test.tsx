@@ -84,7 +84,9 @@ describe("undo never brings back another document", () => {
     await click("Minify");
 
     expect(undo(editorView(container, 1))).toBe("[1]");
-    expect(screen.getByRole("button", { name: "Download result" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Download result" })).not.toHaveAttribute(
+      "aria-disabled",
+    );
   });
 });
 

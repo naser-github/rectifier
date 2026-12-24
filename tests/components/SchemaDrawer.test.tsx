@@ -115,12 +115,10 @@ describe("SchemaDrawer", () => {
       />,
     );
 
-    // There are 2 elements with role "button" and name "Check Schema"
-    // (the inner disabled button and the DisabledReason wrapper).
-    // The inner one has the HTML disabled attribute.
-    const buttons = screen.getAllByRole("button", { name: "Check Schema" });
-    const realButton = buttons.find((b) => b.hasAttribute("disabled"));
-    expect(realButton).toBeDisabled();
+    // One button for assistive technology; the native one stays disabled inside.
+    const exposed = screen.getByRole("button", { name: "Check Schema" });
+    expect(exposed).toHaveAttribute("aria-disabled", "true");
+    expect(exposed.querySelector("button")).toBeDisabled();
   });
 
   it("calls onCheckSchema when Check Schema is clicked", () => {

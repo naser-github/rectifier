@@ -1,6 +1,6 @@
 import { useCallback, useRef, type KeyboardEvent, type ReactNode } from "react";
 import type { TreeRow } from "../../domain/tree";
-import { useTreeRows } from "./treeRows";
+import { collapsedText, rowKeyLabel, useTreeRows } from "./treeRows";
 import { cn } from "../../lib/cn";
 
 interface TreeResultViewProps {
@@ -9,7 +9,7 @@ interface TreeResultViewProps {
 
 export function TreeResultView({ rows }: TreeResultViewProps): ReactNode {
   const parentRef = useRef<HTMLDivElement>(null);
-  const { collapsed, toggle, totalSize, items } = useTreeRows(rows, parentRef, 24);
+  const { collapsed, toggle, totalSize, items } = useTreeRows(rows, parentRef);
 
   const handleToggleKeyDown = useCallback(
     (event: KeyboardEvent<HTMLButtonElement>, index: number): void => {
@@ -63,31 +63,22 @@ export function TreeResultView({ rows }: TreeResultViewProps): ReactNode {
                     onKeyDown={(event) => {
                       handleToggleKeyDown(event, virtualRow.index);
                     }}
-                    className="size-4 text-xs hover:text-black focus-visible:outline-2 focus-visible:outline-red-accent"
+                    className="h-10 w-6 rounded-sm text-xs hover:text-black lg:h-8 focus-visible:outline-2 focus-visible:outline-red-accent"
                     aria-label={isCollapsed ? "Expand" : "Collapse"}
                   >
                     {isCollapsed ? "\u25B6" : "\u25BC"}
                   </button>
                 ) : (
-                  <span className="inline-block size-4" />
+                  <span className="inline-block w-6" />
                 )}
               </span>
-              {row.key ? (
-                <span className="font-semibold text-muted">{row.key}:</span>
+              {rowKeyLabel(row) ? (
+                <span className="font-semibold text-muted">{rowKeyLabel(row)}:</span>
               ) : null}
               <span
                 className={cn("truncate", isContainer ? "text-muted" : "text-black")}
               >
-                {isContainer
-                  ? isCollapsed
-                    ? row.kind === "array"
-                      ? "[...]"
-                      : "{...}"
-                    : ""
-                  : row.value}
-                {isCollapsed && isContainer
-                  ? " " + String(row.childCount) + " items"
-                  : ""}
+                {isContainer ? (isCollapsed ? collapsedText(row.kind) : "") : row.value}
               </span>
             </div>
           );

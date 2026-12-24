@@ -8,6 +8,7 @@ import {
   renderApp,
   setupAppTest,
   typeInput,
+  control,
 } from "../helpers/appHarness";
 
 vi.mock("idb-keyval", () => ({
@@ -22,7 +23,7 @@ setupAppTest();
 const SAFE = '{"a":1 "b":2}';
 const AMBIGUOUS = '"name" "John"';
 
-const repairButton = () => screen.getByRole("button", { name: /repair json/i });
+const repairButton = () => control(/repair json/i);
 
 async function openRepair(text: string) {
   const view = await renderApp();

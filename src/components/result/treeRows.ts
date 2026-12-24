@@ -22,6 +22,20 @@ export function visibleRowIndices(
 
 const NONE: ReadonlySet<number> = new Set();
 
+/** A row holds its toggle, so it is as high as a control: 32px, 40px on phones. */
+const rowHeightNow = (): number =>
+  typeof window.matchMedia === "function" &&
+  window.matchMedia("(max-width: 1023px)").matches
+    ? 40
+    : 32;
+
+/** An empty member name is written out; only the root has no name. */
+export const rowKeyLabel = (row: TreeRow): string =>
+  row.key === "" && row.depth > 0 ? '""' : row.key;
+
+export const collapsedText = (kind: TreeRow["kind"]): string =>
+  kind === "array" ? "[\u2026]" : "{\u2026}";
+
 /**
  * Collapse state and virtual rows for a result view. A row is identified by its
  * position, so equal or dotted keys never share state. New rows start open.
@@ -29,8 +43,8 @@ const NONE: ReadonlySet<number> = new Set();
 export function useTreeRows(
   rows: readonly TreeRow[],
   parentRef: RefObject<HTMLDivElement | null>,
-  rowHeight: number,
 ) {
+  const rowHeight = rowHeightNow();
   const [state, setState] = useState({ rows, collapsed: NONE });
   const collapsed = state.rows === rows ? state.collapsed : NONE;
 

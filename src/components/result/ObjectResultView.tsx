@@ -1,6 +1,6 @@
 import { useCallback, useRef, type KeyboardEvent, type ReactNode } from "react";
 import type { TreeRow } from "../../domain/tree";
-import { useTreeRows } from "./treeRows";
+import { collapsedText, rowKeyLabel, useTreeRows } from "./treeRows";
 import { cn } from "../../lib/cn";
 
 interface ObjectResultViewProps {
@@ -9,7 +9,7 @@ interface ObjectResultViewProps {
 
 export function ObjectResultView({ rows }: ObjectResultViewProps): ReactNode {
   const parentRef = useRef<HTMLDivElement>(null);
-  const { collapsed, toggle, totalSize, items } = useTreeRows(rows, parentRef, 32);
+  const { collapsed, toggle, totalSize, items } = useTreeRows(rows, parentRef);
 
   const handleToggleKeyDown = useCallback(
     (event: KeyboardEvent<HTMLButtonElement>, index: number): void => {
@@ -49,7 +49,7 @@ export function ObjectResultView({ rows }: ObjectResultViewProps): ReactNode {
                 height: String(virtualRow.size) + "px",
                 transform: "translateY(" + String(virtualRow.start) + "px)",
               }}
-              className="flex items-start gap-2 px-2 py-1"
+              className="flex items-center gap-2 px-2"
             >
               <span
                 style={{ paddingLeft: String(row.depth * 20) + "px", minWidth: "20px" }}
@@ -64,20 +64,20 @@ export function ObjectResultView({ rows }: ObjectResultViewProps): ReactNode {
                     onKeyDown={(event) => {
                       handleToggleKeyDown(event, virtualRow.index);
                     }}
-                    className="size-4 rounded-sm border border-line text-xs leading-none hover:bg-paper focus-visible:outline-2 focus-visible:outline-red-accent"
+                    className="h-10 w-6 rounded-sm border border-line text-xs leading-none hover:bg-paper lg:h-8 focus-visible:outline-2 focus-visible:outline-red-accent"
                     aria-label={isCollapsed ? "Expand" : "Collapse"}
                   >
                     {isCollapsed ? "+" : "\u2212"}
                   </button>
                 ) : (
-                  <span className="inline-block size-4" />
+                  <span className="inline-block w-6" />
                 )}
               </span>
 
               <div className="flex-1 overflow-hidden rounded-sm border border-line/30 bg-white px-2 py-1">
-                {row.key ? (
+                {rowKeyLabel(row) ? (
                   <span className="mr-2 text-xs font-semibold text-muted">
-                    {row.key}
+                    {rowKeyLabel(row)}
                   </span>
                 ) : null}
                 <span
@@ -85,11 +85,7 @@ export function ObjectResultView({ rows }: ObjectResultViewProps): ReactNode {
                 >
                   {isContainer
                     ? isCollapsed
-                      ? "{ " +
-                        String(row.childCount) +
-                        " item" +
-                        (row.childCount === 1 ? "" : "s") +
-                        " }"
+                      ? collapsedText(row.kind)
                       : ""
                     : row.value}
                 </span>

@@ -29,14 +29,16 @@ export function Toast({
       setVisible(true);
     });
 
+    let exitTimer: ReturnType<typeof setTimeout> | undefined;
     const closeTimer = setTimeout(() => {
       setVisible(false);
-      setTimeout(onClose, 200); // wait for exit animation
+      exitTimer = setTimeout(onClose, 200); // wait for exit animation
     }, duration);
 
     return () => {
       cancelAnimationFrame(enterTimer);
       clearTimeout(closeTimer);
+      clearTimeout(exitTimer);
     };
   }, [duration, onClose]);
 
@@ -45,7 +47,7 @@ export function Toast({
       role="status"
       aria-live="polite"
       className={cn(
-        "pointer-events-none fixed bottom-6 left-1/2 -translate-x-1/2 transition-all duration-200",
+        "pointer-events-none fixed z-50 bottom-6 left-1/2 -translate-x-1/2 transition-all duration-200",
         visible ? "translate-y-0 opacity-100" : "translate-y-2 opacity-0",
       )}
     >

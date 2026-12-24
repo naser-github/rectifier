@@ -19,6 +19,7 @@ import {
   renderApp,
   setupAppTest,
   typeInput,
+  control,
 } from "../helpers/appHarness";
 
 const store = vi.hoisted(() => new Map<string, unknown>());
@@ -82,7 +83,7 @@ const inputText = (container: HTMLElement) =>
 const resultText = (container: HTMLElement) =>
   editorView(container, 1).state.doc.toString();
 const tray = () => screen.getByRole("region", { name: "Validation status" });
-const button = (name: string) => screen.getByRole("button", { name });
+const button = (name: string) => control(name);
 const schemaBox = () =>
   screen.getByPlaceholderText<HTMLTextAreaElement>(/paste or upload a json schema/i);
 const typeSchema = (text: string) => {

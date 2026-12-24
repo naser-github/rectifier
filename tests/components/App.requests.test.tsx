@@ -11,6 +11,7 @@ import {
   setupAppTest,
   typeInput,
   upload,
+  control,
 } from "../helpers/appHarness";
 
 vi.mock("idb-keyval", () => ({
@@ -23,7 +24,7 @@ vi.setConfig({ testTimeout: 30_000 });
 setupAppTest();
 
 const CSV_MESSAGE = "CSV requires an object or a non-empty array of objects.";
-const download = () => screen.queryByRole("button", { name: "Download result" });
+const download = () => control("Download result");
 const resultTab = () => screen.getByRole("tab", { name: "Result" });
 
 describe("App action errors", () => {
@@ -45,12 +46,12 @@ describe("App action errors", () => {
 
     await convertTo("CSV");
     expect(screen.getByText(CSV_MESSAGE)).toBeInTheDocument();
-    expect(download()).toBeInTheDocument();
+    expect(download()).toBeEnabled();
 
     FakeWorker.held = true;
     await click("Beautify");
     expect(screen.queryByText(CSV_MESSAGE)).not.toBeInTheDocument();
-    expect(download()).toBeInTheDocument();
+    expect(download()).toBeEnabled();
   });
 
   it.each(["typing", "Clear"])("removes the error at once on %s", async (change) => {
@@ -79,6 +80,6 @@ describe.each(["typing", "Clear"])("App late answers after %s", (change) => {
     await FakeWorker.flush();
 
     expect(screen.queryByText(CSV_MESSAGE)).not.toBeInTheDocument();
-    expect(download()).not.toBeInTheDocument();
+    expect(download()).toBeDisabled();
   });
 });

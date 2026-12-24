@@ -24,7 +24,7 @@ export function Panel({
       )}
     >
       {(title ?? status ?? actions) && (
-        <div className="flex items-center justify-between border-b border-line px-3 py-1.5">
+        <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 border-b border-line px-3 py-1.5">
           {(title ?? status) && (
             <div>
               {title && (
@@ -37,7 +37,11 @@ export function Panel({
               )}
             </div>
           )}
-          {actions && <div className="flex items-center gap-1">{actions}</div>}
+          {actions && (
+            <div className="ml-auto flex flex-wrap items-center justify-end gap-1">
+              {actions}
+            </div>
+          )}
         </div>
       )}
       <div className="flex min-h-0 flex-1 flex-col">{children}</div>

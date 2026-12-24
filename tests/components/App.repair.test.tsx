@@ -14,6 +14,7 @@ import {
   renderApp,
   setupAppTest,
   typeInput,
+  control,
 } from "../helpers/appHarness";
 
 vi.mock("idb-keyval", () => ({
@@ -27,7 +28,7 @@ setupAppTest();
 
 const CUT_WARNING = /may have been cut/i;
 
-const repairButton = () => screen.getByRole("button", { name: /repair json/i });
+const repairButton = () => control(/repair json/i);
 
 async function openRepair(text: string) {
   const view = await renderApp();

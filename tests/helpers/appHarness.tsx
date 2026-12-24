@@ -134,9 +134,20 @@ export async function upload(container: HTMLElement, text: string): Promise<void
   });
 }
 
+/**
+ * The native button behind a control. A disabled control exposes its
+ * DisabledReason wrapper, which jest-dom would read as enabled.
+ */
+export function control(name: string | RegExp): HTMLElement {
+  const exposed = screen.getByRole("button", { name });
+  return exposed.querySelector("button") ?? exposed;
+}
+
 export async function click(name: string | RegExp): Promise<void> {
+  const target = control(name);
+  expect(target).toBeEnabled();
   await act(async () => {
-    fireEvent.click(screen.getByRole("button", { name }));
+    fireEvent.click(target);
     await Promise.resolve();
   });
 }

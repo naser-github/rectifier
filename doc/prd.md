@@ -228,6 +228,8 @@ The following prototype behaviors must not be copied:
   1. **Convert to YAML**
   2. **Convert to XML**
   3. **Convert to CSV**
+- Escape closes the Convert menu and returns focus to **Convert**. The menu
+  also closes when **Convert** becomes disabled.
 - **Repair JSON** stays separated at the bottom of the Action dock.
 - **Repair JSON** uses the red accent when available.
 - The Action dock footer explains that validation runs automatically.
@@ -241,6 +243,8 @@ The following prototype behaviors must not be copied:
   - Copy icon button.
   - Download icon button.
 - Result view controls appear before Copy and Download.
+- All five controls are always shown. One that cannot be used is disabled and
+  says why. The header wraps to a second line instead of overflowing.
 - Before a result exists, the panel shows a centered empty state explaining how
   to create a result.
 - Converted YAML, XML, and CSV results hide or disable Tree and Object views.
@@ -290,6 +294,10 @@ The following prototype behaviors must not be copied:
   message.
 - Errors and repair decisions must not be shown only as temporary toast
   messages. They remain visible in the relevant panel, tray, or dialog.
+- Copy shows **Result copied** only after the clipboard accepted the text.
+  Download shows **Download started**.
+- A failed copy shows no success message. The Result panel shows **Could not
+  copy. Select the text and copy it yourself.** until the next action.
 
 #### Mobile Workspace
 
@@ -634,6 +642,8 @@ For all JSON result views:
 
 - Nested objects can collapse to `{…}`.
 - Nested arrays can collapse to `[…]`.
+- Tree and Object views show the same collapsed text, and show an empty key as
+  `""`.
 - Large results must not require rendering every nested item at once.
 
 Converted YAML, XML, and CSV results use code view only.
@@ -642,7 +652,10 @@ Converted YAML, XML, and CSV results use code view only.
 
 - Copy and Download appear as icon buttons in the result panel.
 - Each icon has a tooltip.
-- Both actions are disabled until a result exists.
+- Both actions are disabled until a result exists. The reason is
+  `Create a result first.`
+- Tree and Object are disabled for YAML, XML, and CSV results with the reason
+  `Only JSON results have Tree and Object views.`
 - Hovering a disabled action explains why it is unavailable.
 - Copy places the exact visible result text on the clipboard.
 - Download saves the exact visible result text.
@@ -657,7 +670,7 @@ Examples:
 
 - `Paste JSON first.`
 - `Requires valid JSON. Fix the syntax error first.`
-- `Create a result first using Beautify, Minify, Convert, or Repair JSON.`
+- `Create a result first.`
 - `No safe repair can be proposed. Edit the JSON manually.`
 - `CSV requires an object or a non-empty array of objects.`
 

@@ -20,7 +20,7 @@ describe("TreeResultView", () => {
 
     const inner = container.querySelector("[style]");
     expect(inner).toBeInTheDocument();
-    expect(inner?.getAttribute("style")).toContain("72px");
+    expect(inner?.getAttribute("style")).toContain("96px");
   });
 
   it("renders collapsed items count", () => {
@@ -29,7 +29,7 @@ describe("TreeResultView", () => {
     const inner = container.querySelector("[style]");
     // Root row "Object(1 items)" — collapsed state with count
     const style = inner?.getAttribute("style") ?? "";
-    expect(style).toContain("48"); // 2 rows × 24px
+    expect(style).toContain("64"); // 2 rows × 32px
   });
 
   it("renders the tree without crashing for large arrays", () => {
@@ -50,7 +50,7 @@ describe("TreeResultView", () => {
     if (!firstCollapseButton) throw new Error("expected collapse button");
 
     fireEvent.click(firstCollapseButton);
-    expect(screen.getByText(/\{...}/)).toBeInTheDocument();
+    expect(screen.getByText("{…}")).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "Expand" }));
     expect(screen.getAllByRole("button", { name: "Collapse" }).length).toBeGreaterThan(
@@ -65,6 +65,6 @@ describe("TreeResultView", () => {
       key: "Enter",
     });
 
-    expect(screen.getByText(/\[...]/)).toBeInTheDocument();
+    expect(screen.getByText("[…]")).toBeInTheDocument();
   });
 });

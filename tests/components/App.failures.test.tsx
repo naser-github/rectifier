@@ -14,6 +14,7 @@ import {
   setupAppTest,
   typeInput,
   upload,
+  control,
 } from "../helpers/appHarness";
 
 vi.mock("idb-keyval", () => ({
@@ -35,7 +36,7 @@ const inputText = (container: HTMLElement) =>
   editorView(container).state.doc.toString();
 const resultText = (container: HTMLElement) =>
   editorView(container, 1).state.doc.toString();
-const button = (name: string | RegExp) => screen.getByRole("button", { name });
+const button = (name: string | RegExp) => control(name);
 
 const pick = async (
   container: HTMLElement,

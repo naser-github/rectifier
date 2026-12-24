@@ -1,4 +1,4 @@
-import { useState, type ReactNode, type Ref } from "react";
+import { useEffect, useRef, useState, type ReactNode, type Ref } from "react";
 import { ArrowLeftRight, Hammer, Shrink, WandSparkles } from "lucide-react";
 import { DisabledReason } from "../ui/DisabledReason";
 import { cn } from "../../lib/cn";
@@ -37,9 +37,35 @@ export function ActionDock({
   repairButtonRef,
 }: ActionDockProps): ReactNode {
   const [convertOpen, setConvertOpen] = useState(false);
+  const sectionRef = useRef<HTMLElement>(null);
+  const convertRef = useRef<HTMLButtonElement>(null);
+
+  // The menu never offers a conversion that Convert itself refuses.
+  if (convertOpen && !getActionEligibility(state, "convert").enabled) {
+    setConvertOpen(false);
+  }
+
+  // On the document, because a click does not focus a button in every browser.
+  useEffect(() => {
+    if (!convertOpen) return;
+    const closeOnEscape = (event: KeyboardEvent): void => {
+      const { target } = event;
+      const isOurs =
+        target === document.body ||
+        (target instanceof Node && sectionRef.current?.contains(target) === true);
+      if (event.key !== "Escape" || !isOurs) return;
+      setConvertOpen(false);
+      convertRef.current?.focus();
+    };
+    document.addEventListener("keydown", closeOnEscape);
+    return () => {
+      document.removeEventListener("keydown", closeOnEscape);
+    };
+  }, [convertOpen]);
 
   return (
     <section
+      ref={sectionRef}
       aria-labelledby="actions-title"
       className="flex h-full min-h-0 flex-col overflow-hidden rounded-[8px] border border-line bg-white/45"
     >
@@ -59,6 +85,8 @@ export function ActionDock({
             <DisabledReason key={id} reason={reason}>
               <button
                 type="button"
+                ref={id === "convert" ? convertRef : undefined}
+                aria-expanded={id === "convert" ? convertOpen : undefined}
                 disabled={!enabled}
                 onClick={
                   id === "beautify"
@@ -98,7 +126,7 @@ export function ActionDock({
                   else onConvertToCsv();
                   setConvertOpen(false);
                 }}
-                className="w-full rounded-sm border border-line bg-white px-3 py-1.5 text-left text-xs font-extrabold hover:bg-paper"
+                className="w-full rounded-sm border border-line bg-white px-3 py-1.5 text-left text-xs font-extrabold hover:bg-paper min-h-10 lg:min-h-8"
               >
                 Convert to {fmt.toUpperCase()}
               </button>
@@ -107,8 +135,9 @@ export function ActionDock({
               type="button"
               onClick={() => {
                 setConvertOpen(false);
+                convertRef.current?.focus();
               }}
-              className="w-full rounded-sm border border-line bg-white px-3 py-1.5 text-left text-xs text-muted hover:bg-paper"
+              className="min-h-10 w-full rounded-sm border border-line bg-white px-3 py-1.5 text-left text-xs text-muted hover:bg-paper lg:min-h-8"
             >
               Cancel
             </button>
