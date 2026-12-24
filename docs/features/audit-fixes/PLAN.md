@@ -47,6 +47,8 @@ The second review changed the step numbers. Steps 0 to 7 kept their numbers. `RE
   exponent (`1e400`) is refused. CSV: records end with LF. Beautify: refuse when the output would pass 50 MB.
 - D10 After a reload, an invalid edited result comes back as text in Code view. Tree and Object ask the user
   to fix it first. The last valid version is not saved.
+- Added after phase 4: XML and CSV output are refused above 50 MB. `{}` and lists of `{}` are refused for CSV.
+  Step 20 adds the CSV limit, removes unused packages and runs speed tests apart from other tests.
 
 ## Phase 1: data safety
 
