@@ -632,6 +632,25 @@ Users can convert valid JSON to:
 - Schema Check still runs when the input or the schema has duplicate keys or
   numbers that JavaScript cannot hold exactly, but it shows a warning that
   names them and never reports a plain "valid".
+- Schema Check never guesses. These schemas end in "Check failed" with the
+  reason "The schema could not be checked: … is not supported.":
+  - a schema that uses `$dynamicRef`, also through the 2020-12 meta-schema
+    (`$dynamicAnchor` alone only names a schema and is allowed);
+  - a 2020-12 schema that uses both `contains` and `unevaluatedItems`;
+  - a schema with a `__proto__` key in `properties`, `patternProperties`,
+    `dependencies`, `dependentSchemas`, `dependentRequired`, `$defs` or
+    `definitions`;
+  - a `multipleOf` check on a number too large to hold.
+- A property name, or data under `const`, `enum`, `default` or `examples`, is
+  never read as a keyword.
+- `multipleOf` is decided on the decimal form of the numbers, without rounding
+  tolerance: 19.99 is a multiple of 0.01.
+- Under 2020-12, `if` without `then` or `else` still counts what it evaluated
+  when it passes, a failed branch counts nothing, and `dependencies`,
+  `$recursiveRef` and `$recursiveAnchor` are ignored.
+- Under draft-04 and draft-07, `id` and `$id` beside `$ref` are ignored.
+- A schema whose references never end fails with "This schema refers to itself
+  in a way that cannot be checked."
 
 ## 12. Result Requirements
 

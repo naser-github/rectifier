@@ -8,6 +8,9 @@ export default defineConfig({
     include: [
       "ajv",
       "ajv/dist/2020",
+      "ajv/dist/compile/codegen",
+      "ajv/dist/compile/util",
+      "ajv/dist/compile/validate",
       "ajv-draft-04",
       "ajv-formats",
       "js-yaml",

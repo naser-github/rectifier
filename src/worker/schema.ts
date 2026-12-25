@@ -1,10 +1,8 @@
-import Ajv, { type ErrorObject } from "ajv";
-import Ajv2020 from "ajv/dist/2020";
-import Ajv04 from "ajv-draft-04";
-import addFormats from "ajv-formats";
+import type { ErrorObject } from "ajv";
 import type { Diagnostic } from "../domain/diagnostics";
 import type { SchemaDraft, SchemaReport } from "../domain/workspace";
 import { readJson, type JsonNode } from "../engine/json/reader";
+import { createValidators, UnsupportedSchema } from "./schemaValidator";
 
 /** More than this is not readable in the drawer. */
 const MAX_LISTED = 100;
@@ -106,6 +104,16 @@ const findInexact = (text: string, document: "input" | "schema"): readonly strin
 const describeError = ({ instancePath, message }: ErrorObject): string =>
   `${message ?? "Validation error"} at ${instancePath || "/"}`;
 
+const describeFailure = (err: unknown): string => {
+  if (err instanceof UnsupportedSchema) return err.message;
+  // The stack is full: a reference led back to itself without reading further.
+  if (err instanceof RangeError && err.message.includes("call stack")) {
+    return "This schema refers to itself in a way that cannot be checked.";
+  }
+  const message = err instanceof Error ? err.message : "Unknown schema error";
+  return `The schema could not be used: ${message}`;
+};
+
 /** Keywords whose value is data, so it is never read as a schema. */
 const DATA_KEYWORDS = new Set(["const", "enum", "default", "examples"]);
 /** Keywords whose value maps names to schemas: its keys are not keywords. */
@@ -132,11 +140,15 @@ const AFTER_DRAFT_04 = new Set([
   "else",
 ]);
 
+const REMOVED_BESIDE_REF = new Set(["type", "id", "$id"]);
+
 /**
  * Removes what Ajv obeys but the draft ignores, with no option to stop it:
  * OpenAPI `nullable`, under draft-04 the later keywords, and under draft-04 and
- * draft-07 a `type` beside `$ref`. The other keywords beside `$ref` are skipped
- * by `ignoreKeywordsWithRef`.
+ * draft-07 a `type`, `id` or `$id` beside `$ref`. The other keywords beside
+ * `$ref` are skipped by `ignoreKeywordsWithRef`.
+ *
+ * Refuses a "__proto__" name, which Ajv skips without telling.
  */
 const withoutIgnored = (schema: unknown, draft: SchemaDraft): unknown => {
   if (Array.isArray(schema)) {
@@ -147,7 +159,7 @@ const withoutIgnored = (schema: unknown, draft: SchemaDraft): unknown => {
   const besideRef = draft !== "2020-12" && typeof schema.$ref === "string";
   const isIgnored = (key: string): boolean =>
     key === "nullable" ||
-    (besideRef && key === "type") ||
+    (besideRef && REMOVED_BESIDE_REF.has(key)) ||
     (draft === "draft-04" && AFTER_DRAFT_04.has(key));
   return Object.fromEntries(
     Object.entries(schema)
@@ -155,6 +167,9 @@ const withoutIgnored = (schema: unknown, draft: SchemaDraft): unknown => {
       .map(([key, value]) => {
         if (DATA_KEYWORDS.has(key)) return [key, value];
         if (NAME_MAPS.has(key) && isRecord(value)) {
+          if (Object.hasOwn(value, "__proto__")) {
+            throw new UnsupportedSchema('a "__proto__" key');
+          }
           const entries = Object.entries(value).map(
             ([name, item]) => [name, withoutIgnored(item, draft)] as const,
           );
@@ -163,15 +178,6 @@ const withoutIgnored = (schema: unknown, draft: SchemaDraft): unknown => {
         return [key, withoutIgnored(value, draft)];
       }),
   );
-};
-
-const createValidator = (draft: SchemaDraft) => {
-  // ownProperties: "toString" is not a key of the input just because objects have it.
-  const options = { allErrors: true, strict: false, ownProperties: true };
-  if (draft === "2020-12") return addFormats(new Ajv2020(options));
-  // The option is marked deprecated; the logger would only report that.
-  const older = { ...options, ignoreKeywordsWithRef: true, logger: false as const };
-  return addFormats(draft === "draft-04" ? new Ajv04(older) : new Ajv(older));
 };
 
 /**
@@ -235,10 +241,11 @@ export function validateJsonSchema(
   );
 
   try {
-    // A new instance for each check, so an $id is never taken.
-    const ajv = createValidator(draft);
-    if (ajv.validateSchema(body) !== true) {
-      const [first] = ajv.errors ?? [];
+    // New instances for each check, so an $id is never taken. The meta-schema
+    // is checked by its own, because the other refuses its $dynamicRef.
+    const { checker, compiler } = createValidators(draft);
+    if (checker.validateSchema(body) !== true) {
+      const [first] = checker.errors ?? [];
       return failed(
         "schema.invalid",
         `The schema is not a valid ${draft} schema${first ? `: ${describeError(first)}` : "."}`,
@@ -247,7 +254,7 @@ export function validateJsonSchema(
       );
     }
 
-    const validate = ajv.compile(withoutIgnored(body, draft) as typeof body);
+    const validate = compiler.compile(withoutIgnored(body, draft) as typeof body);
     // An async validator returns a promise, which would read as "valid".
     if ("$async" in validate) {
       return failed(
@@ -281,12 +288,6 @@ export function validateJsonSchema(
     }
     return { status: "invalid", draft, diagnostics, warnings };
   } catch (err) {
-    const message = err instanceof Error ? err.message : "Unknown schema error";
-    return failed(
-      "schema.error",
-      `The schema could not be used: ${message}`,
-      draft,
-      warnings,
-    );
+    return failed("schema.error", describeFailure(err), draft, warnings);
   }
 }
