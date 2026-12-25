@@ -1,4 +1,3 @@
-import { DEFAULT_SCHEMA, Type, dump as yamlDump } from "js-yaml";
 import Papa from "papaparse";
 import type { ResultDocument } from "../domain/result";
 import type { FormatOperation } from "../domain/workerProtocol";
@@ -12,6 +11,7 @@ import {
 import { inspectJson, scalarValue } from "../engine/json/inspect";
 import { readJson, type JsonNode } from "../engine/json/reader";
 import { writeXml } from "./xml";
+import { writeYaml } from "./yaml";
 
 // ---------------------------------------------------------------------------
 // Format (beautify / minify)
@@ -45,15 +45,6 @@ export function formatJson(
 export type ConvertResult =
   | { readonly kind: "converted"; readonly document: ResultDocument }
   | { readonly kind: "refused"; readonly message: string };
-
-/**
- * An object that lists its keys in document order. Plain objects move
- * number-like keys such as "10" to the front.
- */
-const orderedObject = (entries: [string, unknown][]): object => {
-  const keys = entries.map(([key]) => key);
-  return new Proxy(Object.fromEntries(entries), { ownKeys: () => keys });
-};
 
 const refused = (message: string): ConvertResult => ({ kind: "refused", message });
 
@@ -110,58 +101,17 @@ const convert = (
 // Convert to YAML
 // ---------------------------------------------------------------------------
 
-/** A number that js-yaml writes as this exact text. */
-class YamlNumber {
-  constructor(readonly text: string) {}
-}
-
-const YAML_SCHEMA = DEFAULT_SCHEMA.extend({
-  implicit: [
-    new Type("tag:rectifier,2026:number", {
-      kind: "scalar",
-      instanceOf: YamlNumber,
-      // Never used for reading, and never claims a string.
-      resolve: () => false,
-      represent: (value) => (value as YamlNumber).text,
-    }),
-  ],
-});
-
-/** Builds the value js-yaml needs from the exact document tree. */
-const toYamlValue = (node: JsonNode): unknown => {
-  switch (node.kind) {
-    case "object":
-      return orderedObject(
-        node.members.map((member) => [member.key, toYamlValue(member.value)]),
-      );
-    case "array":
-      return node.items.map(toYamlValue);
-    case "number":
-      return new YamlNumber(yamlSpelling(node.source));
-    default:
-      return scalarValue(node);
-  }
-};
-
-/**
- * D9: keep the spelling when YAML 1.1 and 1.2 readers both see a number. YAML
- * 1.1 needs a dot and a signed exponent, so `1e3` becomes `1.0e+3`.
- */
-const yamlSpelling = (source: string): string =>
-  source.replace(
-    /^(-?\d+)(\.\d+)?([eE])([+-]?)/u,
-    (_match, whole: string, fraction: string | undefined, e: string, sign: string) =>
-      `${whole}${fraction ?? ".0"}${e}${sign === "" ? "+" : sign}`,
-  );
-
 export function convertToYaml(text: string, revision: number): ConvertResult {
-  return convert(text, revision, "yaml", (root) => {
-    return yamlDump(toYamlValue(root), {
-      indent: 2,
-      noRefs: true,
-      schema: YAML_SCHEMA,
-    });
-  });
+  return convert(
+    text,
+    revision,
+    "yaml",
+    (root) =>
+      writeYaml(root) ??
+      refused(
+        "Cannot convert to YAML: the output would pass 50 MB, because the input is nested too deeply or is too large.",
+      ),
+  );
 }
 
 // ---------------------------------------------------------------------------

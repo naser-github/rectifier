@@ -31,8 +31,8 @@ export type RepairToken = RepairDataToken | RepairSyntaxToken;
 const JSON_SYNTAX_CHARS = new Set(["{", "}", "[", "]", ":", ","]);
 // Only the four characters that JSON calls whitespace.
 const WHITESPACE_CHARS = new Set([" ", "\t", "\n", "\r"]);
-// A whole run is read at once, so "01" or "truefalse" never splits into data.
-const WORD_PATTERN = /[\p{L}\p{M}\p{N}_$+\-.]+/uy;
+// Matched in pieces: one match of millions of astral letters overflows the stack.
+const WORD_PATTERN = /[\p{L}\p{M}\p{N}_$+\-.]{1,65536}/uy;
 const NUMBER_PATTERN = /^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?$/u;
 
 export const tokenizeRepairInput = (input: string): readonly RepairToken[] => {
@@ -180,11 +180,17 @@ const readWordToken = (
   offset: number,
   order: number,
 ): RepairDataToken => {
+  // A whole run is one word, so "01" or "truefalse" never splits into data.
   WORD_PATTERN.lastIndex = offset;
+  let wordEnd = offset;
 
-  const word = WORD_PATTERN.exec(input)?.[0];
+  while (WORD_PATTERN.test(input)) {
+    wordEnd = WORD_PATTERN.lastIndex;
+  }
 
-  if (word === undefined) {
+  const word = input.slice(offset, wordEnd);
+
+  if (word === "") {
     const char = String.fromCodePoint(input.codePointAt(offset) ?? 0);
     const endOffset = offset + char.length;
 

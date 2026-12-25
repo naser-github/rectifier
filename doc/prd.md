@@ -502,6 +502,17 @@ When Rectifier cannot create a safe repair or reliable choices:
   verify any candidate, Rectifier shows manual guidance without applying a
   repair.
 
+Repair JSON has two limits, so that analysis stays bounded in memory and time:
+
+- Nesting of at most 100,000 open brackets and braces.
+- At most 1,000,000 changes. A change is one missing or extra comma, one missing
+  colon, one stray character or one single-quoted string.
+
+Past a limit, **Repair JSON** is unavailable and the user is asked to edit the
+input manually. The error list shows the first errors, or says that the input
+has too many errors or is nested too deeply to check. Valid JSON is not
+affected by these limits.
+
 ### 8.5 Supported Repair Rules
 
 Supported repairs may include:
@@ -606,6 +617,9 @@ Users can convert valid JSON to:
   it as a number; otherwise it is written in an equal form (`1e3` becomes
   `1.0e+3`). A number too large for a double with an exponent (`1e400`) is
   refused.
+- YAML output reads back as the same values: a string or key that a YAML 1.1 or
+  1.2 reader could take as something else is quoted. YAML conversion is refused
+  with an explanation when the output would pass 50 MB.
 - CSV records end with LF.
 
 ## 11. JSON Schema Requirements

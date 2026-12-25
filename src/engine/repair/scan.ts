@@ -65,10 +65,18 @@ export const MAX_MEANINGS = 4;
 // More branches than this at one time means that the structure is unknown.
 const MAX_STATES = 32;
 
-// What a JSON string may hold between its quotes.
-const STRING_CONTENT =
-  // eslint-disable-next-line no-control-regex -- JSON forbids raw control characters
-  /^(?:[^"\\\u0000-\u001f]|\\["\\/bfnrt]|\\u[0-9a-fA-F]{4})*$/u;
+/**
+ * Whether JSON can hold this between double quotes. JSON.parse decides it: a
+ * regular expression overflows the stack on a string of several megabytes.
+ */
+const isStringContent = (content: string): boolean => {
+  try {
+    JSON.parse(`"${content}"`);
+    return true;
+  } catch {
+    return false;
+  }
+};
 
 /** For places where the grammar already guarantees the value. */
 const present = <T>(value: T | null | undefined): T => {
@@ -153,7 +161,7 @@ export function readLexemes(
 
     const content = present(tokens[index + 1]);
     const isClosed = content.kind === "string";
-    const isSound = isClosed && STRING_CONTENT.test(content.source);
+    const isSound = isClosed && isStringContent(content.source);
     if (!isSound && report === undefined) {
       return null;
     }

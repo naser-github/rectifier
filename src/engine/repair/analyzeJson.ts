@@ -1,5 +1,6 @@
 import type { RepairAnalysisResult, RepairEligibility } from "../../domain/repair";
 import { generateVerifiedRepairCandidates } from "./candidates";
+import { findRepairLimitBreach } from "./limits";
 import { findRepairRule } from "./rules";
 
 export interface RepairEligibilityInput {
@@ -22,6 +23,15 @@ export const analyzeJsonRepair = (input: string): RepairAnalysisResult => {
       guidance: "This input is already valid JSON, so Repair JSON is not needed.",
       kind: "manual",
       reason: "valid-json",
+    };
+  }
+
+  if (findRepairLimitBreach(input) !== null) {
+    return {
+      guidance:
+        "This input has too many errors, or is nested too deeply, for Repair JSON. Edit the JSON manually.",
+      kind: "manual",
+      reason: "unsupported-syntax",
     };
   }
 
@@ -64,7 +74,7 @@ export const classifyRepairEligibility = ({
     return { diagnosticCode, isEligible: false, reason: "valid-json" };
   }
 
-  const ruleId = findRepairRule(input);
+  const ruleId = findRepairLimitBreach(input) === null ? findRepairRule(input) : null;
 
   if (ruleId === null) {
     return {

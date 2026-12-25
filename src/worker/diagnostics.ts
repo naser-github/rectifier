@@ -4,6 +4,7 @@ import {
   type DiagnosticRepairState,
 } from "../domain/diagnostics";
 import { readJson, type JsonReadFailure } from "../engine/json/reader";
+import { findRepairLimitBreach, type RepairLimitBreach } from "../engine/repair/limits";
 import {
   locateJsonErrors,
   type LocatedError,
@@ -136,6 +137,19 @@ const ERROR_TEXTS: Readonly<Record<ManualProblem | RepairableProblem, ErrorText>
   ),
 };
 
+const LIMIT_TEXTS: Readonly<Record<RepairLimitBreach["limit"], ErrorText>> = {
+  changes: text(
+    "too-many-errors",
+    "This input has too many errors to check.",
+    "Make sure that this is JSON, then fix it by hand.",
+  ),
+  depth: text(
+    "nested-too-deeply",
+    "This input is nested too deeply to check.",
+    "Make sure that this is JSON, then fix it by hand.",
+  ),
+};
+
 /** For a refusal of the reader that the token pass does not see. */
 const READ_FAILURE_PROBLEMS: Readonly<Record<JsonReadFailure, ManualProblem>> = {
   "array-not-closed": "array-not-closed",
@@ -176,6 +190,57 @@ const createPositionFinder = (
   };
 };
 
+const toDiagnostic = (
+  errorText: ErrorText,
+  offset: number,
+  isCertain: boolean,
+  repairState: DiagnosticRepairState,
+  positionOf: ReturnType<typeof createPositionFinder>,
+): Diagnostic => ({
+  ...errorText,
+  position: { ...positionOf(offset), offset },
+  reliability: isCertain ? "confirmed" : "uncertain-follow-on",
+  repairState,
+  severity: "error",
+});
+
+/**
+ * Past the repair limits only the start of the document is read: the errors
+ * there, or the reason when it has none.
+ */
+const overLimitDiagnostics = (
+  source: string,
+  { errorPrefixEnd, limit }: RepairLimitBreach,
+): readonly Diagnostic[] => {
+  const positionOf = createPositionFinder(source);
+  const errors = locateJsonErrors(source.slice(0, errorPrefixEnd)).filter(
+    (error) => error.offset < errorPrefixEnd,
+  );
+
+  return errors.some((error) => error.isCertain)
+    ? errors
+        .slice(0, MAX_DIAGNOSTICS)
+        .map((error) =>
+          toDiagnostic(
+            ERROR_TEXTS[error.problem],
+            error.offset,
+            error.isCertain,
+            "manual",
+            positionOf,
+          ),
+        )
+    : [toDiagnostic(LIMIT_TEXTS[limit], errorPrefixEnd, true, "manual", positionOf)];
+};
+
+const isStrictJson = (source: string): boolean => {
+  try {
+    JSON.parse(source);
+    return true;
+  } catch {
+    return false;
+  }
+};
+
 // ---------------------------------------------------------------------------
 // Public API
 // ---------------------------------------------------------------------------
@@ -190,6 +255,12 @@ const createPositionFinder = (
  * eligibility, and the caller applies it.
  */
 export const parseDiagnostics = (source: string): readonly Diagnostic[] => {
+  // Before the reader, which builds the whole tree up to the first error.
+  const breach = findRepairLimitBreach(source);
+  if (breach !== null && !isStrictJson(source)) {
+    return overLimitDiagnostics(source, breach);
+  }
+
   const read = readJson(source);
 
   if (read.ok) {
@@ -217,14 +288,15 @@ export const parseDiagnostics = (source: string): readonly Diagnostic[] => {
   };
   const positionOf = createPositionFinder(source);
 
-  return errors.slice(0, MAX_DIAGNOSTICS).map((error): Diagnostic => {
-    const { line, column } = positionOf(error.offset);
-    return {
-      ...ERROR_TEXTS[error.problem],
-      position: { column, line, offset: error.offset },
-      reliability: error.isCertain ? "confirmed" : "uncertain-follow-on",
-      repairState: repairStateOf(error),
-      severity: "error",
-    };
-  });
+  return errors
+    .slice(0, MAX_DIAGNOSTICS)
+    .map((error) =>
+      toDiagnostic(
+        ERROR_TEXTS[error.problem],
+        error.offset,
+        error.isCertain,
+        repairStateOf(error),
+        positionOf,
+      ),
+    );
 };
