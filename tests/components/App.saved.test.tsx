@@ -1,6 +1,13 @@
 import "@testing-library/jest-dom/vitest";
 
-import { act, cleanup, render, waitFor } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import { del, set } from "idb-keyval";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -128,5 +135,39 @@ describe("Clear saved workspace", () => {
       "rectifier-workspace",
       expect.objectContaining({ input: "[8]" }),
     );
+  });
+});
+
+describe("Browser storage dialog focus", () => {
+  const opener = () => screen.getByRole("button", { name: /stays in this browser/i });
+  const openDialog = async (): Promise<void> => {
+    opener().focus();
+    await click(/stays in this browser/i);
+  };
+
+  it.each(["Close", "Escape", "Confirm clear"])(
+    "returns to the button that opened it after %s",
+    async (how) => {
+      await renderApp();
+      await openDialog();
+
+      if (how === "Escape") fireEvent.keyDown(document, { key: "Escape" });
+      else {
+        if (how === "Confirm clear") await click("Clear saved workspace");
+        await click(how);
+      }
+
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+      expect(opener()).toHaveFocus();
+    },
+  );
+
+  it("starts the confirm step on Cancel", async () => {
+    await renderApp();
+    await openDialog();
+
+    await click("Clear saved workspace");
+
+    expect(screen.getByRole("button", { name: "Cancel" })).toHaveFocus();
   });
 });

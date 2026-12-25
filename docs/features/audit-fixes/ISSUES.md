@@ -71,3 +71,4 @@ Result: 47 fixed, 0 partly fixed, 0 not fixed. Issue 39 is documentation and has
 - Speed limits depend on machine load, although speed tests now run apart from the other tests.
 - On the development server under load, one 10 MB upload caused a 710 ms long task (budget 500 ms, phase 2).
 - After a reload, the last valid version of an invalid edited result is not restored (D10).
+- With input over 1 MB the saved record, including schema text, is removed (as `doc/prd.md` section 14 allows).

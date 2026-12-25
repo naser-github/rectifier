@@ -5,6 +5,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import type { Diagnostic } from "../../src/domain/diagnostics";
 import { ErrorTray } from "../../src/components/errors/ErrorTray";
+import { TooltipProvider } from "../../src/components/ui/Tooltip";
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -205,7 +206,9 @@ describe("ErrorTray — thousands of errors", () => {
 
   it("renders one page and reaches the last error", () => {
     const onFocusLocation = vi.fn();
-    render(<ErrorTray diagnostics={many} onFocusLocation={onFocusLocation} />);
+    render(<ErrorTray diagnostics={many} onFocusLocation={onFocusLocation} />, {
+      wrapper: TooltipProvider,
+    });
 
     expect(screen.getAllByRole("listitem")).toHaveLength(100);
     expect(screen.getByRole("list")).toHaveClass("overflow-y-auto");
@@ -220,11 +223,44 @@ describe("ErrorTray — thousands of errors", () => {
   it("stays on a page that exists when errors go away", () => {
     const { rerender } = render(
       <ErrorTray diagnostics={many} onFocusLocation={vi.fn()} />,
+      { wrapper: TooltipProvider },
     );
     fireEvent.click(screen.getByRole("button", { name: "Last errors" }));
 
     rerender(<ErrorTray diagnostics={many.slice(0, 150)} onFocusLocation={vi.fn()} />);
 
     expect(screen.getByText("101–150 of 150")).toBeInTheDocument();
+  });
+});
+
+describe("ErrorTray — disabled page buttons say why", () => {
+  const many = Array.from({ length: 150 }, (_, offset) =>
+    makeDiagnostic({ position: { offset, line: 1, column: offset + 1 } }),
+  );
+  const tray = () => (
+    <TooltipProvider>
+      <ErrorTray diagnostics={many} onFocusLocation={vi.fn()} />
+    </TooltipProvider>
+  );
+  const reasonFor = async (name: string): Promise<HTMLElement> => {
+    const wrapper = screen.getByRole("button", { name });
+    expect(wrapper).toHaveAttribute("aria-disabled", "true");
+    fireEvent.click(wrapper);
+    return screen.findByRole("tooltip");
+  };
+
+  it.each(["First errors", "Previous errors"])("%s on the first page", async (name) => {
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        observe = vi.fn();
+        unobserve = vi.fn();
+        disconnect = vi.fn();
+      },
+    );
+    render(tray());
+
+    expect(await reasonFor(name)).toHaveTextContent("Already on the first page.");
+    vi.unstubAllGlobals();
   });
 });

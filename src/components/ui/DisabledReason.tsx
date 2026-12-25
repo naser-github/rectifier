@@ -13,11 +13,13 @@ interface DisabledReasonProps {
   readonly reason: string;
   readonly className?: string;
   readonly side?: "top" | "bottom";
+  /** A disabled tab stays a tab inside its tab list. */
+  readonly role?: "button" | "tab";
 }
 
 /**
- * Wraps a disabled control so its disabled reason is visible on focus and
- * hover. Native disabled buttons do not receive pointer or focus events, so
+ * Wraps a disabled control so its disabled reason is visible on focus, hover
+ * and tap. Native disabled buttons do not receive pointer or focus events, so
  * this renders a focusable span that surfaces the reason through a tooltip.
  *
  * Assistive technology gets one button, not two: the child is hidden from it and
@@ -31,6 +33,7 @@ export function DisabledReason({
   reason,
   className,
   side,
+  role = "button",
 }: DisabledReasonProps): ReactNode {
   const childId = useId();
 
@@ -43,10 +46,11 @@ export function DisabledReason({
     : children;
 
   return (
-    <Tooltip content={reason} {...(side && { side })}>
+    <Tooltip content={reason} opensOnClick {...(side && { side })}>
       <span
         tabIndex={0}
-        role="button"
+        role={role}
+        aria-selected={role === "tab" ? false : undefined}
         aria-disabled="true"
         aria-labelledby={isValidElement(children) ? childId : undefined}
         className={cn(

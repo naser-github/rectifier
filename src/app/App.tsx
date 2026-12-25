@@ -204,11 +204,12 @@ function RectifierApp({ workerClient }: { readonly workerClient: WorkerClient })
   }, [controller]);
 
   return (
-    // From 1024px a framed page of window height. Below, the page scrolls,
-    // except under the schema sheet, which fills the screen.
+    // From 1024px a framed page of window height, but never under 680px: a
+    // shorter window scrolls the page, so the actions keep their room. Below
+    // 1024px the page scrolls, except under the schema sheet.
     <div
       className={cn(
-        "flex justify-center text-black lg:h-dvh lg:p-[18px]",
+        "flex justify-center text-black lg:h-[max(100dvh,680px)] lg:p-[18px]",
         isSheetOpen && "h-dvh overflow-hidden",
       )}
     >

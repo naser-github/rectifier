@@ -43,6 +43,7 @@ function OpenDialog({
   const [host] = useState(() => document.createElement("div"));
 
   useEffect(() => {
+    const opener = document.activeElement;
     document.body.append(host);
     const others = [...document.body.children].filter(
       (element) => element !== host && !element.hasAttribute("inert"),
@@ -59,6 +60,8 @@ function OpenDialog({
       });
       document.body.style.overflow = "";
       host.remove();
+      // Focus goes back to where it was. A caller's own target runs later.
+      if (opener instanceof HTMLElement && opener.isConnected) opener.focus();
     };
   }, [host]);
 

@@ -22,6 +22,7 @@ import {
   type SourcePosition,
 } from "../../domain/diagnostics";
 import { Button } from "../ui/Button";
+import { DisabledReason } from "../ui/DisabledReason";
 
 export interface ErrorTrayProps {
   /** Diagnostics to display — caller should pass only confirmed ones, but the
@@ -80,19 +81,30 @@ export function ErrorTray({
           <span aria-live="polite">
             {first + 1}–{first + rows.length} of {confirmed.length}
           </span>
-          {pageButtons.map(({ label, text, target }) => (
-            <Button
-              key={label}
-              aria-label={label}
-              className="min-h-10 px-2 py-0.5 text-xs lg:min-h-8"
-              disabled={target === shownPage || target < 0 || target > lastPage}
-              onClick={() => {
-                setPage(target);
-              }}
-            >
-              {text}
-            </Button>
-          ))}
+          {pageButtons.map(({ label, text, target }) => {
+            const reason =
+              target < shownPage || target === 0
+                ? shownPage === 0
+                  ? "Already on the first page."
+                  : ""
+                : shownPage === lastPage
+                  ? "Already on the last page."
+                  : "";
+            return (
+              <DisabledReason key={label} reason={reason}>
+                <Button
+                  aria-label={label}
+                  className="min-h-10 px-2 py-0.5 text-xs lg:min-h-8"
+                  disabled={reason !== ""}
+                  onClick={() => {
+                    setPage(target);
+                  }}
+                >
+                  {text}
+                </Button>
+              </DisabledReason>
+            );
+          })}
         </nav>
       )}
       <ul

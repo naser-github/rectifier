@@ -37,19 +37,6 @@ body {
   margin: 0;
 }
 
-/* The wide layout fills the window; below it the page scrolls. */
-@media (min-width: 1024px) {
-  html,
-  body,
-  #root {
-    height: 100%;
-  }
-
-  body {
-    overflow: hidden;
-  }
-}
-
 button {
   font: inherit;
 }

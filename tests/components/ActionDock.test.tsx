@@ -108,3 +108,16 @@ describe("ActionDock disabled actions", () => {
     }
   });
 });
+
+describe("ActionDock after a conversion is chosen", () => {
+  it.each(["YAML", "XML", "CSV"])("returns focus to Convert after %s", (format) => {
+    render(dock(valid));
+    fireEvent.click(convert());
+    const choice = screen.getByRole("button", { name: `Convert to ${format}` });
+    choice.focus();
+
+    fireEvent.click(choice);
+
+    expect(convert()).toHaveFocus();
+  });
+});

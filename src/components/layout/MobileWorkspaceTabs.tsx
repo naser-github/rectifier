@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { cn } from "../../lib/cn";
+import { DisabledReason } from "../ui/DisabledReason";
 
 export type MobileTab = "input" | "result";
 
@@ -29,26 +30,35 @@ export function MobileWorkspaceTabs({
       <div role="tablist" aria-label="Workspace tabs" className="flex flex-1">
         {tabs.map(({ id, label }) => {
           const active = activeTab === id;
+          const reason = id === "result" && !hasResult ? "Create a result first." : "";
           return (
-            <button
+            <DisabledReason
               key={id}
-              id={id === "result" ? RESULT_TAB_ID : undefined}
+              reason={reason}
               role="tab"
-              aria-selected={active}
-              disabled={id === "result" && !hasResult}
-              onClick={() => {
-                onTabChange(id);
-              }}
-              className={cn(
-                "min-h-10 flex-1 px-4 py-2.5 text-center text-xs font-extrabold transition-colors",
-                active
-                  ? "border-b-2 border-red-accent text-black"
-                  : "text-muted hover:text-black",
-                id === "result" && !hasResult && "pointer-events-none opacity-40",
-              )}
+              side="bottom"
+              className="flex-1"
             >
-              {label}
-            </button>
+              <button
+                // With a reason the wrapper is the tab and this is hidden.
+                id={id === "result" ? RESULT_TAB_ID : undefined}
+                role="tab"
+                aria-selected={active}
+                disabled={reason !== ""}
+                onClick={() => {
+                  onTabChange(id);
+                }}
+                className={cn(
+                  "min-h-10 flex-1 px-4 py-2.5 text-center text-xs font-extrabold transition-colors",
+                  active
+                    ? "border-b-2 border-red-accent text-black"
+                    : "text-muted hover:text-black",
+                  reason !== "" && "pointer-events-none opacity-40",
+                )}
+              >
+                {label}
+              </button>
+            </DisabledReason>
           );
         })}
       </div>

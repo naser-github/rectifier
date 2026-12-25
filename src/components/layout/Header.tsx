@@ -57,6 +57,8 @@ export function Header({ onClearSaved }: HeaderProps): ReactNode {
               </Button>
               <Button
                 variant="secondary"
+                // The safe choice has the focus on this step.
+                autoFocus
                 onClick={() => {
                   setConfirmClear(false);
                 }}

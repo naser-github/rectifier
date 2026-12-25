@@ -132,6 +132,7 @@ export function ActionDock({
                   else if (fmt === "xml") onConvertToXml();
                   else onConvertToCsv();
                   setConvertOpen(false);
+                  convertRef.current?.focus();
                 }}
                 className="min-h-10 w-full rounded-sm border border-line bg-white px-3 py-1.5 text-left text-xs font-extrabold hover:bg-paper lg:min-h-8 lg:px-2 lg:text-[11px]"
               >

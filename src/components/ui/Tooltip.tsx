@@ -6,23 +6,43 @@ import {
   Content,
   Arrow,
 } from "@radix-ui/react-tooltip";
-import type { ReactNode } from "react";
+import { useState, type MouseEvent, type ReactNode } from "react";
 import { cn } from "../../lib/cn";
 
 interface TooltipProps {
   readonly children: ReactNode;
   readonly content: string;
   readonly side?: "top" | "bottom" | "left" | "right";
+  /** For triggers that do nothing else: touch has no hover, so a tap opens. */
+  readonly opensOnClick?: boolean;
 }
 
-export function Tooltip({ children, content, side = "top" }: TooltipProps): ReactNode {
+export function Tooltip({
+  children,
+  content,
+  side = "top",
+  opensOnClick = false,
+}: TooltipProps): ReactNode {
+  const [open, setOpen] = useState(false);
+
   if (!content) {
     return <>{children}</>;
   }
 
   return (
-    <Root delayDuration={400}>
-      <Trigger asChild>{children}</Trigger>
+    <Root delayDuration={400} open={open} onOpenChange={setOpen}>
+      <Trigger
+        asChild
+        {...(opensOnClick && {
+          // Preventing the default stops Radix from closing on the same click.
+          onClick: (event: MouseEvent) => {
+            event.preventDefault();
+            setOpen(true);
+          },
+        })}
+      >
+        {children}
+      </Trigger>
       <Portal>
         <Content
           side={side}

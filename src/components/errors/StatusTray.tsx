@@ -97,6 +97,8 @@ export function StatusTray({
       aria-label="Validation status"
       className={cn(
         "mx-3 mb-3 shrink-0 rounded-md border bg-white/75 px-[11px] py-[9px] lg:mx-5 lg:mb-[18px]",
+        // 530px is the rest of the framed page with a usable workspace (App).
+        "lg:max-h-[max(150px,calc(100dvh-530px))] lg:overflow-y-auto",
         isProblem || sizeError !== null || uploadError !== null
           ? "border-red-accent"
           : "border-line",

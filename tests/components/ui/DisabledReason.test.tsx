@@ -82,3 +82,27 @@ describe("DisabledReason", () => {
     expect(tooltip).toBeInTheDocument();
   });
 });
+
+describe("DisabledReason on touch", () => {
+  it("shows the reason on click, which is what a tap sends", async () => {
+    render(
+      <TooltipProvider>
+        <DisabledReason reason="Paste JSON first.">
+          <button disabled>Upload</button>
+        </DisabledReason>
+      </TooltipProvider>,
+    );
+    const wrapper = screen
+      .getAllByRole("button", { name: "Upload" })
+      .find((el) => el.getAttribute("aria-disabled") === "true");
+    if (!wrapper) throw new Error("Expected wrapper element");
+
+    fireEvent.pointerDown(wrapper, { pointerType: "touch" });
+    fireEvent.pointerUp(wrapper, { pointerType: "touch" });
+    fireEvent.click(wrapper);
+
+    expect(
+      await screen.findByRole("tooltip", { name: "Paste JSON first." }),
+    ).toBeInTheDocument();
+  });
+});

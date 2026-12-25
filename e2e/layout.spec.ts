@@ -167,6 +167,64 @@ for (const viewport of DESKTOPS) {
   });
 }
 
+const SHORT_DESKTOPS = [
+  { width: 1366, height: 650 },
+  { width: 1280, height: 560 },
+  { width: 1024, height: 768 },
+  { width: 1024, height: 600 },
+];
+const MANY_ERRORS = `[${Array.from({ length: 300 }, () => '{"a" 1}').join(",")}]`;
+
+for (const viewport of SHORT_DESKTOPS) {
+  const size = `${String(viewport.width)}x${String(viewport.height)}`;
+
+  test(`every action and the editor stay usable at ${size}`, async ({ page }) => {
+    await page.setViewportSize(viewport);
+    await open(page);
+
+    for (const [text, summary] of [
+      [null, "JSON is valid"],
+      [THREE_ERRORS, "3 errors"],
+      [MANY_ERRORS, "300 errors"],
+    ] as const) {
+      if (text !== null) await upload(page, text);
+      await expect(tray(page)).toContainText(summary);
+      // Reachable by scrolling the page, and not clipped inside the dock
+      for (const name of ACTIONS) {
+        const button = action(page, name);
+        await button.evaluate((element) => {
+          element.scrollIntoView({ block: "end" });
+        });
+        await expect(button, name).toBeInViewport({ ratio: 1 });
+      }
+      expect(await unusableControls(page, 32)).toEqual([]);
+      const editor = await page.locator(".cm-editor").first().boundingBox();
+      expect(editor?.height).toBeGreaterThanOrEqual(200);
+    }
+
+    // The page itself can be scrolled by the user to the end of the tray
+    await page.mouse.move(5, 5);
+    await page.mouse.wheel(0, 2000);
+    await expect(tray(page)).toBeInViewport({ ratio: 1 });
+  });
+}
+
+test("a tap shows why a control is disabled", async ({ browser }) => {
+  const context = await browser.newContext({
+    viewport: { width: 390, height: 844 },
+    hasTouch: true,
+    isMobile: true,
+  });
+  const page = await context.newPage();
+  await open(page);
+
+  // Playwright counts aria-disabled as not clickable
+  await tab(page, "Result").tap({ force: true });
+
+  await expect(page.getByRole("tooltip")).toHaveText("Create a result first.");
+  await context.close();
+});
+
 test("the frame stops at 1500px and stays centred", async ({ page }) => {
   await page.setViewportSize({ width: 1920, height: 1000 });
   await open(page);
