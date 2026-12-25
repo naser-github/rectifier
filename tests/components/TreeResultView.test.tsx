@@ -45,23 +45,23 @@ describe("TreeResultView", () => {
   it("collapses and expands rows by click", () => {
     render(<TreeResultView rows={rowsOf('{"a":{"b":1}}')} />);
 
-    const collapseButtons = screen.getAllByRole("button", { name: "Collapse" });
+    const collapseButtons = screen.getAllByRole("button", { name: /^Collapse / });
     const firstCollapseButton = collapseButtons[0];
     if (!firstCollapseButton) throw new Error("expected collapse button");
 
     fireEvent.click(firstCollapseButton);
     expect(screen.getByText("{…}")).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole("button", { name: "Expand" }));
-    expect(screen.getAllByRole("button", { name: "Collapse" }).length).toBeGreaterThan(
-      0,
-    );
+    fireEvent.click(screen.getByRole("button", { name: /^Expand / }));
+    expect(
+      screen.getAllByRole("button", { name: /^Collapse / }).length,
+    ).toBeGreaterThan(0);
   });
 
   it("supports keyboard activation for collapse", () => {
     render(<TreeResultView rows={rowsOf("[1,2]")} />);
 
-    fireEvent.keyDown(screen.getByRole("button", { name: "Collapse" }), {
+    fireEvent.keyDown(screen.getByRole("button", { name: /^Collapse / }), {
       key: "Enter",
     });
 

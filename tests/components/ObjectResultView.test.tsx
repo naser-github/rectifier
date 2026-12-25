@@ -57,23 +57,23 @@ describe("ObjectResultView", () => {
   it("collapses and expands object rows by click", () => {
     render(<ObjectResultView rows={rowsOf('{"a":{"b":1}}')} />);
 
-    const collapseButtons = screen.getAllByRole("button", { name: "Collapse" });
+    const collapseButtons = screen.getAllByRole("button", { name: /^Collapse / });
     const firstCollapseButton = collapseButtons[0];
     if (!firstCollapseButton) throw new Error("expected collapse button");
 
     fireEvent.click(firstCollapseButton);
     expect(screen.getByText("{…}")).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole("button", { name: "Expand" }));
-    expect(screen.getAllByRole("button", { name: "Collapse" }).length).toBeGreaterThan(
-      0,
-    );
+    fireEvent.click(screen.getByRole("button", { name: /^Expand / }));
+    expect(
+      screen.getAllByRole("button", { name: /^Collapse / }).length,
+    ).toBeGreaterThan(0);
   });
 
   it("supports keyboard activation for collapse", () => {
     render(<ObjectResultView rows={rowsOf('{"a":1}')} />);
 
-    fireEvent.keyDown(screen.getByRole("button", { name: "Collapse" }), {
+    fireEvent.keyDown(screen.getByRole("button", { name: /^Collapse / }), {
       key: " ",
     });
 

@@ -400,9 +400,12 @@ test.describe("Tree and Object views", () => {
       await scroller.evaluate((element) => {
         element.scrollTop = 0;
       });
-      await page.getByRole("button", { name: "Collapse" }).first().click();
+      await page
+        .getByRole("button", { name: /^Collapse / })
+        .first()
+        .click();
       await expect(rows).toHaveCount(1);
-      await page.getByRole("button", { name: "Expand" }).click();
+      await page.getByRole("button", { name: /^Expand / }).click();
       await expectBounded();
     }
   });

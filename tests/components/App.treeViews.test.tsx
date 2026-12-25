@@ -60,15 +60,15 @@ describe.each([
       visibleRows().some((row) => row.startsWith(`${key}${separator}`));
 
     // Toggles in document order: root, then the first container.
-    const toggle = screen.getAllByRole("button", { name: "Collapse" })[1];
+    const toggle = screen.getAllByRole("button", { name: /^Collapse / })[1];
     if (!toggle) throw new Error("toggle missing");
     fireEvent.click(toggle);
 
     expect(has(first ?? "")).toBe(false);
     expect(has(second ?? "")).toBe(true);
-    expect(screen.getAllByRole("button", { name: "Expand" })).toHaveLength(1);
+    expect(screen.getAllByRole("button", { name: /^Expand / })).toHaveLength(1);
 
-    fireEvent.click(screen.getByRole("button", { name: "Expand" }));
+    fireEvent.click(screen.getByRole("button", { name: /^Expand / }));
     expect(has(first ?? "")).toBe(true);
   });
 
