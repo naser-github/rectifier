@@ -93,16 +93,16 @@ const present = <T>(value: T | null | undefined): T => {
  */
 export function readLexemes(
   input: string,
-  tokens: readonly RepairToken[],
+  tokens: Iterable<RepairToken>,
 ): readonly Lexeme[] | null;
 export function readLexemes(
   input: string,
-  tokens: readonly RepairToken[],
+  tokens: Iterable<RepairToken>,
   report: ReportProblem,
 ): readonly Lexeme[];
 export function readLexemes(
   input: string,
-  tokens: readonly RepairToken[],
+  tokens: Iterable<RepairToken>,
   report?: ReportProblem,
 ): readonly Lexeme[] | null {
   const lexemes: Lexeme[] = [];
@@ -132,8 +132,9 @@ export function readLexemes(
     lexemes.push(isMalformed ? { ...lexeme, isMalformed: true } : lexeme);
   };
 
-  for (let index = 0; index < tokens.length; index += 1) {
-    const token = present(tokens[index]);
+  const rest = tokens[Symbol.iterator]() as Iterator<RepairToken, undefined>;
+  for (let read = rest.next(); read.done !== true; read = rest.next()) {
+    const token = read.value;
 
     if (token.kind !== "syntax") {
       const isBroken = token.kind === "invalid" || token.kind === "unknown";
@@ -159,7 +160,7 @@ export function readLexemes(
       continue;
     }
 
-    const content = present(tokens[index + 1]);
+    const content = present(rest.next().value);
     const isClosed = content.kind === "string";
     const isSound = isClosed && isStringContent(content.source);
     if (!isSound && report === undefined) {
@@ -178,7 +179,8 @@ export function readLexemes(
       report?.(isClosed ? "bad-string" : "unclosed-string", token.startOffset);
       lexemes.push({ ...lexeme, isMalformed: true });
     }
-    index += isClosed ? 2 : 1;
+    // The closing quote says nothing more.
+    if (isClosed) rest.next();
   }
 
   return lexemes;

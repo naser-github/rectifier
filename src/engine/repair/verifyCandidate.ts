@@ -1,19 +1,13 @@
 import type { RepairVerificationResult, SyntaxEdit } from "../../domain/repair";
 import { applySyntaxEdits } from "./applyCandidate";
-import {
-  createDataFingerprint,
-  createTokenFingerprint,
-  fingerprintsEqual,
-} from "./fingerprint";
-import type { RepairToken } from "./tokenizer";
-import { tokenizeRepairInput } from "./tokenizer";
+import { isSameData } from "./fingerprint";
+import type { RepairDataToken } from "./tokenizer";
+import { iterateRepairTokens } from "./tokenizer";
 
 export const verifyRepairCandidate = (
   originalText: string,
   repairedText: string,
   edits: readonly SyntaxEdit[],
-  /** The caller's tokens of the original, so that it is read only once. */
-  tokens?: readonly RepairToken[],
 ): RepairVerificationResult => {
   if (
     !areWellFormed(originalText, edits) ||
@@ -26,18 +20,13 @@ export const verifyRepairCandidate = (
     return rejected("candidate-is-not-strict-json", true);
   }
 
-  const originalTokens = tokens ?? tokenizeRepairInput(originalText);
+  const { isOverlapping, isSame } = compareData(originalText, repairedText, edits);
 
-  if (overlapsProtectedData(originalTokens, edits)) {
+  if (isOverlapping) {
     return rejected("syntax-edit-overlaps-protected-data", true);
   }
 
-  if (
-    !fingerprintsEqual(
-      createTokenFingerprint(originalTokens),
-      createDataFingerprint(repairedText),
-    )
-  ) {
+  if (!isSame) {
     return rejected("data-fingerprint-changed", false);
   }
 
@@ -69,19 +58,27 @@ const areWellFormed = (input: string, edits: readonly SyntaxEdit[]): boolean => 
   });
 };
 
-// Tokens and sorted edits both run left to right, so one pass is enough.
-const overlapsProtectedData = (
-  tokens: readonly RepairToken[],
+function* dataTokens(text: string): Generator<RepairDataToken, void> {
+  for (const token of iterateRepairTokens(text)) {
+    if (token.kind !== "syntax") yield token;
+  }
+}
+
+/**
+ * Reads the data of both texts side by side, so no list of it is held. Data and
+ * sorted edits both run left to right, so one pass is enough.
+ */
+const compareData = (
+  originalText: string,
+  repairedText: string,
   edits: readonly SyntaxEdit[],
-): boolean => {
+): { readonly isOverlapping: boolean; readonly isSame: boolean } => {
   const sortedEdits = [...edits].sort(byStartOffset);
+  const repaired = dataTokens(repairedText);
   let index = 0;
+  let isSame = true;
 
-  return tokens.some((token) => {
-    if (token.kind === "syntax") {
-      return false;
-    }
-
+  for (const token of dataTokens(originalText)) {
     let edit = sortedEdits[index];
 
     while (edit !== undefined && edit.endOffset <= token.startOffset) {
@@ -89,8 +86,17 @@ const overlapsProtectedData = (
       edit = sortedEdits[index];
     }
 
-    return edit !== undefined && edit.startOffset < token.endOffset;
-  });
+    if (edit !== undefined && edit.startOffset < token.endOffset) {
+      return { isOverlapping: true, isSame: false };
+    }
+
+    if (isSame) {
+      const other = repaired.next().value;
+      isSame = other !== undefined && isSameData(token, other);
+    }
+  }
+
+  return { isOverlapping: false, isSame: isSame && repaired.next().done === true };
 };
 
 const rejected = (

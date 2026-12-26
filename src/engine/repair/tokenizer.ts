@@ -35,8 +35,15 @@ const WHITESPACE_CHARS = new Set([" ", "\t", "\n", "\r"]);
 const WORD_PATTERN = /[\p{L}\p{M}\p{N}_$+\-.]{1,65536}/uy;
 const NUMBER_PATTERN = /^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?$/u;
 
-export const tokenizeRepairInput = (input: string): readonly RepairToken[] => {
-  const tokens: RepairToken[] = [];
+export const tokenizeRepairInput = (input: string): readonly RepairToken[] => [
+  ...iterateRepairTokens(input),
+];
+
+/**
+ * The same tokens, one at a time. A large input has millions of them, so the
+ * repair never holds them all in one list.
+ */
+export function* iterateRepairTokens(input: string): Generator<RepairToken, void> {
   let offset = 0;
   let dataOrder = 0;
 
@@ -53,20 +60,18 @@ export const tokenizeRepairInput = (input: string): readonly RepairToken[] => {
     }
 
     if (JSON_SYNTAX_CHARS.has(char)) {
-      tokens.push(createSyntaxToken(char, offset, offset + 1));
+      yield createSyntaxToken(char, offset, offset + 1);
       offset += 1;
       continue;
     }
 
     if (char === '"' || char === "'") {
       const stringToken = readStringToken(input, offset, char, dataOrder);
-      tokens.push(createSyntaxToken(char, offset, offset + 1));
-      tokens.push(stringToken.token);
+      yield createSyntaxToken(char, offset, offset + 1);
+      yield stringToken.token;
 
       if (stringToken.hasClosingDelimiter) {
-        tokens.push(
-          createSyntaxToken(char, stringToken.endOffset - 1, stringToken.endOffset),
-        );
+        yield createSyntaxToken(char, stringToken.endOffset - 1, stringToken.endOffset);
       }
 
       dataOrder += 1;
@@ -75,13 +80,11 @@ export const tokenizeRepairInput = (input: string): readonly RepairToken[] => {
     }
 
     const wordToken = readWordToken(input, offset, dataOrder);
-    tokens.push(wordToken);
+    yield wordToken;
     dataOrder += 1;
     offset = wordToken.endOffset;
   }
-
-  return tokens;
-};
+}
 
 const createSyntaxToken = (
   source: string,

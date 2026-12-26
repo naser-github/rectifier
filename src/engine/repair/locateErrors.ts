@@ -6,7 +6,7 @@
 import { isAdjacentLastValue, isUnstructuredPair } from "./rules";
 import type { Fix, FixList, Lexeme, LexemeProblem, State } from "./scan";
 import { createScan, readLexemes } from "./scan";
-import { tokenizeRepairInput } from "./tokenizer";
+import { iterateRepairTokens } from "./tokenizer";
 
 export type RepairableProblem =
   | "adjacent-values"
@@ -72,7 +72,7 @@ export const locateJsonErrors = (input: string): readonly LocatedError[] => {
     lexical.push({ offset, problem });
   };
   const text = blankComments(input, collect);
-  const lexemes = readLexemes(text, tokenizeRepairInput(text), collect);
+  const lexemes = readLexemes(text, iterateRepairTokens(text), collect);
   // An unclosed string takes the rest of the input, closers included.
   const isSwallowed = lexical.some((found) => found.problem === "unclosed-string");
 

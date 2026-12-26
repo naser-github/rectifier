@@ -1,7 +1,6 @@
 import type { RepairCandidate } from "../../domain/repair";
 import { applySyntaxEdits } from "./applyCandidate";
 import { searchSyntaxRepairs } from "./rules";
-import { tokenizeRepairInput } from "./tokenizer";
 import { verifyRepairCandidate } from "./verifyCandidate";
 
 export interface VerifiedRepairSearch {
@@ -13,8 +12,7 @@ export interface VerifiedRepairSearch {
 export const generateVerifiedRepairCandidates = (
   input: string,
 ): VerifiedRepairSearch => {
-  const tokens = tokenizeRepairInput(input);
-  const search = searchSyntaxRepairs(input, tokens);
+  const search = searchSyntaxRepairs(input);
 
   if (search.kind !== "found") {
     return { candidates: [], meanings: search.kind === "none" ? 0 : "too-many" };
@@ -33,12 +31,7 @@ export const generateVerifiedRepairCandidates = (
     seenRepairedText.add(repairedText);
     meanings += 1;
 
-    const verification = verifyRepairCandidate(
-      input,
-      repairedText,
-      draft.edits,
-      tokens,
-    );
+    const verification = verifyRepairCandidate(input, repairedText, draft.edits);
 
     if (verification.result !== "verified") {
       continue;

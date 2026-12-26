@@ -28,6 +28,15 @@ export const createTokenFingerprint = (
     })),
 });
 
+export const isSameData = (
+  first: DataFingerprintToken,
+  second: DataFingerprintToken,
+): boolean =>
+  first.kind === second.kind &&
+  first.order === second.order &&
+  first.source === second.source &&
+  Object.is(first.decodedValue, second.decodedValue);
+
 export const fingerprintsEqual = (
   first: DataFingerprint,
   second: DataFingerprint,
@@ -44,12 +53,7 @@ export const fingerprintsEqual = (
       return false;
     }
 
-    if (
-      token.kind !== secondToken.kind ||
-      token.order !== secondToken.order ||
-      token.source !== secondToken.source ||
-      !Object.is(token.decodedValue, secondToken.decodedValue)
-    ) {
+    if (!isSameData(token, secondToken)) {
       return false;
     }
   }

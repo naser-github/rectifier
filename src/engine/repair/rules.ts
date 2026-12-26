@@ -3,7 +3,7 @@ import type { SyntaxEdit } from "../../domain/repair";
 import type { Fix, Lexeme, SyntaxRepairRuleId } from "./scan";
 import { findFirstFix, quoteFixes, readLexemes, scanRepairs } from "./scan";
 import type { RepairToken } from "./tokenizer";
-import { tokenizeRepairInput } from "./tokenizer";
+import { iterateRepairTokens } from "./tokenizer";
 
 export type { SyntaxRepairRuleId } from "./scan";
 
@@ -35,7 +35,7 @@ const RULE_SUMMARIES = {
 
 export const createSyntaxRepairCandidates = (
   input: string,
-  tokens: readonly RepairToken[] = tokenizeRepairInput(input),
+  tokens: Iterable<RepairToken> = iterateRepairTokens(input),
 ): readonly SyntaxRepairCandidate[] => {
   const search = searchSyntaxRepairs(input, tokens);
   return search.kind === "found" ? search.candidates : [];
@@ -43,7 +43,7 @@ export const createSyntaxRepairCandidates = (
 
 export const searchSyntaxRepairs = (
   input: string,
-  tokens: readonly RepairToken[],
+  tokens: Iterable<RepairToken> = iterateRepairTokens(input),
 ): SyntaxRepairSearch => {
   const lexemes = readLexemes(input, tokens);
   if (lexemes === null) return { kind: "none" };
@@ -71,7 +71,7 @@ export const searchSyntaxRepairs = (
  * answers yes for every input that the full search can repair.
  */
 export const findRepairRule = (input: string): SyntaxRepairRuleId | null => {
-  const lexemes = readLexemes(input, tokenizeRepairInput(input));
+  const lexemes = readLexemes(input, iterateRepairTokens(input));
   if (lexemes === null) return null;
   if (isUnstructuredPair(lexemes)) return "missing-colon";
 
