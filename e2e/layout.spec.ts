@@ -209,6 +209,27 @@ for (const viewport of SHORT_DESKTOPS) {
   });
 }
 
+for (const viewport of SHORT_DESKTOPS) {
+  const size = `${String(viewport.width)}x${String(viewport.height)}`;
+
+  test(`the open Convert menu hides no action at ${size}`, async ({ page }) => {
+    await page.setViewportSize(viewport);
+    await open(page);
+
+    await action(page, "Convert").first().click();
+
+    // Read before anything scrolls the panel.
+    for (const name of ["Beautify", "Minify", "Convert"]) {
+      await expect(action(page, name).first(), name).toBeInViewport({ ratio: 1 });
+    }
+    for (const name of ["YAML", "XML", "CSV"]) {
+      const item = page.getByRole("button", { name: `Convert to ${name}` });
+      await item.click({ trial: true });
+    }
+    await page.getByRole("button", { name: "Cancel" }).click({ trial: true });
+  });
+}
+
 test("a tap shows why a control is disabled", async ({ browser }) => {
   const context = await browser.newContext({
     viewport: { width: 390, height: 844 },

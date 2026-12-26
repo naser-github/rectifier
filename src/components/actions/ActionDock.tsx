@@ -77,81 +77,87 @@ export function ActionDock({
     <section
       ref={sectionRef}
       aria-labelledby="actions-title"
-      className="flex flex-col overflow-hidden rounded-[8px] border border-line bg-white/45 lg:h-full lg:min-h-0"
+      className="flex flex-col overflow-hidden rounded-[8px] border border-line bg-white/45 lg:h-full lg:min-h-0 lg:overflow-visible"
     >
       <div className="border-b border-line px-3 py-3 text-center">
         <h2 id="actions-title" className="text-sm font-extrabold">
           Actions
         </h2>
       </div>
-      <div className="grid grid-cols-2 gap-2 p-3 lg:flex lg:min-h-0 lg:flex-col lg:overflow-auto">
-        {TOP_ACTIONS.map(({ id, label, Icon }) => {
-          const { enabled, reason } = getActionEligibility(state, id);
+      {/* The menu floats below the actions, so it takes no room from them. */}
+      <div className="lg:relative lg:flex lg:min-h-0 lg:flex-col">
+        <div className="grid grid-cols-2 gap-2 p-3 lg:flex lg:min-h-0 lg:flex-col lg:overflow-auto">
+          {TOP_ACTIONS.map(({ id, label, Icon }) => {
+            const { enabled, reason } = getActionEligibility(state, id);
 
-          return (
-            <DisabledReason key={id} reason={reason}>
-              <button
-                type="button"
-                ref={id === "convert" ? convertRef : undefined}
-                aria-expanded={id === "convert" ? convertOpen : undefined}
-                disabled={!enabled}
-                onClick={
-                  id === "beautify"
-                    ? onBeautify
-                    : id === "minify"
-                      ? onMinify
-                      : () => {
-                          setConvertOpen(true);
-                        }
-                }
-                className={cn(
-                  "flex min-h-11 w-full items-center gap-2 rounded-[6px] border px-3 text-xs font-extrabold transition-colors",
-                  enabled
-                    ? "border-line bg-white hover:bg-paper"
-                    : "pointer-events-none border-line bg-white opacity-40",
-                )}
-              >
-                <Icon size={16} aria-hidden="true" />
-                {label}
-              </button>
-            </DisabledReason>
-          );
-        })}
-      </div>
+            return (
+              <DisabledReason key={id} reason={reason}>
+                <button
+                  type="button"
+                  ref={id === "convert" ? convertRef : undefined}
+                  aria-expanded={id === "convert" ? convertOpen : undefined}
+                  disabled={!enabled}
+                  onClick={
+                    id === "beautify"
+                      ? onBeautify
+                      : id === "minify"
+                        ? onMinify
+                        : () => {
+                            setConvertOpen(true);
+                          }
+                  }
+                  className={cn(
+                    "flex min-h-11 w-full items-center gap-2 rounded-[6px] border px-3 text-xs font-extrabold transition-colors",
+                    enabled
+                      ? "border-line bg-white hover:bg-paper"
+                      : "pointer-events-none border-line bg-white opacity-40",
+                  )}
+                >
+                  <Icon size={16} aria-hidden="true" />
+                  {label}
+                </button>
+              </DisabledReason>
+            );
+          })}
+        </div>
 
-      {convertOpen && (
-        <div ref={menuRef} className="border-t border-line p-3 lg:p-2">
-          <div className="mb-2 text-[11px] font-semibold text-muted">Convert to:</div>
-          <div className="flex flex-col gap-1.5">
-            {(["yaml", "xml", "csv"] as const).map((fmt) => (
+        {convertOpen && (
+          <div
+            ref={menuRef}
+            className="border-t border-line p-3 lg:absolute lg:inset-x-0 lg:top-full lg:z-20 lg:rounded-[8px] lg:border lg:bg-white lg:p-2 lg:shadow-lg"
+          >
+            <div className="mb-2 text-[11px] font-semibold text-muted">Convert to:</div>
+            <div className="flex flex-col gap-1.5">
+              {(["yaml", "xml", "csv"] as const).map((fmt) => (
+                <button
+                  key={fmt}
+                  type="button"
+                  onClick={() => {
+                    if (fmt === "yaml") onConvertToYaml();
+                    else if (fmt === "xml") onConvertToXml();
+                    else onConvertToCsv();
+                    setConvertOpen(false);
+                    convertRef.current?.focus();
+                  }}
+                  className="min-h-10 w-full rounded-sm border border-line bg-white px-3 py-1.5 text-left text-xs font-extrabold hover:bg-paper lg:min-h-8 lg:px-2 lg:text-[11px]"
+                >
+                  Convert to {fmt.toUpperCase()}
+                </button>
+              ))}
               <button
-                key={fmt}
                 type="button"
                 onClick={() => {
-                  if (fmt === "yaml") onConvertToYaml();
-                  else if (fmt === "xml") onConvertToXml();
-                  else onConvertToCsv();
                   setConvertOpen(false);
                   convertRef.current?.focus();
                 }}
-                className="min-h-10 w-full rounded-sm border border-line bg-white px-3 py-1.5 text-left text-xs font-extrabold hover:bg-paper lg:min-h-8 lg:px-2 lg:text-[11px]"
+                className="min-h-10 w-full rounded-sm border border-line bg-white px-3 py-1.5 text-left text-xs text-muted hover:bg-paper lg:min-h-8"
               >
-                Convert to {fmt.toUpperCase()}
+                Cancel
               </button>
-            ))}
-            <button
-              type="button"
-              onClick={() => {
-                setConvertOpen(false);
-                convertRef.current?.focus();
-              }}
-              className="min-h-10 w-full rounded-sm border border-line bg-white px-3 py-1.5 text-left text-xs text-muted hover:bg-paper lg:min-h-8"
-            >
-              Cancel
-            </button>
+            </div>
           </div>
-        </div>
-      )}
+        )}
+      </div>
 
       <div className="mt-auto border-t border-line px-3 pt-2 pb-3">
         {(() => {
@@ -178,13 +184,7 @@ export function ActionDock({
         })()}
       </div>
 
-      <div
-        className={cn(
-          "border-t border-line px-3 py-2 text-center",
-          // The open menu needs this room on a short window.
-          convertOpen && "lg:hidden",
-        )}
-      >
+      <div className="border-t border-line px-3 py-2 text-center">
         <p className="text-[11px] font-semibold text-muted">
           Validation runs automatically
         </p>
