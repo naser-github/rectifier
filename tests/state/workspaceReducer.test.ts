@@ -248,6 +248,7 @@ describe("workspaceReducer — SET_VALIDATION", () => {
       type: "SET_VALIDATION",
       diagnostics: [diagnostic],
       eligibility,
+      hasUncertainErrors: false,
       revision: stateWithInput.revision,
     });
 
@@ -272,6 +273,7 @@ describe("workspaceReducer — SET_VALIDATION", () => {
       type: "SET_VALIDATION",
       diagnostics: [currentDiagnostic],
       eligibility: { isEligible: false, reason: "valid-json", diagnosticCode: "" },
+      hasUncertainErrors: false,
       revision: stateWithInput.revision, // 1
     });
 
@@ -280,6 +282,7 @@ describe("workspaceReducer — SET_VALIDATION", () => {
       type: "SET_VALIDATION",
       diagnostics: [staleDiagnostic],
       eligibility: { isEligible: false, reason: "valid-json", diagnosticCode: "" },
+      hasUncertainErrors: false,
       revision: 0,
     });
 
@@ -304,11 +307,35 @@ describe("workspaceReducer — SET_VALIDATION", () => {
       type: "SET_VALIDATION",
       diagnostics: [aDiagnostic({ code: "stale" })],
       eligibility: { isEligible: false, reason: "valid-json", diagnosticCode: "" },
+      hasUncertainErrors: false,
       revision: 5, // does not match state.revision (2)
     });
 
     expect(state.validationState).toBe("idle");
     expect(state.diagnostics).toHaveLength(0);
+  });
+
+  it("keeps hasUncertainErrors only as long as its errors", () => {
+    const validated = workspaceReducer(
+      { ...INITIAL_WORKSPACE_STATE, input: "[1} @", revision: 1 },
+      {
+        type: "SET_VALIDATION",
+        diagnostics: [aDiagnostic()],
+        eligibility: { isEligible: false, reason: "valid-json", diagnosticCode: "" },
+        hasUncertainErrors: true,
+        revision: 1,
+      },
+    );
+    const after = (action: WorkspaceAction) => workspaceReducer(validated, action);
+
+    expect(validated.hasUncertainErrors).toBe(true);
+    expect(after({ type: "SET_VALIDATING" }).hasUncertainErrors).toBe(true);
+    expect(
+      after({ type: "SET_INPUT", text: "1", isUpload: false }).hasUncertainErrors,
+    ).toBe(false);
+    expect(
+      after({ type: "SET_VALIDATION_FAILED", revision: 1 }).hasUncertainErrors,
+    ).toBe(false);
   });
 });
 
@@ -538,6 +565,7 @@ describe("workspaceReducer — CLEAR_WORKSPACE", () => {
       resultGeneration: 3,
       validationState: "validated",
       diagnostics: [aDiagnostic()],
+      hasUncertainErrors: true,
       eligibility: {
         isEligible: true,
         diagnosticCode: "missing-comma",

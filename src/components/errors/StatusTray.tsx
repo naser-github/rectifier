@@ -18,6 +18,8 @@ interface StatusTrayProps {
   readonly validationState: ValidationState;
   /** Confirmed errors, in document order. */
   readonly errors: readonly Diagnostic[];
+  /** Errors that may only follow from these are not in `errors`. */
+  readonly hasUncertainErrors: boolean;
   readonly sizeError: string | null;
   readonly uploadError: string | null;
   readonly onFocusLocation: (position: SourcePosition) => void;
@@ -81,6 +83,7 @@ export function StatusTray({
   hasInput,
   validationState,
   errors,
+  hasUncertainErrors,
   sizeError,
   uploadError,
   onFocusLocation,
@@ -145,6 +148,11 @@ export function StatusTray({
 
       {first !== undefined && (
         <div className="mt-2">
+          {hasUncertainErrors && (
+            <p className="mb-1 text-xs">
+              More errors may appear after you fix this one.
+            </p>
+          )}
           <ErrorTray diagnostics={errors} onFocusLocation={onFocusLocation} />
         </div>
       )}

@@ -296,34 +296,50 @@ const toDiagnostic = (
   };
 };
 
+export interface SourceCheck {
+  /** The errors in document order, at most `MAX_DIAGNOSTICS` of them. */
+  readonly diagnostics: readonly Diagnostic[];
+  /** Counted over all errors, also those that `diagnostics` has no room for. */
+  readonly hasUncertainErrors: boolean;
+}
+
+const toSourceCheck = (
+  errors: readonly LocatedError[],
+  toListed: (error: LocatedError) => Diagnostic,
+): SourceCheck => ({
+  diagnostics: errors.slice(0, MAX_DIAGNOSTICS).map(toListed),
+  hasUncertainErrors: errors.some((error) => !error.isCertain),
+});
+
 /**
  * Past the repair limits only the start of the document is read: the errors
  * there, or the reason when it has none.
  */
-const overLimitDiagnostics = (
+const checkOverLimit = (
   source: string,
   { errorPrefixEnd, limit }: RepairLimitBreach,
-): readonly Diagnostic[] => {
+): SourceCheck => {
   const positionOf = createPositionFinder(source);
   const errors = locateJsonErrors(source.slice(0, errorPrefixEnd)).filter(
     (error) => error.offset < errorPrefixEnd,
   );
 
   return errors.some((error) => error.isCertain)
-    ? errors
-        .slice(0, MAX_DIAGNOSTICS)
-        .map((error) =>
-          toDiagnostic(source, ERROR_TEXTS[error.problem], error, "manual", positionOf),
-        )
-    : [
-        toDiagnostic(
-          source,
-          LIMIT_TEXTS[limit],
-          { isCertain: true, offset: errorPrefixEnd },
-          "manual",
-          positionOf,
-        ),
-      ];
+    ? toSourceCheck(errors, (error) =>
+        toDiagnostic(source, ERROR_TEXTS[error.problem], error, "manual", positionOf),
+      )
+    : {
+        diagnostics: [
+          toDiagnostic(
+            source,
+            LIMIT_TEXTS[limit],
+            { isCertain: true, offset: errorPrefixEnd },
+            "manual",
+            positionOf,
+          ),
+        ],
+        hasUncertainErrors: false,
+      };
 };
 
 const isStrictJson = (source: string): boolean => {
@@ -340,25 +356,24 @@ const isStrictJson = (source: string): boolean => {
 // ---------------------------------------------------------------------------
 
 /**
- * The errors of `source`, in document order, at most `MAX_DIAGNOSTICS` of them.
- * Empty for valid JSON. Errors that may only follow from an earlier one are
- * marked `"uncertain-follow-on"`.
+ * The errors of `source`. Empty for valid JSON. Errors that may only follow from
+ * an earlier one are marked `"uncertain-follow-on"`.
  *
  * A repairable error is "eligible" only when every error is repairable;
  * otherwise Repair JSON cannot run and it is "blocked". The engine decides
  * eligibility, and the caller applies it.
  */
-export const parseDiagnostics = (source: string): readonly Diagnostic[] => {
+export const checkSource = (source: string): SourceCheck => {
   // Before the reader, which builds the whole tree up to the first error.
   const breach = findRepairLimitBreach(source);
   if (breach !== null && !isStrictJson(source)) {
-    return overLimitDiagnostics(source, breach);
+    return checkOverLimit(source, breach);
   }
 
   const read = readJson(source);
 
   if (read.ok) {
-    return [];
+    return { diagnostics: [], hasUncertainErrors: false };
   }
 
   let errors = locateJsonErrors(source);
@@ -382,15 +397,17 @@ export const parseDiagnostics = (source: string): readonly Diagnostic[] => {
   };
   const positionOf = createPositionFinder(source);
 
-  return errors
-    .slice(0, MAX_DIAGNOSTICS)
-    .map((error) =>
-      toDiagnostic(
-        source,
-        ERROR_TEXTS[error.problem],
-        error,
-        repairStateOf(error),
-        positionOf,
-      ),
-    );
+  return toSourceCheck(errors, (error) =>
+    toDiagnostic(
+      source,
+      ERROR_TEXTS[error.problem],
+      error,
+      repairStateOf(error),
+      positionOf,
+    ),
+  );
 };
+
+/** Only the errors of `checkSource`. */
+export const parseDiagnostics = (source: string): readonly Diagnostic[] =>
+  checkSource(source).diagnostics;

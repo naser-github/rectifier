@@ -45,6 +45,8 @@ export interface WorkspaceState {
 
   readonly validationState: ValidationState;
   readonly diagnostics: readonly Diagnostic[];
+  /** More errors may appear once the certain ones are fixed. */
+  readonly hasUncertainErrors: boolean;
   readonly eligibility: RepairEligibility | null;
 
   /** `result.text` is exactly what the editor shows, also when it is invalid. */
@@ -81,6 +83,7 @@ export type WorkspaceAction =
       readonly type: "SET_VALIDATION";
       readonly diagnostics: readonly Diagnostic[];
       readonly eligibility: RepairEligibility;
+      readonly hasUncertainErrors: boolean;
       readonly revision: number;
     }
   | { readonly type: "SET_RESULT"; readonly result: ResultDocument }
@@ -135,6 +138,7 @@ export const INITIAL_WORKSPACE_STATE: WorkspaceState = {
 
   validationState: "idle",
   diagnostics: [],
+  hasUncertainErrors: false,
   eligibility: null,
 
   result: null,

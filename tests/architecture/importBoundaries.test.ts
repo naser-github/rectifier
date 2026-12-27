@@ -70,6 +70,7 @@ describe("architecture import boundaries", () => {
           isEligible: false,
           reason: "valid-json",
         },
+        hasUncertainErrors: false,
         id: "source-validated",
         kind: "source-validated",
         revision: 1,

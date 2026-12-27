@@ -59,6 +59,7 @@ export function workspaceReducer(
         ...state,
         validationState: "failed",
         diagnostics: [],
+        hasUncertainErrors: false,
         eligibility: null,
       };
     }
@@ -75,6 +76,7 @@ export function workspaceReducer(
         ...state,
         validationState: "validated",
         diagnostics: action.diagnostics,
+        hasUncertainErrors: action.hasUncertainErrors,
         eligibility: action.eligibility,
       };
     }

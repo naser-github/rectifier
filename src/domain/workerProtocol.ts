@@ -67,6 +67,8 @@ export type WorkerResponse =
   | {
       readonly diagnostics: readonly Diagnostic[];
       readonly eligibility: RepairEligibility;
+      /** Some errors may only follow from others, and `diagnostics` may lack them. */
+      readonly hasUncertainErrors: boolean;
       readonly id: string;
       readonly kind: "source-validated";
       readonly revision: number;

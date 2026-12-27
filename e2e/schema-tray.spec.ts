@@ -1,6 +1,20 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 
 const BROKEN = '{\n  "a": 1\n  "b": 2\n}';
+const USER_EXAMPLE = [
+  "{",
+  '  "name: "John",',
+  '  "active": true',
+  '  "contact": {',
+  '    "city": "Dhaka",',
+  '    "email": "john@example.com',
+  "  }",
+  '  "roles": [',
+  '    "editor',
+  '    "viewer',
+  "  ]",
+  "}",
+].join("\n");
 const WIDTHS = [
   { width: 1440, height: 900 },
   { width: 1024, height: 768 },
@@ -163,22 +177,8 @@ test("an open drawer becomes a sheet and returns focus after a resize", async ({
 test("a missing closing quote is named, and Go to error puts the caret there", async ({
   page,
 }) => {
-  const userExample = [
-    "{",
-    '  "name: "John",',
-    '  "active": true',
-    '  "contact": {',
-    '    "city": "Dhaka",',
-    '    "email": "john@example.com',
-    "  }",
-    '  "roles": [',
-    '    "editor',
-    '    "viewer',
-    "  ]",
-    "}",
-  ].join("\n");
   await page.goto("/");
-  await upload(page, "example.json", userExample);
+  await upload(page, "example.json", USER_EXAMPLE);
 
   const tray = page.getByRole("region", { name: "Validation status" });
   await expect(tray).toContainText('A closing quote may be missing after "name".');
@@ -191,6 +191,36 @@ test("a missing closing quote is named, and Go to error puts the caret there", a
   await expect(page.locator(".cm-content").first()).toBeFocused();
   await page.keyboard.type("#");
   await expect(page.locator(".cm-line").nth(1)).toHaveText('  #"name: "John",');
+});
+
+test("the note about more errors is readable at 320px", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 700 });
+  await page.goto("/");
+  await upload(page, "example.json", USER_EXAMPLE);
+
+  const tray = page.getByRole("region", { name: "Validation status" });
+  const note = tray.getByText("More errors may appear after you fix this one.");
+  await note.scrollIntoViewIfNeeded();
+  await expect(note).toBeInViewport({ ratio: 1 });
+
+  const [noteBox, trayBox] = [await box(note), await box(tray)];
+  expect(noteBox.x).toBeGreaterThanOrEqual(trayBox.x);
+  expect(noteBox.x + noteBox.width).toBeLessThanOrEqual(trayBox.x + trayBox.width);
+  // Nothing cuts the text or lies on top of it.
+  expect(await note.evaluate((node) => node.scrollWidth <= node.clientWidth)).toBe(
+    true,
+  );
+  expect(
+    await note.evaluate((node) => {
+      const { left, top, width, height } = node.getBoundingClientRect();
+      return document.elementFromPoint(left + width / 2, top + height / 2) === node;
+    }),
+  ).toBe(true);
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= window.innerWidth,
+    ),
+  ).toBe(true);
 });
 
 test("a long property name stays inside the error list at 320px", async ({ page }) => {

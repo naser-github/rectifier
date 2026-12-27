@@ -155,6 +155,7 @@ export function useWorkspaceController(client: WorkerClient): WorkspaceControlle
             type: "SET_VALIDATION",
             diagnostics: response.diagnostics,
             eligibility: response.eligibility,
+            hasUncertainErrors: response.hasUncertainErrors,
             revision: response.revision,
           });
           break;

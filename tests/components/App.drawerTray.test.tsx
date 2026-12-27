@@ -3,6 +3,8 @@ import "@testing-library/jest-dom/vitest";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
+import { MAX_DIAGNOSTICS } from "../../src/domain/diagnostics";
+import { brokenJsonCases } from "../fixtures/broken-json-cases";
 import {
   click,
   editorView,
@@ -27,6 +29,7 @@ const must = <T,>(value: T | null | undefined): T => {
   return value;
 };
 
+const MORE_ERRORS = "More errors may appear after you fix this one.";
 const BROKEN = '{\n  "a": 1\n  "b": 2\n}';
 
 const tray = () => screen.getByRole("region", { name: "Validation status" });
@@ -199,6 +202,45 @@ describe("status tray", () => {
     expect(caret.empty).toBe(true);
     expect(caret.head).toBe(BROKEN.indexOf('"b"'));
     expect(view.contentDOM).toHaveFocus();
+  });
+
+  it("says that more errors may follow only when some are hidden", async () => {
+    const { container } = await renderApp();
+
+    await upload(container, brokenJsonCases.find((row) => row.id === 60)?.input ?? "");
+    await waitFor(() => {
+      expect(tray()).toHaveTextContent(MORE_ERRORS);
+    });
+    // The count stays the number of certain errors.
+    expect(within(tray()).getByText("1 error")).toBeInTheDocument();
+    expect(within(tray()).getAllByRole("listitem")).toHaveLength(1);
+
+    await upload(container, '{"a":1,}');
+    await waitFor(() => {
+      expect(tray()).toHaveTextContent("Trailing comma is not allowed in JSON.");
+    });
+    expect(within(tray()).getByText("1 error")).toBeInTheDocument();
+    expect(tray()).not.toHaveTextContent(MORE_ERRORS);
+
+    await upload(container, '{"a":1}');
+    await waitFor(() => {
+      expect(tray()).toHaveTextContent("JSON is valid");
+    });
+    expect(tray()).not.toHaveTextContent(MORE_ERRORS);
+  });
+
+  it("says it when the only uncertain error is number 10,001", async () => {
+    const { container } = await renderApp();
+    const certain = Array(MAX_DIAGNOSTICS - 1)
+      .fill("01")
+      .join(",");
+
+    await upload(container, `[${certain}} @`);
+
+    await waitFor(() => {
+      expect(tray()).toHaveTextContent("10,000+ errors");
+    });
+    expect(tray()).toHaveTextContent(MORE_ERRORS);
   });
 
   it("shows upload and size errors as a line inside the card", async () => {

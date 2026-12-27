@@ -77,6 +77,7 @@ function emitValidJson(client: ReturnType<typeof createFakeClient>): void {
         isEligible: false,
         reason: "valid-json",
       },
+      hasUncertainErrors: false,
       id: "job-source",
       kind: "source-validated",
       revision: 1,

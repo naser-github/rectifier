@@ -12,7 +12,7 @@ import {
   classifyRepairEligibility,
 } from "../engine/repair/analyzeJson";
 import { convertToCsv, convertToXml, convertToYaml, formatJson } from "./converters";
-import { parseDiagnostics } from "./diagnostics";
+import { checkSource, parseDiagnostics } from "./diagnostics";
 import { validateJsonSchema } from "./schema";
 
 export interface WorkerState {
@@ -80,13 +80,17 @@ const handleSetSource = (
   request: Extract<WorkerRequest, { kind: "set-source" }>,
 ): WorkerStep => {
   const { source } = request;
-  const raw = parseDiagnostics(source.text);
-  const { diagnostics, eligibility } = resolveEligibility(raw, source.text);
+  const check = checkSource(source.text);
+  const { diagnostics, eligibility } = resolveEligibility(
+    check.diagnostics,
+    source.text,
+  );
 
   return {
     response: {
       diagnostics,
       eligibility,
+      hasUncertainErrors: check.hasUncertainErrors,
       id: request.id,
       kind: "source-validated",
       revision: source.revision,

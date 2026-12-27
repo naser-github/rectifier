@@ -2,11 +2,13 @@ import { describe, expect, it, vi } from "vitest";
 
 import { MAX_DIAGNOSTICS } from "../../src/domain/diagnostics";
 import * as candidates from "../../src/engine/repair/candidates";
+import { MAX_REPAIR_CHANGES } from "../../src/engine/repair/limits";
 import { parseDiagnostics } from "../../src/worker/diagnostics";
 import {
   createInitialWorkerState,
   handleWorkerRequest,
 } from "../../src/worker/json.worker";
+import { brokenJsonCases } from "../fixtures/broken-json-cases";
 
 const validate = (text: string) => {
   const step = handleWorkerRequest(createInitialWorkerState(), {
@@ -26,7 +28,9 @@ const validate = (text: string) => {
   };
   return {
     analyze,
+    diagnostics: step.response.diagnostics,
     errors: step.response.diagnostics.filter((d) => d.reliability === "confirmed"),
+    hasUncertainErrors: step.response.hasUncertainErrors,
   };
 };
 
@@ -103,6 +107,44 @@ describe("each error has its own repair status", () => {
     expect(generate).not.toHaveBeenCalled();
     generate.mockRestore();
   });
+});
+
+describe("hasUncertainErrors", () => {
+  it.each([
+    [
+      "the user's example",
+      brokenJsonCases.find((row) => row.id === 60)?.input ?? "",
+      true,
+    ],
+    ["a broken value behind a broken structure", "[1} @", true],
+    ["a trailing comma", '{"a":1,}', false],
+    ["valid JSON", '{"a":1}', false],
+  ])("tells whether errors may follow in %s", (_name, text, expected) => {
+    expect(validate(text).hasUncertainErrors).toBe(expected);
+  });
+
+  it("is set when the only uncertain error is number 10,001", () => {
+    const text = `[${Array(MAX_DIAGNOSTICS - 1)
+      .fill("01")
+      .join(",")}} @`;
+
+    const { diagnostics, errors, hasUncertainErrors } = validate(text);
+
+    expect(diagnostics).toHaveLength(MAX_DIAGNOSTICS);
+    // The list is cut in front of the uncertain one.
+    expect(errors).toHaveLength(MAX_DIAGNOSTICS);
+    expect(hasUncertainErrors).toBe(true);
+    expect(validate(text.replace(" @", "")).hasUncertainErrors).toBe(false);
+  });
+
+  it("is set past the repair limits as well", () => {
+    const text = `[1} @ ${"0 ".repeat(MAX_REPAIR_CHANGES + 2)}`;
+
+    const { errors, hasUncertainErrors } = validate(text);
+
+    expect(errors.map((d) => d.position.offset)).toEqual([2]);
+    expect(hasUncertainErrors).toBe(true);
+  }, 30_000);
 });
 
 describe("uncertain locations", () => {

@@ -362,6 +362,7 @@ function RectifierApp({ workerClient }: { readonly workerClient: WorkerClient })
                 hasInput={controller.state.input !== ""}
                 validationState={controller.state.validationState}
                 errors={confirmedDiagnostics}
+                hasUncertainErrors={controller.state.hasUncertainErrors}
                 sizeError={controller.state.sizeError}
                 uploadError={controller.state.uploadError}
                 onFocusLocation={handleFocusLocation}
