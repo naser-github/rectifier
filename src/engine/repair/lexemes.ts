@@ -4,7 +4,7 @@
  * its start, its end, and one byte for the rest.
  */
 
-/** "=" and ";" are only read for diagnostics. No fix takes them. */
+/** "=" also stands for "=>". A fix writes ":" or "," for them. */
 export type LexemeKind = "{" | "}" | "[" | "]" | ":" | "," | "=" | ";" | "value";
 
 export type LexemeProblem =

@@ -31,6 +31,7 @@ const validate = (text: string) => {
     diagnostics: step.response.diagnostics,
     errors: step.response.diagnostics.filter((d) => d.reliability === "confirmed"),
     hasUncertainErrors: step.response.hasUncertainErrors,
+    isEligible: step.response.eligibility.isEligible,
   };
 };
 
@@ -38,6 +39,17 @@ const summary = (text: string) =>
   validate(text).errors.map((d) => [d.code, d.position.offset, d.repairState]);
 
 describe("every reliably located error", () => {
+  it("can repair a missing comma beside extra ones", () => {
+    const text = '{"a":1 "b":2,,}';
+
+    expect(summary(text)).toEqual([
+      ["json.missing-comma", 7, "eligible"],
+      ["json.trailing-comma", 12, "eligible"],
+      ["json.value-expected", 13, "eligible"],
+    ]);
+    expect(validate(text).analyze().kind).toBe("safe");
+  });
+
   it("reports both missing commas", () => {
     expect(summary('{"a":1 "b":2 "c":3}')).toEqual([
       ["json.missing-comma", 7, "eligible"],
@@ -82,7 +94,7 @@ describe("each error has its own repair status", () => {
     '{"a":1 "b":tru}',
     "[1 2, @]",
     '{"a":1 "b":2} // note',
-    '{"a":1 "b":2,,}',
+    '{"a":1 "b":2,,} @',
   ])("separates repairable and manual errors in %s", (text) => {
     const { errors, analyze } = validate(text);
     const states = new Set(errors.map((d) => d.repairState));
@@ -107,6 +119,68 @@ describe("each error has its own repair status", () => {
     expect(generate).not.toHaveBeenCalled();
     generate.mockRestore();
   });
+});
+
+describe("text without any order", () => {
+  it.each([",]", ", ]", ",,]", ",]}"])("starts with a wrong comma in %j", (text) => {
+    expect(validate(text).errors[0]).toMatchObject({
+      code: "json.value-expected",
+      position: { offset: 0 },
+      repairState: "manual",
+    });
+  });
+
+  it("reports the comma in the place of a value once", () => {
+    expect(summary('{"a":,]')).toEqual([
+      ["json.value-expected", 5, "manual"],
+      ["json.value-expected", 6, "manual"],
+    ]);
+  });
+
+  it.each(['{"a":1;,"b":1 2}', "{;:1 1}", "{:1 2}"])(
+    "does not enable the button for the last two values of %j",
+    (text) => {
+      const { errors, isEligible } = validate(text);
+
+      expect(isEligible).toBe(false);
+      expect(errors.map((d) => d.repairState)).not.toContain("eligible");
+    },
+  );
+
+  it("never throws, and the button agrees with the errors", () => {
+    const pieces = [
+      ...Array.from("{}[]:,;="),
+      "=>",
+      "1",
+      '"a"',
+      "'b'",
+      "“c”",
+      "x",
+      "@",
+      '"',
+      "# ",
+    ];
+    // A fixed seed, so that a failure can be repeated.
+    let seed = 6;
+    const next = (limit: number): number => {
+      seed = (Math.imul(seed, 48_271) >>> 0) % 2_147_483_647;
+      return seed % limit;
+    };
+
+    for (let count = 0; count < 20_000; count += 1) {
+      const text = Array.from(
+        { length: 1 + next(8) },
+        () => (pieces[next(pieces.length)] ?? "") + (next(2) === 0 ? " " : ""),
+      ).join("");
+      const { errors, isEligible } = validate(text);
+      const isRepairable = errors.some((d) => d.repairState === "eligible");
+
+      // The button is enabled for a lone name such as {'b'}, only to explain it.
+      if (!/'b'\s*\}/u.test(text)) {
+        expect(isRepairable, text).toBe(isEligible);
+      }
+    }
+  }, 30_000);
 });
 
 describe("hasUncertainErrors", () => {

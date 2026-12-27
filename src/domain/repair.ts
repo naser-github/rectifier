@@ -14,10 +14,19 @@ export type SyntaxEditType = "insert" | "remove" | "replace";
 
 /** What a change repairs. The verifier has one check for each. */
 export type SyntaxEditKind =
+  /** One more comma between two properties, or behind the last one. */
+  | "extra-comma"
+  /** Between two values, or at the end of the input. */
   | "missing-closing-delimiter"
   | "missing-colon"
   | "missing-comma"
+  /** `{"a":[1}` to `{"a":[1]}`: in front of the closer of an outer container. */
+  | "missing-inner-delimiter"
   | "trailing-comma"
+  /** `=` or `=>` to `:`. */
+  | "wrong-colon"
+  /** `;` to `,`. */
+  | "wrong-comma"
   | StructureChangeKind
   | TextChangeKind;
 

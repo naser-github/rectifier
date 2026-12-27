@@ -223,6 +223,53 @@ describe("wrong separators", () => {
     expect(certain(text)).toEqual([[BAD_CHARACTER, line, column]]);
   });
 
+  const lists = (text: string) =>
+    parseDiagnostics(text).map(({ message, position, repairState }) => [
+      message,
+      position.offset,
+      repairState,
+    ]);
+  const TWO_WAYS = "The items of this list are separated in two ways.";
+  const NOTHING_BEFORE = "This comma has nothing before it.";
+  const ARRAY_OPEN = "This array is missing a closing bracket.";
+  const OBJECT_OPEN = "This object is missing a closing brace.";
+
+  it.each([
+    ['{"a"=1}', [[COLON, 4, "eligible"]]],
+    ['{"a":1;"b":2}', [[COMMA, 6, "eligible"]]],
+    ['{"a":1,,"b":2}', [[NOTHING_BEFORE, 7, "eligible"]]],
+    ['{"a":[1,2}', [[ARRAY_OPEN, 9, "eligible"]]],
+    ['[{"a":1]', [[OBJECT_OPEN, 7, "eligible"]]],
+    // In a list an item may be lost.
+    ["[1,,2]", [[NOTHING_BEFORE, 3, "manual"]]],
+    ["[1,5;2,5]", [[TWO_WAYS, 4, "manual"]]],
+    [
+      "[1;2,3]",
+      [
+        [COMMA, 2, "blocked"],
+        [TWO_WAYS, 4, "manual"],
+      ],
+    ],
+    [
+      '{"a":1;b:2}',
+      [
+        [COMMA, 6, "manual"],
+        ['The property name "b" needs double quotes.', 7, "manual"],
+      ],
+    ],
+    // The closers fit in number, so one of them is wrong and none is missing.
+    ['{"a":[1}]', [["Expected a comma or a closing delimiter.", 7, "manual"]]],
+  ])("says in %j what a repair can do", (text, expected) => {
+    expect(lists(text)).toEqual(expected);
+  });
+
+  it("goes on behind a list without its closer", () => {
+    expect(lists('[{"a":[1},{"b":@}]')).toEqual([
+      [ARRAY_OPEN, 8, "blocked"],
+      [BAD_CHARACTER, 15, "manual"],
+    ]);
+  });
+
   it("keeps what follows a broken separator as uncertain", () => {
     expect(certain('{"a":==1, "b";2}')).toEqual([[BAD_CHARACTER, 1, 6]]);
     expect(uncertainOffsets('{"a":==1, "b";2}')).toEqual([6, 13]);

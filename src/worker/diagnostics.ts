@@ -139,6 +139,11 @@ const ERROR_TEXTS: Readonly<Record<ManualProblem | RepairableProblem, ErrorText>
     (shown) => `A closing quote may be missing after ${nameInWords(shown)}.`,
     "The property name runs on into its value. The name needs its own quotes.",
   ),
+  "mixed-separators": text(
+    "invalid-character",
+    "The items of this list are separated in two ways.",
+    "Use only commas. A comma beside semicolons may belong to a number, as in 1,5;2,5.",
+  ),
   "no-such-word": text(
     "invalid-symbol",
     ({ word }) => `JSON has no ${word ?? ""}.`,
@@ -178,6 +183,16 @@ const ERROR_TEXTS: Readonly<Record<ManualProblem | RepairableProblem, ErrorText>
     "unexpected-end-of-comment",
     "The comment is not closed.",
     "JSON has no comments. Remove it.",
+  ),
+  "unclosed-inner-array": text(
+    "missing-closing-delimiter",
+    "This array is missing a closing bracket.",
+    "This brace closes the object around the array, but no ] comes before it.",
+  ),
+  "unclosed-inner-object": text(
+    "missing-closing-delimiter",
+    "This object is missing a closing brace.",
+    "This bracket closes the array around the object, but no } comes before it.",
   ),
   "unclosed-object": text(
     "missing-closing-delimiter",

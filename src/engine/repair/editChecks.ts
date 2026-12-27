@@ -8,7 +8,7 @@ import type { SyntaxEdit, SyntaxEditKind } from "../../domain/repair";
 import type { SourcePiece, SourcePieceKind } from "./sourceReader";
 import { createSourceReader } from "./sourceReader";
 
-/** Where an insertion stands. The pieces are those of the original text. */
+/** Where an edit stands. The pieces are those of the original text. */
 export interface Place {
   readonly offset: number;
   readonly previous: SourcePiece | null;
@@ -22,7 +22,7 @@ export interface Place {
 interface Insertion {
   /** What this kind writes. It is matched at the start of the text that is left. */
   readonly text: RegExp;
-  readonly fits: (place: Place) => boolean;
+  readonly fits: (place: Place, text: string) => boolean;
 }
 
 const isKind = (
@@ -36,6 +36,10 @@ const startsValue = (piece: SourcePiece | null): boolean =>
   isScalar(piece) || isKind(piece, "{", "[");
 const endsValue = (piece: SourcePiece | null): boolean =>
   isScalar(piece) || isKind(piece, "}", "]");
+
+/** A name proves its place only with its own colon, or with what stands for one. */
+const isName = (piece: SourcePiece | null, after: SourcePiece | null): boolean =>
+  isKind(piece, "string") && isKind(after, ":", "=");
 
 const isRightAfter = ({ offset, previous }: Place): boolean =>
   previous?.endOffset === offset;
@@ -56,9 +60,21 @@ export const INSERTIONS: Readonly<Partial<Record<SyntaxEditKind, Insertion>>> = 
       if (next === null) return offset === endOfText;
       return (
         isRightAfter(place) &&
-        (startsValue(next) || (isKind(next, ",") && startsValue(afterNext)))
+        (startsValue(next) || (isKind(next, ",", ";") && startsValue(afterNext)))
       );
     },
+    text: /^[\]}]+/u,
+  },
+  /**
+   * Behind a value, in front of the closer of an outer container. The last closer
+   * that it writes is of the other kind: one of the same kind is not missing here.
+   */
+  "missing-inner-delimiter": {
+    fits: (place, text) =>
+      isRightAfter(place) &&
+      endsValue(place.previous) &&
+      isKind(place.next, "}", "]") &&
+      !text.endsWith(place.next?.kind ?? ""),
     text: /^[\]}]+/u,
   },
   /** Between a name and its value. */
@@ -80,7 +96,7 @@ export const INSERTIONS: Readonly<Partial<Record<SyntaxEditKind, Insertion>>> = 
       isRightAfter(place) &&
       endsValue(place.previous) &&
       (place.container === "{"
-        ? isKind(place.next, "string") && isKind(place.afterNext, ":")
+        ? isName(place.next, place.afterNext)
         : place.container === "[" && startsValue(place.next) && !areTouching(place)),
     text: /^,/u,
   },
@@ -95,19 +111,69 @@ const covers = (
   endOffset: number,
 ): boolean => edit?.startOffset === startOffset && edit.endOffset === endOffset;
 
-/** Removes one comma after a complete value, in front of an existing closer. */
-export const isTrailingComma = (
+interface Replacement {
+  readonly of: SourcePieceKind;
+  readonly text: string;
+  readonly fits: (place: Omit<Place, "endOfText" | "offset">) => boolean;
+}
+
+/** Each takes the place of exactly one separator. */
+const REPLACEMENTS: Readonly<Partial<Record<SyntaxEditKind, Replacement>>> = {
+  /**
+   * Behind another comma, in an object. In a list an item may be lost there. The
+   * first comma behind a property is never extra.
+   */
+  "extra-comma": {
+    fits: ({ container, next, previous }) =>
+      container === "{" && isKind(previous, ",") && isKind(next, ",", "}", "string"),
+    of: ",",
+    text: "",
+  },
+  /**
+   * After a complete value, in front of an existing closer. In an object extra
+   * commas may stand between. The caller checks that nothing else does.
+   */
+  "trailing-comma": {
+    fits: ({ container, next, previous }) =>
+      endsValue(previous) &&
+      (isKind(next, "}", "]") || (container === "{" && isKind(next, ","))),
+    of: ",",
+    text: "",
+  },
+  /** Between a name and its value. */
+  "wrong-colon": {
+    fits: ({ container, next, previous }) =>
+      container === "{" && isKind(previous, "string") && startsValue(next),
+    of: "=",
+    text: ":",
+  },
+  /** Between two complete items, or in front of a name with its own colon. */
+  "wrong-comma": {
+    fits: ({ afterNext, container, next, previous }) =>
+      endsValue(previous) &&
+      (container === "{" ? isName(next, afterNext) : startsValue(next)),
+    of: ";",
+    text: ",",
+  },
+};
+
+/** Whether the edit writes one separator in the right way, or removes it. */
+export const isSeparatorChange = (
   edit: SyntaxEdit,
   piece: SourcePiece,
-  previous: SourcePiece | null,
-  next: SourcePiece | null,
-): boolean =>
-  isOnly(edit, "trailing-comma") &&
-  edit.replacement === "" &&
-  isKind(piece, ",") &&
-  covers(edit, piece.startOffset, piece.endOffset) &&
-  endsValue(previous) &&
-  isKind(next, "}", "]");
+  place: Omit<Place, "endOfText" | "offset">,
+): boolean => {
+  const [kind] = edit.kinds;
+  const change = kind === undefined ? undefined : REPLACEMENTS[kind];
+  return (
+    change !== undefined &&
+    edit.kinds.length === 1 &&
+    edit.replacement === change.text &&
+    piece.kind === change.of &&
+    covers(edit, piece.startOffset, piece.endOffset) &&
+    change.fits(place)
+  );
+};
 
 const QUOTES = "\"'`\u2018\u2019\u201a\u201b\u201c\u201d\u201e\u201f";
 const SEPARATORS = "{}[]:,;=";
@@ -115,8 +181,8 @@ const SEPARATORS = "{}[]:,;=";
 /**
  * Whether a text is surely one text, although other quotes than its own stand in
  * it. In 'a","b' and in 'a" 1 "b' they may be the ends of two texts: one stands
- * beside a separator, or two have at most values between them. An escaped quote
- * never is an end. `${` in backticks is code.
+ * beside a separator, or two have only values and separators between them, if
+ * anything. An escaped quote never is an end. `${` in backticks is code.
  */
 const isOneText = (
   originalText: string,
@@ -137,7 +203,7 @@ const isOneText = (
     if (isAfterQuote && SEPARATORS.includes(char)) return false;
     if (isQuote) {
       if (before !== "" && SEPARATORS.includes(before)) return false;
-      if (quoteEnd !== undefined && isOnlyScalars(originalText.slice(quoteEnd, at))) {
+      if (quoteEnd !== undefined && isOnlyData(originalText.slice(quoteEnd, at))) {
         return false;
       }
       quoteEnd = at + 1;
@@ -151,8 +217,8 @@ const isOneText = (
   return true;
 };
 
-/** Also for nothing, or only spaces. */
-const isOnlyScalars = (text: string): boolean => {
+/** Values and structure, nothing, or only spaces. */
+const isOnlyData = (text: string): boolean => {
   const start = text.trimStart();
   // Most text is something else, and its first letter says so.
   if (start !== "" && !"-0123456789tfn".includes(start.charAt(0))) return false;
@@ -160,7 +226,7 @@ const isOnlyScalars = (text: string): boolean => {
   // The reader knows only the spaces of JSON.
   const readPiece = createSourceReader(start.replace(/\s/gu, " "));
   for (let piece = readPiece(); piece !== null; piece = readPiece()) {
-    if (!isKind(piece, "number", "literal")) return false;
+    if (isKind(piece, "string", "comment", "broken")) return false;
   }
   return true;
 };

@@ -99,7 +99,7 @@ export const readText = (
 /**
  * Whether the quotes inside a text can be the ends of several texts. Then one
  * stands beside a separator, as in 'a","b', or two have nothing or only values
- * between them, as in 'a" 1 "b'. An escaped quote is not an end.
+ * and separators between them, as in 'a" 1, 2 "b'. An escaped quote is not an end.
  */
 export const mayBeSeveralTexts = (
   input: string,
@@ -127,16 +127,21 @@ export const mayBeSeveralTexts = (
   return false;
 };
 
-/** Numbers, true, false and null with spaces between them, or nothing. */
+/** Numbers, true, false and null with spaces or structure between, or nothing. */
 const holdsOnlyValues = (input: string, start: number, end: number): boolean => {
+  const isBetweenWords = (at: number): boolean => {
+    const char = input.charAt(at);
+    return SPACE.test(char) || STRUCTURE.includes(char);
+  };
+
   let offset = start;
   while (offset < end) {
-    if (SPACE.test(input.charAt(offset))) {
-      offset += 1;
+    if (isBetweenWords(offset)) {
+      offset += input.startsWith("=>", offset) ? 2 : 1;
       continue;
     }
     let wordEnd = offset + 1;
-    while (wordEnd < end && !SPACE.test(input.charAt(wordEnd))) wordEnd += 1;
+    while (wordEnd < end && !isBetweenWords(wordEnd)) wordEnd += 1;
     if (!isPlainValue(input.slice(offset, wordEnd))) return false;
     offset = wordEnd;
   }

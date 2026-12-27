@@ -17,10 +17,12 @@ import { verifyRepairCandidate } from "../../src/engine/repair/verifyCandidate";
 const ALL_KINDS = Object.keys({
   "control-character": true,
   "escaped-single-quote": true,
+  "extra-comma": true,
   "last-values-to-array": true,
   "missing-closing-delimiter": true,
   "missing-colon": true,
   "missing-comma": true,
+  "missing-inner-delimiter": true,
   "object-and-value-to-array": true,
   "pair-to-array": true,
   "other-quote-delimiters": true,
@@ -28,6 +30,8 @@ const ALL_KINDS = Object.keys({
   "single-quote-delimiters": true,
   "trailing-comma": true,
   "unescaped-double-quote": true,
+  "wrong-colon": true,
+  "wrong-comma": true,
 } satisfies Record<SyntaxEditKind, true>) as readonly SyntaxEditKind[];
 
 type Splice = readonly [start: number, end: number, replacement: string];
@@ -195,9 +199,111 @@ const FORGED: readonly (readonly [
     ],
   ],
 
+  // Separators
+  ["a removed first comma of two", '{"a":1,,"b":2}', '{"a":1,"b":2}', [[6, 7, ""]]],
+  [
+    "two removed commas and a new one",
+    '{"a":1,,"b":2}',
+    '{"a":1,"b":2}',
+    [
+      [6, 6, ","],
+      [6, 7, ""],
+      [7, 8, ""],
+    ],
+  ],
+  ["both commas in one edit", '{"a":1,,}', '{"a":1}', [[6, 8, ""]]],
+  [
+    "a removed comma behind a list item",
+    "[1,,]",
+    "[1]",
+    [
+      [2, 3, ""],
+      [3, 4, ""],
+    ],
+  ],
+  ["a list with both separators", "[1,5;2,5]", "[1,5,2,5]", [[4, 5, ","]]],
+  ["a list with a comma behind a semicolon", "[1;2,3]", "[1,2,3]", [[2, 3, ","]]],
+  ["the same in an inner list", '{"a":[[],1;2]}', '{"a":[[],1,2]}', [[10, 11, ","]]],
+  [
+    "a list with a semicolon and a missing comma",
+    "[1;2 3]",
+    "[1,2, 3]",
+    [
+      [2, 3, ","],
+      [4, 4, ","],
+    ],
+  ],
+  [
+    "a list with a semicolon and a trailing comma",
+    "[1;2,]",
+    "[1,2]",
+    [
+      [2, 3, ","],
+      [4, 5, ""],
+    ],
+  ],
+  ["a removed semicolon", "[1;]", "[1]", [[2, 3, ""]]],
+  ["a semicolon as a colon", '{"a";1}', '{"a":1}', [[4, 5, ":"]]],
+  ["an equals sign as a comma", "[1=2]", "[1,2]", [[2, 3, ","]]],
+  [
+    "a semicolon before a name without its colon",
+    '{"a":1;"b" 2}',
+    '{"a":1,"b": 2}',
+    [
+      [6, 7, ","],
+      [10, 10, ":"],
+    ],
+  ],
+  [
+    "a colon beside a removed equals sign",
+    '{"a"=1}',
+    '{"a":1}',
+    [
+      [4, 4, ":"],
+      [4, 5, ""],
+    ],
+  ],
+  [
+    "half an arrow as a colon",
+    '{"a"=>1}',
+    '{"a":1}',
+    [
+      [4, 5, ":"],
+      [5, 6, ""],
+    ],
+  ],
+  ["a colon with a space", '{"a"=1}', '{"a": 1}', [[4, 5, ": "]]],
+  ["a removed equals sign", '{"a":=1}', '{"a":1}', [[5, 6, ""]]],
+
   // Closers
   ["a closer away from its value", "[[1 ,2]", "[[1 ],2]", [[4, 4, "]"]]],
-  ["a closer in front of a closer", '{"a":[1}', '{"a":[1]}', [[7, 7, "]"]]],
+  ["a closer in front of one of its own kind", "[[1]", "[[1]]", [[3, 3, "]"]]],
+  [
+    "a closer away from its value, in front of one",
+    '{"a":[1 }',
+    '{"a":[1 ]}',
+    [[8, 8, "]"]],
+  ],
+  ["a closer in an empty list", '{"a":[}', '{"a":[]}', [[6, 6, "]"]]],
+  ["a closer in place of a comma", '{"a":[1,}', '{"a":[1]}', [[7, 8, "]"]]],
+  [
+    "a closer behind a removed comma",
+    '{"a":[1,}',
+    '{"a":[1]}',
+    [
+      [7, 8, ""],
+      [8, 8, "]"],
+    ],
+  ],
+  [
+    "a list closed where an item may be lost",
+    '{"a":[1,,"b":2}',
+    '{"a":[1],"b":2}',
+    [
+      [7, 7, "]"],
+      [8, 9, ""],
+    ],
+  ],
   [
     "a closer before a trailing comma",
     "[[1,]",
@@ -664,6 +770,23 @@ describe("a genuine repair", () => {
         [kind],
         [kind],
       ]),
+    ],
+    ['{"a"=1}', [[["wrong-colon"]]]],
+    ['{"a"=>1}', [[["wrong-colon"]]]],
+    ['{"a":1;"b"=2}', [[["wrong-comma"], ["wrong-colon"]]]],
+    ["[1;2]", [[["wrong-comma"]]]],
+    ['{"a":1,,"b":2}', [[["extra-comma"]]]],
+    ['{"a":1,,,}', [[["trailing-comma"], ["extra-comma"], ["extra-comma"]]]],
+    ['{"a":[1}', [[["missing-inner-delimiter"]]]],
+    ['[{"a":{"b":1]', [[["missing-inner-delimiter"]]]],
+    ['{"a":[1;2}', [[["wrong-comma"], ["missing-inner-delimiter"]]]],
+    ['{"a":[[1,2]}', [[["missing-inner-delimiter"]], [["missing-closing-delimiter"]]]],
+    [
+      "[[1;2]",
+      [
+        [["wrong-comma"], ["missing-closing-delimiter"]],
+        [["missing-closing-delimiter"], ["wrong-comma"]],
+      ],
     ],
     ["[“a”]", [[[other], [other]]]],
     ["{`a` 1}", [[[other], [other], ["missing-colon"]]]],

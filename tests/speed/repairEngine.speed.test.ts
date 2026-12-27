@@ -23,6 +23,33 @@ describe("repair of many places", () => {
   }, 5_000);
 });
 
+describe("closers that are missing inside the text", () => {
+  it("labels a choice behind 100,000 other closers", () => {
+    const input = `[${'{"a":[1},'.repeat(100_000)}{"a":[[1,2]}]`;
+    const result = analyzeJsonRepair(input);
+
+    if (result.kind !== "ambiguous") throw new Error(result.kind);
+    expect(result.choices.map((choice) => choice.summary)).toEqual([
+      "Add ] at line 1, column 900013.",
+      "Add ] at line 1, column 900010.",
+    ]);
+    expect(result.choices.every((choice) => choice.edits.length === 100_001)).toBe(
+      true,
+    );
+  }, 5_000);
+
+  // Every comma of these 10 MB is one more place for each open list.
+  it.each([4, 31])(
+    "asks for manual editing when %i open lists have millions of places",
+    (depth) => {
+      const input = `${"[".repeat(depth)}${"0,".repeat(5 * 1024 * 1024 - 20)}0 1`;
+
+      expect(analyzeJsonRepair(input).kind).toBe("manual");
+    },
+    10_000,
+  );
+});
+
 describe("large single-quoted input", () => {
   it("is verified in linear time", () => {
     const input = `[${Array.from({ length: 20_000 }, () => "'a'").join(",")}]`;

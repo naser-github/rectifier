@@ -87,6 +87,34 @@ then also shows when it ran. Ranges of five runs without the flags:
   may need its own values. Chrome was not measured either.
 - The time did not change by more than the normal difference between runs.
 
+### Search for the place of a missing closer at 10 MB
+
+Measured 2026-12-27 with Node 26.11.1, one run each. The input is a number of open
+lists, then five million zeros and one missing comma. Every comma is one more place
+for each closer, so the result is manual. "Before" is step 5 of the repair rules.
+
+| Open lists | Before | After | Budget |
+| --- | --- | --- | --- |
+| 4 | 18,255 ms | 3,793 ms | ≤ 10 s |
+| 31 | Not measured | 4,636 ms | ≤ 10 s |
+
+The search used to add every place to a list that already had too many. It now
+skips them, and stops after 20 million steps with several open readings
+(`src/engine/repair/meanings.ts`).
+
+The slowest known input for this search has as many missing closers as the limit allows and four
+choices: `[`, then 999,990 times `{"a":[1},`, then `{"a":[[1,2,3,4]}]` (9 MB).
+Measured 2026-12-28, three runs:
+
+| Step | Time | Highest memory | Budget |
+| --- | --- | --- | --- |
+| Validation with eligibility | 4,680 to 5,134 ms | 313 to 318 MiB | ≤ 5 s |
+| Repair analysis | 8,033 to 9,057 ms | 885 to 1,254 MiB | ≤ 10 s |
+
+With the flags of the memory table above, the highest memory is 686 MiB. One of
+the three validation runs was over its budget. The analysis is close to its budget, so
+no test checks this input: a busy machine would fail it.
+
 ### Beautify of 10 MB
 
 Fixture: compact array of small objects (`generateSmallObjectArray`), input

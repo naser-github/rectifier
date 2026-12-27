@@ -17,7 +17,8 @@ import { readText } from "./textChanges";
 export const MAX_REPAIR_DEPTH = 100_000;
 /**
  * A change is one fix, one comment, one string in other quotes, or one character
- * in a string that needs an escape.
+ * in a string that needs an escape. However the input is read, it needs as many
+ * fixes: one for each place between two values, and the same number of closers.
  */
 export const MAX_REPAIR_CHANGES = 1_000_000;
 
@@ -39,7 +40,9 @@ const WORD_CHARS = /[\w$+\-.]|\P{ASCII}/u;
 const STRUCTURE = "{}[]:,\"'/";
 
 export const findRepairLimitBreach = (input: string): RepairLimitBreach | null => {
-  let depth = 0;
+  /** The open containers: 1 for an object, 0 for a list. */
+  const open: (0 | 1)[] = [];
+  let openObjects = 0;
   let changes = 0;
   let errorPrefixEnd = -1;
   let last: Last = "other";
@@ -49,6 +52,15 @@ export const findRepairLimitBreach = (input: string): RepairLimitBreach | null =
   const change = (): void => {
     changes += 1;
     if (changes === MAX_DIAGNOSTICS + 1) errorPrefixEnd = offset;
+  };
+  /** Also closes the inner containers that lack their own closer. */
+  const close = (kind: 0 | 1): void => {
+    const isOpen = kind === 1 ? openObjects > 0 : openObjects < open.length;
+    for (let last = open.pop(); last !== undefined; last = open.pop()) {
+      openObjects -= last;
+      if (last === kind || !isOpen) return;
+      change();
+    }
   };
   const value = (): void => {
     if (last === "value") change();
@@ -94,11 +106,12 @@ export const findRepairLimitBreach = (input: string): RepairLimitBreach | null =
       if (input.startsWith("=>", offset)) next += 1;
     } else if (char === "{" || char === "[") {
       if (last === "value") change();
-      depth += 1;
+      open.push(char === "{" ? 1 : 0);
+      openObjects += char === "{" ? 1 : 0;
       last = "other";
     } else if (char === "}" || char === "]") {
       if (last === "comma") change();
-      depth = Math.max(0, depth - 1);
+      close(char === "}" ? 1 : 0);
       last = "value";
     } else if (char === ",") {
       if (last !== "value") change();
@@ -122,7 +135,7 @@ export const findRepairLimitBreach = (input: string): RepairLimitBreach | null =
     }
 
     const limit =
-      depth > MAX_REPAIR_DEPTH
+      open.length > MAX_REPAIR_DEPTH
         ? "depth"
         : changes > MAX_REPAIR_CHANGES
           ? "changes"

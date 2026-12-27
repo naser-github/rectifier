@@ -3,16 +3,19 @@
  * pass as the repair, so an error is only called repairable when a repair rule
  * really takes it. It builds no candidate.
  */
+import type { Fix, Path, State } from "./grammar";
+import { createGrammar, isValueStart } from "./grammar";
 import type { Lexeme, LexemeList, LexemeProblem } from "./lexemes";
 import { isAdjacentLastValue, isUnstructuredPair } from "./rules";
-import type { Fix, FixList, State } from "./scan";
-import { createScan, isTouchingValue, readLexemes } from "./scan";
+import { isTouchingValue, readLexemes } from "./scan";
 import { isQuoteMark } from "./textBounds";
 import { iterateRepairTokens } from "./tokenizer";
 
 export type RepairableProblem =
   | "adjacent-values"
   | "control-character"
+  /** One comma too many behind a property. In a list an item may be lost there. */
+  | "extra-comma"
   | "missing-colon"
   | "missing-comma"
   /** Curly quotes or backticks around a text that a repair takes. */
@@ -20,7 +23,12 @@ export type RepairableProblem =
   | "single-quotes"
   | "trailing-comma"
   | "unclosed-array"
-  | "unclosed-object";
+  /** In front of the closer of an outer container. */
+  | "unclosed-inner-array"
+  | "unclosed-inner-object"
+  | "unclosed-object"
+  | "wrong-colon"
+  | "wrong-comma";
 
 export type ManualProblem =
   | Exclude<LexemeProblem, "control-character">
@@ -32,11 +40,12 @@ export type ManualProblem =
   | "extra-comma"
   | "key-expected"
   | "missing-name-quote"
+  | "mixed-separators"
   | "object-not-closed"
   | "unclosed-comment"
   | "unquoted-name"
   | "value-expected"
-  | "wrong-colon"
+  /** In front of something that is not a complete property. */
   | "wrong-comma";
 
 /** The name or word that a message shows. A range, because errors can be many. */
@@ -173,9 +182,10 @@ const reportPair = (
 
 /** Returns the offset where the structure breaks, or Infinity. */
 const walk = (input: string, lexemes: LexemeList, errors: LocatedError[]): number => {
-  const scan = createScan(input, lexemes);
-  let state: State = scan.start;
+  const grammar = createGrammar(input, lexemes);
+  let state: State = grammar.start;
   let hasManual = false;
+  let hasFixes = false;
 
   const manual = (problem: ManualProblem, offset: number, shown?: ShownRange): void => {
     errors.push(manualError(problem, offset, shown));
@@ -191,30 +201,32 @@ const walk = (input: string, lexemes: LexemeList, errors: LocatedError[]): numbe
   const reportFixes = (next: State, index: number): void => {
     const lexeme = lexemes.get(index);
     const previous = lexemes.get(index - 1);
-    const added: Fix[] = [];
-    // The state before this step kept no fixes, so these are the new ones.
-    for (
-      let node: FixList | null = next.paths[0] ?? null;
-      node !== null;
-      node = node.previous
-    ) {
-      added.unshift(node.fix);
-    }
-
-    for (const fix of added) {
-      if (fix.ruleId === "trailing-comma") {
-        repairable("trailing-comma", fix.startOffset);
-      } else if (
-        (fix.ruleId === "missing-comma" || fix.ruleId === "missing-colon") &&
-        // Next to a broken value the place of a separator is a guess.
-        problemOf(lexeme) === undefined &&
-        problemOf(previous) === undefined
-      ) {
-        repairable(
-          fix.ruleId,
-          lexeme?.startOffset ?? fix.startOffset,
-          fix.ruleId === "missing-colon" ? nameRange(previous) : undefined,
-        );
+    for (const fix of newFixes(next)) {
+      hasFixes = true;
+      switch (fix.ruleId) {
+        case "missing-comma":
+        case "missing-colon":
+          // Next to a broken value the place of a separator is a guess.
+          if (problemOf(lexeme) === undefined && problemOf(previous) === undefined) {
+            repairable(
+              fix.ruleId,
+              lexeme?.startOffset ?? fix.startOffset,
+              fix.ruleId === "missing-colon" ? nameRange(previous) : undefined,
+            );
+          }
+          break;
+        case "missing-inner-delimiter":
+          repairable(
+            state.stack.opener === "{"
+              ? "unclosed-inner-object"
+              : "unclosed-inner-array",
+            lexeme?.startOffset ?? fix.startOffset,
+          );
+          break;
+        case "missing-closing-delimiter":
+          break;
+        default:
+          repairable(fix.ruleId, fix.startOffset);
       }
     }
 
@@ -249,8 +261,12 @@ const walk = (input: string, lexemes: LexemeList, errors: LocatedError[]): numbe
       return breakAt(index, quoteProblem.problem, startOffset, quoteProblem.shown);
     }
 
-    const next = scan.step(state, index);
-    if (next !== null) {
+    const next = grammar.step(state, index);
+    if (next !== null && next.doubt !== "unclear") {
+      if (next.doubt === "two-separators") {
+        manual("mixed-separators", startOffset);
+        hasManual = true;
+      }
       reportFixes(next, index);
       if (problem !== undefined) manual(problem, startOffset, wordRange(lexeme));
       if (lexeme.isEndUnknown) {
@@ -260,7 +276,10 @@ const walk = (input: string, lexemes: LexemeList, errors: LocatedError[]): numbe
       // An unclosed string takes the rest of the input, closers included.
       if (problem === "unclosed-string") return Number.POSITIVE_INFINITY;
       // A reported fix is not needed again, and there can be a million of them.
-      state = next.paths === state.paths ? next : { ...next, paths: scan.start.paths };
+      state =
+        next.paths === state.paths
+          ? next
+          : { ...next, doubt: null, paths: grammar.start.paths };
       continue;
     }
 
@@ -269,18 +288,14 @@ const walk = (input: string, lexemes: LexemeList, errors: LocatedError[]): numbe
     const isKeyExpected = expect === "key" || expect === "first-key";
     const nextKind = lexemes.kindAt(index + 1);
 
-    if (lexeme.kind === "=" && expect === "colon") {
-      manual("wrong-colon", startOffset);
-      state = { ...state, expect: "value" };
-      continue;
-    }
     if (lexeme.kind === ";" && expect === "after-value" && stack.opener !== null) {
-      // In front of a closing bracket or the end a comma would be wrong as well.
-      if (nextKind === undefined || nextKind === "}" || nextKind === "]") {
-        manual("bad-character", startOffset);
-      } else {
+      hasManual = true;
+      if (isValueStart(nextKind)) {
         manual("wrong-comma", startOffset);
         state = { ...state, expect: stack.opener === "{" ? "key" : "value" };
+      } else {
+        // In front of a closer, a separator or the end a comma is wrong as well.
+        manual("bad-character", startOffset);
       }
       continue;
     }
@@ -305,7 +320,7 @@ const walk = (input: string, lexemes: LexemeList, errors: LocatedError[]): numbe
       continue;
     }
 
-    if (!hasManual && index === lexemes.length - 2 && isAdjacentLastValue(lexemes)) {
+    if (!hasManual && isAdjacentLastValue(lexemes, { hasFixes, stoppedAt: index })) {
       repairable("adjacent-values", startOffset);
       reportBrokenValues(input, lexemes, index, true, errors);
       return Number.POSITIVE_INFINITY;
@@ -343,6 +358,14 @@ const walk = (input: string, lexemes: LexemeList, errors: LocatedError[]): numbe
   }
 
   return Number.POSITIVE_INFINITY;
+};
+
+/** The state before the step kept no fixes, so all of them are new. */
+const newFixes = ({ paths }: State): readonly Fix[] => {
+  const fixes: Fix[] = [];
+  let node: Path = paths === "many" ? null : (paths[0] ?? null);
+  for (; node !== null; node = node.previous) fixes.push(node.fix);
+  return fixes.reverse();
 };
 
 const breakProblem = ({ expect, stack }: State): ManualProblem => {

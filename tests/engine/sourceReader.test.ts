@@ -107,13 +107,31 @@ describe("the reader of the verifier", () => {
     "\u2028",
     "\v",
     "\u{1f600}",
-    ";",
-    "=",
+    ">",
     "/",
   ])("never reads a value or a space from %j", (text) => {
     for (const inside of [text, ` ${text} `, `1 ${text}`]) {
       expect(read(inside).at(-1)).toBe(`broken ${text}`);
     }
+  });
+
+  it("reads what may stand in place of a colon or a comma", () => {
+    expect(read('{"a"=1;"b"=>true;c=>=2}')).toEqual([
+      "{ {",
+      'string "a"',
+      "= =",
+      "number 1",
+      "; ;",
+      'string "b"',
+      "= =>",
+      "literal true",
+      "; ;",
+      "broken c",
+      "= =>",
+      "= =",
+      "number 2",
+      "} }",
+    ]);
   });
 
   it("reads a comment as one piece, up to its own end", () => {

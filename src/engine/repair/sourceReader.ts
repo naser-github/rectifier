@@ -10,6 +10,9 @@ export type StructureChar = "{" | "}" | "[" | "]" | ":" | ",";
 
 export type SourcePieceKind =
   | StructureChar
+  /** Also `=>`. Like `;` it is no JSON, but an edit may write what it stands for. */
+  | "="
+  | ";"
   /** A text with its quotes. */
   | "string"
   | "number"
@@ -52,6 +55,8 @@ const isBoundary = (char: string): boolean =>
   char === "" ||
   isSpace(char) ||
   isStructureChar(char) ||
+  char === "=" ||
+  char === ";" ||
   char === '"' ||
   char === "'" ||
   char === "/" ||
@@ -158,7 +163,10 @@ export const createSourceReader = (text: string): SourceReader => {
     const start = position;
     const char = text.charAt(start);
 
-    if (isStructureChar(char)) return piece(char, start, start + 1);
+    if (isStructureChar(char) || char === ";") return piece(char, start, start + 1);
+    if (char === "=") {
+      return piece(char, start, start + (text.charAt(start + 1) === ">" ? 2 : 1));
+    }
     if (char === '"' || char === "'") return piece("string", start, endOfText(start));
     const closing = CLOSING_MARKS.get(char);
     if (closing !== undefined) {

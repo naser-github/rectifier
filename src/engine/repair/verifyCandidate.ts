@@ -21,8 +21,8 @@ import type { Place } from "./editChecks";
 import {
   areClearNeighbours,
   INSERTIONS,
+  isSeparatorChange,
   isTextRewrite,
-  isTrailingComma,
 } from "./editChecks";
 import { fingerprintPiece, isSameData, isSameText } from "./fingerprint";
 import type { SourcePiece, SourcePieceKind } from "./sourceReader";
@@ -128,18 +128,33 @@ const misfit = ({ replacement }: SyntaxEdit): Verdict =>
       : "data-fingerprint-changed",
   );
 
+/** Bits, because the open containers can be many. */
+type Separators = number;
+const NO_SEPARATOR: Separators = 0;
+/** Also a comma that is missing. */
+const COMMA: Separators = 1;
+const SEMICOLON: Separators = 2;
+
 /** Reads the repaired text, and says whether each piece is the expected one. */
 const createRepairedReader = (originalText: string, repairedText: string) => {
   const readPiece = createSourceReader(repairedText);
   const open: ("{" | "[")[] = [];
+  /** What separates the items of each open container so far. */
+  const separators: Separators[] = [];
 
   const take = (
     kind: SourcePieceKind,
     startOffset: number,
     endOffset: number,
   ): SourcePiece | null => {
-    if (kind === "{" || kind === "[") open.push(kind);
-    if (kind === "}" || kind === "]") open.pop();
+    if (kind === "{" || kind === "[") {
+      open.push(kind);
+      separators.push(NO_SEPARATOR);
+    }
+    if (kind === "}" || kind === "]") {
+      open.pop();
+      separators.pop();
+    }
     const piece = readPiece();
     return piece?.kind === kind &&
       piece.startOffset === startOffset &&
@@ -151,11 +166,23 @@ const createRepairedReader = (originalText: string, repairedText: string) => {
   return {
     container: () => open.at(-1),
     isAtEnd: () => readPiece() === null,
+    /**
+     * Notes how the original separates the items of the open container. False for
+     * a list that has both: in `[1,5;2,5]` the commas may belong to numbers.
+     */
+    noteSeparator(separator: Separators): boolean {
+      if (open.at(-1) !== "[") return true;
+      const all = (separators[open.length - 1] ?? NO_SEPARATOR) | separator;
+      separators[open.length - 1] = all;
+      return all !== (COMMA | SEMICOLON);
+    },
     /** Reads one piece of the original, with the same data, at its new place. */
     takeKept(piece: SourcePiece, shift: number): boolean {
       const { endOffset, kind, startOffset } = piece;
       // Neither has a place in strict JSON, and no edit may change it.
-      if (kind === "comment" || kind === "broken") return false;
+      if (kind === "comment" || kind === "broken" || kind === "=" || kind === ";") {
+        return false;
+      }
 
       const kept = take(kind, startOffset + shift, endOffset + shift);
       return (
@@ -206,8 +233,9 @@ const comparePieces = (
       const [text] = check?.text.exec(edit.replacement.slice(written)) ?? [];
       if (
         text === undefined ||
-        check?.fits({ ...place, container: repaired.container() }) !== true ||
-        !repaired.takeWritten(text, edit.startOffset + shift + written)
+        check?.fits({ ...place, container: repaired.container() }, text) !== true ||
+        !repaired.takeWritten(text, edit.startOffset + shift + written) ||
+        (text === "," && !repaired.noteSeparator(COMMA))
       ) {
         return false;
       }
@@ -219,6 +247,9 @@ const comparePieces = (
   let previous: SourcePiece | null = null;
   let piece = readOriginal();
   let next = readOriginal();
+  let afterNext = readOriginal();
+  /** A comma was removed because a closer must come. */
+  let isCloserDue = false;
 
   for (;;) {
     // First the edits between the previous piece and this one.
@@ -249,13 +280,34 @@ const comparePieces = (
       return reject("edit-does-not-fit-its-kind");
     }
 
-    if (edit === undefined || edit.startOffset >= piece.endOffset) {
+    const isUnchanged = edit === undefined || edit.startOffset >= piece.endOffset;
+    if (isUnchanged && isCloserDue) {
+      if (piece.kind !== "}" && piece.kind !== "]") {
+        return reject("edit-does-not-fit-its-kind");
+      }
+      isCloserDue = false;
+    }
+    if (
+      (piece.kind === "," || piece.kind === ";") &&
+      !repaired.noteSeparator(piece.kind === "," ? COMMA : SEMICOLON)
+    ) {
+      return reject("edit-does-not-fit-its-kind");
+    }
+
+    if (edit === undefined || isUnchanged) {
       if (!repaired.takeKept(piece, shift)) return reject("data-fingerprint-changed");
-    } else if (isStructureChar(piece.kind)) {
-      const isAccepted = isStructureEdit(edit)
-        ? repaired.takeWritten(edit.replacement, edit.startOffset + shift)
-        : isTrailingComma(edit, piece, previous, next);
+    } else if (
+      isStructureChar(piece.kind) ||
+      piece.kind === "=" ||
+      piece.kind === ";"
+    ) {
+      const container = repaired.container();
+      const isAccepted =
+        (isStructureEdit(edit) ||
+          isSeparatorChange(edit, piece, { afterNext, container, next, previous })) &&
+        repaired.takeWritten(edit.replacement, edit.startOffset + shift);
       if (!isAccepted) return misfit(edit);
+      if (edit.kinds[0] === "trailing-comma") isCloserDue = true;
 
       shift += edit.replacement.length - (edit.endOffset - edit.startOffset);
       editIndex += 1;
@@ -286,7 +338,8 @@ const comparePieces = (
 
     previous = piece;
     piece = next;
-    next = readOriginal();
+    next = afterNext;
+    afterNext = readOriginal();
   }
 
   return repaired.isAtEnd() ? { keeps } : reject("data-fingerprint-changed");

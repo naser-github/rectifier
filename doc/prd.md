@@ -488,7 +488,10 @@ the end of the input, such as `{"a":1,"b":"hel`, because text may be lost.
 
 When a missing closing bracket or brace could belong in more than one place,
 the repair is not single: Rectifier shows each place as a choice, or manual
-guidance when there are more than four.
+guidance when there are more than four. It also asks for manual editing when
+another place is possible but would need a guess. In `{"x":["a" "b" "c"` the list
+can hold three texts, or end after `"a"`, in front of a property `"b"` without its
+comma and colon.
 
 A repair may combine several fixes only when exactly one meaning exists. The
 user still previews and accepts it. When one of the fixes is likely, the whole
@@ -611,6 +614,7 @@ intended meaning is unclear:
 | Words that JSON does not have             | `undefined`, `NaN`, `TRUE`, `...` |
 | Text without any quotes as a value        | `{"a":John}`                      |
 | A missing item in a list                  | `[1,,2]`, `[,1]`                  |
+| A list with commas and semicolons         | `[1,5;2,5]`                       |
 | Numbers that are unclear                  | `5.`, `01`, `0x1F`, `1,000`       |
 | A changed number beside a missing comma   | `[1 +2]`, `["x" +1]`              |
 | Unknown escapes                           | `"\q"`                            |

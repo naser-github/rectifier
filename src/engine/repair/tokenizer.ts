@@ -59,8 +59,7 @@ export type ReportComment = (offset: number, isClosed: boolean) => void;
  * repair never holds them all in one list.
  *
  * With `onComment` it reads for the error list, which must understand more than
- * a repair may change: it steps over comments, and gives "=", "=>" and ";" as
- * syntax.
+ * a repair may change: it steps over comments.
  */
 export function* iterateRepairTokens(
   input: string,
@@ -113,13 +112,13 @@ export function* iterateRepairTokens(
         offset = end;
         continue;
       }
+    }
 
-      if (char === ";" || char === "=") {
-        const source = input.startsWith("=>", offset) ? "=>" : char;
-        yield createSyntaxToken(source, offset, offset + source.length);
-        offset += source.length;
-        continue;
-      }
+    if (char === ";" || char === "=") {
+      const source = input.startsWith("=>", offset) ? "=>" : char;
+      yield createSyntaxToken(source, offset, offset + source.length);
+      offset += source.length;
+      continue;
     }
 
     if (isQuoteMark(char)) {

@@ -48,6 +48,7 @@ const SAFE: readonly (readonly [input: string, repaired: string, value: unknown]
   [`'5" 6 x" 7'`, `"5\\" 6 x\\" 7"`, '5" 6 x" 7'],
   [`'a\\" \\"b'`, `"a\\" \\"b"`, 'a" "b'],
   [`'a" \\" "b'`, `"a\\" \\" \\"b"`, 'a" " "b'],
+  [`'"1, 2 or 3" x'`, `"\\"1, 2 or 3\\" x"`, '"1, 2 or 3" x'],
   ["'it’s “so” good'", '"it’s “so” good"', "it’s “so” good"],
   ["“rock 'n' roll”", `"rock 'n' roll"`, "rock 'n' roll"],
   // Curly quotes and backticks
@@ -131,6 +132,14 @@ describe("text that stays manual", () => {
     `['a"0"b']`,
     `[“a' 1 'b”]`,
     `['x "y" 1 "b']`,
+    // Several values with separators between them.
+    `['a" 1, 2 "b']`,
+    `{'x':'a" 1, true "b'}`,
+    `['a" 1;2 "b']`,
+    `['a" 1 , [null] "b']`,
+    `['a" 1:2, 3=>4 "b']`,
+    `[“a" 1, 2 "b”]`,
+    `["b“ 1, 2 'c" “a”]`,
     // Any quote beside a separator, also in single quotes.
     "['a’, ‘b']",
     "['a”,“b']",
@@ -191,7 +200,7 @@ describe("the button", () => {
     "{“a”:1}}",
     '{"a\t":1}}',
     "{'a':1}}",
-    '{“a”:1,,"b":2}',
+    '[“a”,,"b"]',
     '["a\tb",1}',
     "['a',",
     "['a'}",
