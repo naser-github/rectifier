@@ -8,7 +8,13 @@
  * is left.
  */
 import type { Expect, Fix, Grammar, Path, Separators, Stack, State } from "./grammar";
-import { createGrammar, endOfCommas, isNameAt, isValueStart } from "./grammar";
+import {
+  createGrammar,
+  endOfCommas,
+  isBareNameAt,
+  isNameAt,
+  isValueStart,
+} from "./grammar";
 import type { LexemeList } from "./lexemes";
 
 export type Meanings =
@@ -118,7 +124,7 @@ const findTurn = (lexemes: LexemeList, index: number): Turn | null => {
           : null;
   if (next === null || !isValueStart(lexemes.kindAt(next))) return null;
 
-  const isName = isNameAt(lexemes, next);
+  const isName = isNameAt(lexemes, next) || isBareNameAt(lexemes, next);
   return {
     fitsList: !isName,
     fitsObject:

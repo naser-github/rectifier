@@ -4,7 +4,8 @@
  * create a wrong repair and approve it. Do not import from them here.
  *
  * It gives one piece at a time and keeps none. What it does not know is
- * "broken", and no repair may hold or touch a broken piece.
+ * "broken", and no repair may hold or touch a broken piece. `createOriginalReader`
+ * also knows the few forms that a repair may write in another way.
  */
 export type StructureChar = "{" | "}" | "[" | "]" | ":" | ",";
 
@@ -19,7 +20,11 @@ export type SourcePieceKind =
   /** true, false or null. */
   | "literal"
   | "comment"
-  | "broken";
+  | "broken"
+  /** A name without quotes, in front of its colon. Only in an original text. */
+  | "bare-name"
+  /** `.5`, `-.5` or `+1`. Only in an original text. */
+  | "loose-number";
 
 export interface SourcePiece {
   readonly kind: SourcePieceKind;
@@ -47,6 +52,11 @@ export const isStructureChar = (char: string): char is StructureChar =>
   char === ":" ||
   char === ",";
 
+/** U+FEFF, at the start of a text only. */
+export const START_MARK = "\ufeff";
+/** U+00A0. */
+export const HARD_SPACE = "\u00a0";
+
 const isSpace = (char: string): boolean =>
   char === " " || char === "\n" || char === "\r" || char === "\t";
 
@@ -54,6 +64,7 @@ const isSpace = (char: string): boolean =>
 const isBoundary = (char: string): boolean =>
   char === "" ||
   isSpace(char) ||
+  char === HARD_SPACE ||
   isStructureChar(char) ||
   char === "=" ||
   char === ";" ||
@@ -118,6 +129,7 @@ export const createSourceReader = (text: string): SourceReader => {
       const isEnd =
         after === "" ||
         isSpace(after) ||
+        after === HARD_SPACE ||
         isStructureChar(after) ||
         after === ";" ||
         after === "=";
@@ -180,8 +192,133 @@ export const createSourceReader = (text: string): SourceReader => {
       return piece("number", start, endOfNumber(start), endOfBroken(start));
     }
 
+    // Each stands alone, whatever touches it.
+    if (char === HARD_SPACE || (char === START_MARK && start === 0)) {
+      return piece("broken", start, start + 1);
+    }
+
     const end = endOfBroken(start);
     const isLiteral = LITERALS.includes(text.slice(start, end));
     return piece("literal", start, isLiteral ? end : null, end);
+  };
+};
+
+export interface TextRange {
+  readonly startOffset: number;
+  readonly endOffset: number;
+}
+
+const endOfSpaces = (text: string, start: number): number => {
+  let at = start;
+  while (isSpace(text.charAt(at))) at += 1;
+  return at;
+};
+
+/**
+ * The first and the last line of a text that Markdown marks as code, each with its
+ * line break. Null when one of them is missing or holds more than its mark.
+ */
+export const findFenceLines = (
+  text: string,
+): readonly [first: TextRange, last: TextRange] | null => {
+  const start = endOfSpaces(text, text.startsWith(START_MARK) ? 1 : 0);
+  if (!text.startsWith("```", start)) return null;
+  let at = start + 3;
+  if (text.startsWith("json", at)) at += 4;
+  while (text.charAt(at) === " " || text.charAt(at) === "\t") at += 1;
+  const contentStart = endOfBreak(text, at);
+
+  const trimmed = text.slice(0, endWithoutSpaces(text));
+  const end = trimmed.length;
+  // Exactly three marks, right behind a line break.
+  const lastBreak = Math.max(trimmed.lastIndexOf("\n"), trimmed.lastIndexOf("\r"));
+  if (contentStart === at || trimmed.slice(lastBreak + 1) !== "```") return null;
+  const contentEnd = text.startsWith("\r\n", lastBreak - 1) ? lastBreak - 1 : lastBreak;
+
+  return contentEnd < contentStart
+    ? null
+    : [
+        { endOffset: contentStart, startOffset: start },
+        { endOffset: end, startOffset: contentEnd },
+      ];
+};
+
+const endOfBreak = (text: string, at: number): number => {
+  if (text.startsWith("\r\n", at)) return at + 2;
+  return text.charAt(at) === "\n" || text.charAt(at) === "\r" ? at + 1 : at;
+};
+
+const endWithoutSpaces = (text: string): number => {
+  let end = text.length;
+  while (end > 0 && isSpace(text.charAt(end - 1))) end -= 1;
+  return end;
+};
+
+/** Words that are a value in this or another language, in small letters. */
+const VALUE_WORDS = [...LITERALS, "none", "nil", "nan", "undefined", "inf", "infinity"];
+const LONGEST_VALUE_WORD = 9;
+
+const isName = (source: string): boolean => {
+  if (source.length <= LONGEST_VALUE_WORD) {
+    if (VALUE_WORDS.includes(source.toLowerCase())) return false;
+  }
+  if (!/^(?:\p{L}|[_$])/u.test(source)) return false;
+  // `for` reads whole characters, also those of two places.
+  for (const char of source) {
+    if (!/^(?:\p{L}|\p{Nd}|[_$-])$/u.test(char)) return false;
+  }
+  return true;
+};
+
+/** Without its plus sign, or with a zero before its dot, it is a JSON number. */
+export const jsonNumberOf = (source: string): string | null => {
+  const isNegative = source.startsWith("-");
+  const digits = source.startsWith("+") || isNegative ? source.slice(1) : source;
+  let written: string | null = null;
+  if (source.startsWith("+") && !digits.startsWith("-")) written = digits;
+  else if (digits.startsWith(".")) written = `${isNegative ? "-" : ""}0${digits}`;
+  if (written === null) return null;
+
+  const piece = createSourceReader(written)();
+  return piece?.kind === "number" && piece.endOffset === written.length
+    ? written
+    : null;
+};
+
+/**
+ * Reads a text that a repair starts from. It names the broken pieces that have one
+ * clear meaning, and steps over the characters around the values that hold no
+ * data. Those are no strict JSON, so an edit must cover each of them, and the
+ * caller checks each edit.
+ */
+export const createOriginalReader = (text: string): SourceReader => {
+  const readPiece = createSourceReader(text);
+  const fenceLines = findFenceLines(text) ?? [];
+
+  const isOutside = ({ endOffset, startOffset }: SourcePiece): boolean => {
+    const char = text.charAt(startOffset);
+    return (
+      char === HARD_SPACE ||
+      (char === START_MARK && startOffset === 0) ||
+      fenceLines.some(
+        (line) => startOffset >= line.startOffset && endOffset <= line.endOffset,
+      )
+    );
+  };
+
+  const nameBroken = (piece: SourcePiece): SourcePiece => {
+    const source = text.slice(piece.startOffset, piece.endOffset);
+    if (jsonNumberOf(source) !== null) return { ...piece, kind: "loose-number" };
+
+    let after = piece.endOffset;
+    while (isSpace(text.charAt(after)) || text.charAt(after) === HARD_SPACE) after += 1;
+    const hasColon = text.charAt(after) === ":" || text.charAt(after) === "=";
+    return hasColon && isName(source) ? { ...piece, kind: "bare-name" } : piece;
+  };
+
+  return () => {
+    let piece = readPiece();
+    while (piece?.kind === "broken" && isOutside(piece)) piece = readPiece();
+    return piece?.kind === "broken" ? nameBroken(piece) : piece;
   };
 };

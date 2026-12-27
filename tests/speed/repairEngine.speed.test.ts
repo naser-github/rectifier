@@ -75,6 +75,19 @@ describe("text with a million characters that need an escape", () => {
   );
 });
 
+describe("almost a million values in another form", () => {
+  it.each([
+    ["names", `{${"abcd:123,".repeat(999_000)}"a":1}`],
+    ["numbers", `[${".5678,".repeat(999_000)}1]`],
+  ])(
+    "is repaired within the limit: %s",
+    (_name, input) => {
+      expect(analyzeJsonRepair(input).kind).toBe("safe");
+    },
+    10_000,
+  );
+});
+
 describe("large repair", () => {
   it("repairs a large missing-comma object", () => {
     const entries = Array.from(

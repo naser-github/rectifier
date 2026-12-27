@@ -28,9 +28,11 @@ const PROBLEMS: readonly LexemeProblem[] = [
   "inner-quote",
   "missing-line-quote",
   "no-such-word",
+  "number-form",
   "other-quote",
   "python-word",
   "unclosed-string",
+  "unquoted-name",
 ];
 const FLAGS = [false, true];
 

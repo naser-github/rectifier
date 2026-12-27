@@ -273,7 +273,7 @@ describe("the changes", () => {
       "Write tabs and other control characters in text as JSON escapes.",
     );
     expect(safe(`['a"b']`).summary).toBe(
-      "Fix 3 syntax errors. No keys or values change.",
+      "Make 3 syntax changes. No keys or values change.",
     );
   });
 

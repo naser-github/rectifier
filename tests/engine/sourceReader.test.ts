@@ -2,11 +2,19 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 
-import { createSourceReader } from "../../src/engine/repair/sourceReader";
+import {
+  createOriginalReader,
+  createSourceReader,
+  findFenceLines,
+  jsonNumberOf,
+} from "../../src/engine/repair/sourceReader";
 
 /** Each piece as its kind and its source. */
-const read = (text: string): readonly string[] => {
-  const reader = createSourceReader(text);
+const read = (
+  text: string,
+  createReader: typeof createSourceReader = createSourceReader,
+): readonly string[] => {
+  const reader = createReader(text);
   const pieces: string[] = [];
   for (let piece = reader(); piece !== null; piece = reader()) {
     pieces.push(`${piece.kind} ${text.slice(piece.startOffset, piece.endOffset)}`);
@@ -160,6 +168,97 @@ describe("the reader of the verifier", () => {
     const long = "9".repeat(3_000_000);
 
     expect(read(`[${long},"${long}"]`)).toHaveLength(5);
+  });
+});
+
+describe("the reader of an original text", () => {
+  const readOriginal = (text: string) => read(text, createOriginalReader);
+
+  it("names what a repair may write in another way", () => {
+    expect(readOriginal("{a:.5,$b-1 = -.5e3,_\u00a0:+1.0,é:x}")).toEqual([
+      "{ {",
+      "bare-name a",
+      ": :",
+      "loose-number .5",
+      ", ,",
+      "bare-name $b-1",
+      "= =",
+      "loose-number -.5e3",
+      ", ,",
+      "bare-name _",
+      ": :",
+      "loose-number +1.0",
+      ", ,",
+      "bare-name é",
+      ": :",
+      "broken x",
+      "} }",
+    ]);
+  });
+
+  it.each([
+    "null",
+    "True",
+    "NONE",
+    "nan",
+    "undefined",
+    "Infinity",
+    "1a",
+    "-a",
+    "a.b",
+    "a@",
+  ])("never takes %s for a name", (word) => {
+    expect(readOriginal(`${word}:`)[0]).not.toContain("bare-name");
+  });
+
+  it.each([
+    "+",
+    ".",
+    "-.",
+    "+-1",
+    "++1",
+    "+.5",
+    "+01",
+    "5.",
+    ".5.5",
+    ".e5",
+    "+1x",
+    "+1e",
+    "+NaN",
+  ])("never takes %s for a number", (word) => {
+    expect(jsonNumberOf(word)).toBeNull();
+    expect(readOriginal(word)).toEqual([`broken ${word}`]);
+  });
+
+  it("steps over the characters around the values", () => {
+    expect(readOriginal("\ufeff```json\n\u00a0\u00a01\u00a0\n```")).toEqual([
+      "number 1",
+    ]);
+    expect(readOriginal("1\ufeff")).toEqual(["broken 1\ufeff"]);
+    expect(readOriginal("```js\n1\n```")).toEqual([
+      "broken ```js",
+      "number 1",
+      "broken ```",
+    ]);
+  });
+
+  it("finds a fence with both of its lines only", () => {
+    expect(findFenceLines(" ```json \r\n1\r\n```\n")).toEqual([
+      { endOffset: 11, startOffset: 1 },
+      { endOffset: 17, startOffset: 12 },
+    ]);
+    for (const text of [
+      "```\n1",
+      "1\n```",
+      "```\n```",
+      "```\n1```",
+      "``` 1\n```",
+      "````\n1\n````",
+      "```\n1\n ```",
+      "```\n1\n```.",
+    ]) {
+      expect(findFenceLines(text), text).toBeNull();
+    }
   });
 });
 

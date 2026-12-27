@@ -11,13 +11,24 @@ import { isTouchingValue, readLexemes } from "./scan";
 import { isQuoteMark } from "./textBounds";
 import { iterateRepairTokens } from "./tokenizer";
 
+/** The problems of a value that no repair takes in any place. */
+type BrokenProblem = Exclude<
+  LexemeProblem,
+  "control-character" | "number-form" | "unquoted-name"
+>;
+
 export type RepairableProblem =
   | "adjacent-values"
   | "control-character"
+  | "byte-order-mark"
+  | "code-fence"
   /** One comma too many behind a property. In a list an item may be lost there. */
   | "extra-comma"
+  | "final-semicolon"
   | "missing-colon"
   | "missing-comma"
+  | "non-breaking-space"
+  | "number-form"
   /** Curly quotes or backticks around a text that a repair takes. */
   | "other-quote"
   | "single-quotes"
@@ -27,11 +38,12 @@ export type RepairableProblem =
   | "unclosed-inner-array"
   | "unclosed-inner-object"
   | "unclosed-object"
+  | "unquoted-name"
   | "wrong-colon"
   | "wrong-comma";
 
 export type ManualProblem =
-  | Exclude<LexemeProblem, "control-character">
+  | BrokenProblem
   | "array-not-closed"
   | "colon-expected"
   | "comma-expected"
@@ -42,6 +54,8 @@ export type ManualProblem =
   | "missing-name-quote"
   | "mixed-separators"
   | "object-not-closed"
+  | "unclear-comma"
+  | "unclear-space"
   | "unclosed-comment"
   | "unquoted-name"
   | "value-expected"
@@ -76,8 +90,16 @@ export const locateJsonErrors = (input: string): readonly LocatedError[] => {
     ? reportPair(input, lexemes, errors)
     : walk(input, lexemes, errors);
 
-  if (comments.length === 0) return errors;
+  if (comments.length + lexemes.outerParts.length === 0) return errors;
 
+  for (const { isClear, kind, startOffset } of lexemes.outerParts) {
+    const isCertain = startOffset <= brokenAt;
+    errors.push(
+      isClear
+        ? { ...repairableError(kind, startOffset), isCertain }
+        : { ...manualError("unclear-space", startOffset), isCertain },
+    );
+  }
   for (const { offset, problem } of comments) {
     errors.push({
       isCertain: offset <= brokenAt,
@@ -113,17 +135,30 @@ const repairableError = (
   problem,
 });
 
-/** A raw control character has a repair, so it does not break the value. */
-const problemOf = (
-  lexeme: Lexeme | undefined,
-): Exclude<LexemeProblem, "control-character"> | undefined =>
-  lexeme?.problem === "control-character" ? undefined : lexeme?.problem;
+/**
+ * What has a repair does not break the value. A bare name is only a broken word
+ * for all who do not know that it stands in the place of a name.
+ */
+const problemOf = (lexeme: Lexeme | undefined): BrokenProblem | undefined => {
+  switch (lexeme?.problem) {
+    case "control-character":
+    case "number-form":
+      return undefined;
+    case "unquoted-name":
+      return "bad-word";
+    default:
+      return lexeme?.problem;
+  }
+};
 
 // One list for all: a document can have a million values without a problem.
 const NO_PROBLEMS: readonly RepairableProblem[] = [];
 
-/** What a repair changes in this text and in the quotes around it. */
-const textProblems = (input: string, lexeme: Lexeme): readonly RepairableProblem[] => {
+const NUMBER_FORM: readonly RepairableProblem[] = ["number-form"];
+
+/** What a repair changes in this number, or in this text and its quotes. */
+const formProblems = (input: string, lexeme: Lexeme): readonly RepairableProblem[] => {
+  if (lexeme.problem === "number-form") return NUMBER_FORM;
   if (!lexeme.isString || lexeme.problem === "other-quote") return NO_PROBLEMS;
   const problems: RepairableProblem[] = [];
   if (lexeme.isSingleQuoted) problems.push("single-quotes");
@@ -145,7 +180,7 @@ const reportBrokenValues = (
     const lexeme = lexemes.get(index);
     if (lexeme === undefined) break;
     const isSeparator = lexeme.kind === "=" || lexeme.kind === ";";
-    reportTexts(input, lexeme, isCertain, errors);
+    reportForms(input, lexeme, isCertain, errors);
     const problem = problemOf(lexeme) ?? (isSeparator ? "bad-character" : undefined);
     if (problem !== undefined) {
       errors.push({
@@ -156,14 +191,14 @@ const reportBrokenValues = (
   }
 };
 
-/** For a text that the walk did not read. Its single quotes are not listed. */
-const reportTexts = (
+/** For a value that the walk did not read. Its single quotes are not listed. */
+const reportForms = (
   input: string,
   lexeme: Lexeme,
   isCertain: boolean,
   errors: LocatedError[],
 ): void => {
-  for (const problem of textProblems(input, lexeme)) {
+  for (const problem of formProblems(input, lexeme)) {
     if (problem === "single-quotes") continue;
     errors.push({ ...repairableError(problem, lexeme.startOffset), isCertain });
   }
@@ -231,7 +266,7 @@ const walk = (input: string, lexemes: LexemeList, errors: LocatedError[]): numbe
     }
 
     if (lexeme === undefined) return;
-    for (const problem of textProblems(input, lexeme)) {
+    for (const problem of formProblems(input, lexeme)) {
       repairable(problem, lexeme.startOffset);
     }
   };
@@ -245,7 +280,7 @@ const walk = (input: string, lexemes: LexemeList, errors: LocatedError[]): numbe
   ): number => {
     manual(problem, offset, shown);
     const lexeme = lexemes.get(index);
-    if (lexeme !== undefined) reportTexts(input, lexeme, false, errors);
+    if (lexeme !== undefined) reportForms(input, lexeme, false, errors);
     reportBrokenValues(input, lexemes, index + 1, false, errors);
     return offset;
   };
@@ -267,8 +302,18 @@ const walk = (input: string, lexemes: LexemeList, errors: LocatedError[]): numbe
         manual("mixed-separators", startOffset);
         hasManual = true;
       }
+      if (next.doubt === "beside-number") {
+        manual("unclear-comma", startOffset);
+        hasManual = true;
+      }
       reportFixes(next, index);
-      if (problem !== undefined) manual(problem, startOffset, wordRange(lexeme));
+      if (lexeme.problem === "unquoted-name" && next.expect === "colon") {
+        // Behind a semicolon it may be code, and no repair takes it.
+        const report = lexemes.kindAt(index - 1) === ";" ? manual : repairable;
+        report("unquoted-name", startOffset, wordRange(lexeme));
+      } else if (problem !== undefined) {
+        manual(problem, startOffset, wordRange(lexeme));
+      }
       if (lexeme.isEndUnknown) {
         reportBrokenValues(input, lexemes, index + 1, false, errors);
         return startOffset;

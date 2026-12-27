@@ -6,6 +6,13 @@
  */
 import { MAX_DIAGNOSTICS } from "../../domain/diagnostics";
 import {
+  BYTE_ORDER_MARK,
+  findCodeFence,
+  isBareName,
+  isNumberForm,
+  NON_BREAKING_SPACE,
+} from "./looseForms";
+import {
   createMarkReader,
   endOfComment,
   endOfString,
@@ -16,8 +23,9 @@ import { readText } from "./textChanges";
 
 export const MAX_REPAIR_DEPTH = 100_000;
 /**
- * A change is one fix, one comment, one string in other quotes, or one character
- * in a string that needs an escape. However the input is read, it needs as many
+ * A change is one fix, one comment, one string in other quotes, one character in a
+ * string that needs an escape, one name or number in another form, or one mark or
+ * non-breaking space around the values. However the input is read, it needs as many
  * fixes: one for each place between two values, and the same number of closers.
  */
 export const MAX_REPAIR_CHANGES = 1_000_000;
@@ -39,6 +47,9 @@ const isWhitespace = (code: number): boolean =>
 const WORD_CHARS = /[\w$+\-.]|\P{ASCII}/u;
 const STRUCTURE = "{}[]:,\"'/";
 
+const isNameBetween = (input: string, start: number, end: number): boolean =>
+  start >= 0 && isBareName(input.slice(start, end));
+
 export const findRepairLimitBreach = (input: string): RepairLimitBreach | null => {
   /** The open containers: 1 for an object, 0 for a list. */
   const open: (0 | 1)[] = [];
@@ -47,7 +58,11 @@ export const findRepairLimitBreach = (input: string): RepairLimitBreach | null =
   let errorPrefixEnd = -1;
   let last: Last = "other";
   let offset = 0;
+  /** Where the last word starts and ends, when nothing came behind it yet. */
+  let wordStart = -1;
+  let wordEnd = -1;
   const endOfMarked = createMarkReader(input);
+  const fence = findCodeFence(input);
 
   const change = (): void => {
     changes += 1;
@@ -80,12 +95,22 @@ export const findRepairLimitBreach = (input: string): RepairLimitBreach | null =
     const char = input.charAt(offset);
     let next = offset + 1;
 
-    if (isWhitespace(input.charCodeAt(offset))) {
+    const isFence = offset === fence.openStart || offset === fence.closeStart;
+    if (!isFence && isWhitespace(input.charCodeAt(offset))) {
       offset = next;
       continue;
     }
 
-    if (char === '"' || char === "'") {
+    const isSpace = char === NON_BREAKING_SPACE;
+    const lastWordStart = wordStart;
+    if (!isSpace) wordStart = -1;
+
+    if (isFence) {
+      change();
+      next = offset === fence.openStart ? fence.openEnd : fence.closeEnd;
+    } else if (isSpace || (offset === 0 && char === BYTE_ORDER_MARK)) {
+      change();
+    } else if (char === '"' || char === "'") {
       value();
       if (char === "'") change();
       const end = endOfString(input, offset);
@@ -102,6 +127,7 @@ export const findRepairLimitBreach = (input: string): RepairLimitBreach | null =
     } else if (char === ";" || char === "=") {
       // Read as the comma or colon that it stands for.
       change();
+      if (char === "=" && isNameBetween(input, lastWordStart, wordEnd)) change();
       last = char === ";" ? "comma" : "other";
       if (input.startsWith("=>", offset)) next += 1;
     } else if (char === "{" || char === "[") {
@@ -117,18 +143,24 @@ export const findRepairLimitBreach = (input: string): RepairLimitBreach | null =
       if (last !== "value") change();
       last = "comma";
     } else if (char === ":") {
+      if (isNameBetween(input, lastWordStart, wordEnd)) change();
       last = "other";
     } else if (WORD_CHARS.test(char)) {
       value();
       while (
         next < input.length &&
         !isWhitespace(input.charCodeAt(next)) &&
+        input.charAt(next) !== NON_BREAKING_SPACE &&
         !STRUCTURE.includes(input.charAt(next)) &&
         !isQuoteMark(input.charAt(next)) &&
         WORD_CHARS.test(input.charAt(next))
       ) {
         next += 1;
       }
+      wordStart = offset;
+      wordEnd = next;
+      // Most numbers start with a digit, so few words are cut out of the input.
+      if ("+-.".includes(char) && isNumberForm(input.slice(offset, next))) change();
     } else {
       change();
       last = "value";

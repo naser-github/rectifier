@@ -31,8 +31,8 @@ describe("the 60 broken JSON cases", () => {
       brokenJsonCases.filter((row) => row.outcome === outcome).length;
 
     expect({ safe: count("safe"), manual: count("manual") }).toEqual({
-      safe: 16,
-      manual: 44,
+      safe: 24,
+      manual: 36,
     });
   });
 

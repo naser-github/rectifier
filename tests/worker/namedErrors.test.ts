@@ -459,6 +459,110 @@ describe("text that needs other quotes or an escape", () => {
   });
 });
 
+describe("names, numbers and characters around the JSON", () => {
+  const listed = (text: string) =>
+    parseDiagnostics(text).map(({ message, position, repairState }) => [
+      message,
+      position.offset,
+      repairState,
+    ]);
+  const needs = (name: string) => `The property name "${name}" needs double quotes.`;
+  const NUMBER = "This is not a valid number.";
+  const MARK = "An invisible mark stands before the JSON.";
+  const SPACE = "This is not a normal space.";
+  const UNCLEAR_COMMA = "A comma may be missing here.";
+  const WORD = "This word is not a JSON value.";
+
+  it.each([
+    [
+      "{a:.5,b=+1}",
+      [
+        [needs("a"), 1, "eligible"],
+        [NUMBER, 3, "eligible"],
+        [needs("b"), 6, "eligible"],
+        [COLON, 7, "eligible"],
+        [NUMBER, 8, "eligible"],
+      ],
+    ],
+    [
+      "\ufeff{\u00a0a:1};",
+      [
+        [MARK, 0, "eligible"],
+        [SPACE, 2, "eligible"],
+        [needs("a"), 3, "eligible"],
+        [BAD_CHARACTER, 7, "eligible"],
+      ],
+    ],
+    [
+      "```json\n[1 2]\n```",
+      [
+        [BAD_CHARACTER, 0, "eligible"],
+        ["Missing comma at line 2.", 11, "eligible"],
+        [BAD_CHARACTER, 13, "eligible"],
+      ],
+    ],
+    // The comma may stand for a sum, or split one number.
+    [
+      "[1 +2]",
+      [
+        [UNCLEAR_COMMA, 3, "manual"],
+        [NUMBER, 3, "blocked"],
+      ],
+    ],
+    [
+      "[+1 2, 3 4]",
+      [
+        [NUMBER, 1, "blocked"],
+        [UNCLEAR_COMMA, 4, "manual"],
+        ["Missing comma at line 1.", 9, "blocked"],
+      ],
+    ],
+    ["[1\u00a0,2]", [[SPACE, 2, "manual"]]],
+    [
+      "[1\u00a0234]",
+      [
+        [SPACE, 2, "manual"],
+        ["Missing comma at line 1.", 3, "blocked"],
+      ],
+    ],
+    ["{null:1}", [[needs("null"), 1, "manual"]]],
+    ['{"a":1 b:2}', [[needs("b"), 7, "manual"]]],
+    [
+      '{"a":b:1}',
+      [
+        [WORD, 5, "manual"],
+        ["Expected a comma or a closing delimiter.", 6, "manual"],
+      ],
+    ],
+    ["[1,\ufeff2]", [[BAD_CHARACTER, 3, "manual"]]],
+    [
+      "```js\n[1]\n```",
+      [
+        [BAD_CHARACTER, 0, "manual"],
+        ["Unexpected content after the end of the JSON.", 6, "manual"],
+        [BAD_CHARACTER, 10, "manual"],
+      ],
+    ],
+  ])("says in %j what a repair can do", (text, expected) => {
+    expect(listed(text)).toEqual(expected);
+  });
+
+  it("explains each of them", () => {
+    const explain = (text: string) => parseDiagnostics(text)[0]?.explanation;
+
+    expect(explain("```\n[1]\n```")).toBe(
+      "Lines with ``` mark code in Markdown. They are not part of the JSON.",
+    );
+    expect(explain("[1];")).toBe("JSON has no semicolon at its end.");
+    expect(explain("[.5]")).toBe(
+      "A JSON number has no plus sign and needs a digit before its dot, as in 0.5.",
+    );
+    expect(explain("[1 .5]")).toBe(
+      "The number beside this place may also be part of a sum or of a longer number.",
+    );
+  });
+});
+
 it("gives every new error an explanation", () => {
   const all = brokenJsonCases.flatMap((row) => parseDiagnostics(row.input));
 

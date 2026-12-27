@@ -16,6 +16,8 @@ export type SyntaxEditType = "insert" | "remove" | "replace";
 export type SyntaxEditKind =
   /** One more comma between two properties, or behind the last one. */
   | "extra-comma"
+  /** One `;` behind the whole document. */
+  | "final-semicolon"
   /** Between two values, or at the end of the input. */
   | "missing-closing-delimiter"
   | "missing-colon"
@@ -27,8 +29,26 @@ export type SyntaxEditKind =
   | "wrong-colon"
   /** `;` to `,`. */
   | "wrong-comma"
+  | FormChangeKind
+  | OuterChangeKind
   | StructureChangeKind
   | TextChangeKind;
+
+/** Another way to write one name or number. */
+export type FormChangeKind =
+  /** `.5` to `0.5`, or `+1` to `1`. Every digit stays. */
+  | "number-form"
+  /** `{a:1}` to `{"a":1}`. */
+  | "unquoted-name";
+
+/** Characters around the values that hold no data. */
+export type OuterChangeKind =
+  /** An invisible mark at the start of the input. */
+  | "byte-order-mark"
+  /** A line of Markdown that marks the whole input as code. */
+  | "code-fence"
+  /** U+00A0 to a normal space. */
+  | "non-breaking-space";
 
 /** Changes to one text and its quotes. Its decoded characters stay the same. */
 export type TextChangeKind =

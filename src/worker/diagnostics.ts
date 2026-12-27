@@ -79,6 +79,16 @@ const ERROR_TEXTS: Readonly<Record<ManualProblem | RepairableProblem, ErrorText>
     "This word is not a JSON value.",
     "Text must be in double quotes. Only true, false and null go without them.",
   ),
+  "byte-order-mark": text(
+    "invalid-character",
+    "An invisible mark stands before the JSON.",
+    "Some programs write a byte order mark at the start of a file. JSON does not take it.",
+  ),
+  "code-fence": text(
+    "invalid-character",
+    "This character is not valid here.",
+    "Lines with ``` mark code in Markdown. They are not part of the JSON.",
+  ),
   "colon-expected": text(
     "missing-colon",
     colonMessage,
@@ -108,6 +118,11 @@ const ERROR_TEXTS: Readonly<Record<ManualProblem | RepairableProblem, ErrorText>
     "value-expected",
     "This comma has nothing before it.",
     "A comma only goes between two values or two properties.",
+  ),
+  "final-semicolon": text(
+    "invalid-character",
+    "This character is not valid here.",
+    "JSON has no semicolon at its end.",
   ),
   "inner-quote": text(
     "invalid-string",
@@ -149,6 +164,16 @@ const ERROR_TEXTS: Readonly<Record<ManualProblem | RepairableProblem, ErrorText>
     ({ word }) => `JSON has no ${word ?? ""}.`,
     "Use null, a number, or text in double quotes instead.",
   ),
+  "non-breaking-space": text(
+    "invalid-character",
+    "This is not a normal space.",
+    "It is a non-breaking space, often copied from a web page. JSON does not take it.",
+  ),
+  "number-form": text(
+    "invalid-number",
+    "This is not a valid number.",
+    "A JSON number has no plus sign and needs a digit before its dot, as in 0.5.",
+  ),
   "object-not-closed": text(
     "missing-closing-delimiter",
     "This object is missing a closing brace.",
@@ -173,6 +198,16 @@ const ERROR_TEXTS: Readonly<Record<ManualProblem | RepairableProblem, ErrorText>
     "trailing-comma",
     "Trailing comma is not allowed in JSON.",
     "No comma may follow the last value of an object or array.",
+  ),
+  "unclear-comma": text(
+    "missing-comma",
+    "A comma may be missing here.",
+    "The number beside this place may also be part of a sum or of a longer number.",
+  ),
+  "unclear-space": text(
+    "invalid-character",
+    "This is not a normal space.",
+    "It is a non-breaking space. A comma, a value or a part of a number may be missing here.",
   ),
   "unclosed-array": text(
     "missing-closing-delimiter",

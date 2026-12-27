@@ -1,11 +1,19 @@
 /**
  * Reads the tokens of an input as a list of values and structure characters. The
- * grammar in `grammar.ts` then finds the fixes for it. What a text needs does not
- * depend on the structure, so `textRepairs` in `rules.ts` finds that.
+ * grammar in `grammar.ts` then finds the fixes for it. What a text, a name or a number
+ * needs does not depend on the structure, so `localRepairs` in `rules.ts` finds that.
  */
 import type { Lexeme, LexemeKind, LexemeList, LexemeProblem } from "./lexemes";
 import { createLexemeStore } from "./lexemes";
-import { CODE_FENCE, isLineBreak, isQuoteMark } from "./textBounds";
+import type { OuterPart } from "./looseForms";
+import {
+  BYTE_ORDER_MARK,
+  CODE_FENCE,
+  isBareName,
+  isNumberForm,
+  NON_BREAKING_SPACE,
+} from "./looseForms";
+import { isLineBreak, isQuoteMark } from "./textBounds";
 import { mayBeSeveralTexts, readText } from "./textChanges";
 import type { RepairToken } from "./tokenizer";
 
@@ -64,16 +72,70 @@ export function readLexemes(
     });
   };
 
+  const { outerParts } = lexemes;
+  /** How many of the outer parts have been compared with what follows them. */
+  let checkedParts = 0;
+  /** The last lexeme is a word, and only a colon behind it can make it a name. */
+  let isWordOpen = false;
+
+  /** Whether everything in front of this lexeme can stay in a repair. */
+  const closeGap = (kind: LexemeKind | undefined): boolean => {
+    let isSound = true;
+    if (isWordOpen) {
+      isWordOpen = false;
+      const word = present(lastLexeme());
+      const isName =
+        (kind === ":" || kind === "=") &&
+        isBareName(input.slice(word.startOffset, word.endOffset));
+      if (isName) lexemes.replaceLast({ ...word, problem: "unquoted-name" });
+      else isSound = false;
+    }
+    if (checkedParts < outerParts.length) {
+      if (!isClearSpace(lexemes.kindAt(lexemes.length - 1), kind)) {
+        for (let index = checkedParts; index < outerParts.length; index += 1) {
+          const part = present(outerParts[index]);
+          if (part.kind !== "non-breaking-space") continue;
+          outerParts[index] = { ...part, isClear: false };
+          isSound = false;
+        }
+      }
+      checkedParts = outerParts.length;
+    }
+    return isSound;
+  };
+
   const rest = tokens[Symbol.iterator]() as Iterator<RepairToken, undefined>;
   for (let read = rest.next(); read.done !== true; read = rest.next()) {
     const token = read.value;
 
+    if (token.kind === "unknown") {
+      const kind = outerKind(token);
+      const last = kind === "non-breaking-space" ? lastLexeme() : undefined;
+      // In "undefined\u00a0" the space belongs to the broken word.
+      const isPartOfWord =
+        keepsProblems &&
+        last?.endOffset === token.startOffset &&
+        !last.isString &&
+        last.problem !== undefined &&
+        last.problem !== "number-form" &&
+        !isWordOpen;
+      if (kind !== null && !isPartOfWord) {
+        const { endOffset, startOffset } = token;
+        outerParts.push({ endOffset, isClear: true, kind, startOffset });
+        continue;
+      }
+    }
+    if ((isWordOpen || checkedParts < outerParts.length) && !closeGap(kindOf(token))) {
+      if (!keepsProblems) return null;
+    }
+
     if (token.kind !== "syntax") {
       const isBroken = token.kind === "invalid" || token.kind === "unknown";
-      if (isBroken && !keepsProblems) {
+      const problem = isBroken ? wordProblem(token.kind, token.source) : null;
+      isWordOpen = problem === "bad-word";
+      if (isBroken && !isWordOpen && problem !== "number-form" && !keepsProblems) {
         return null;
       }
-      const problem = isBroken ? wordProblem(token.kind, token.source) : null;
       addScalar(token.startOffset, token.endOffset, problem);
       continue;
     }
@@ -140,8 +202,43 @@ export function readLexemes(
     if (isClosed) rest.next();
   }
 
-  return lexemes;
+  return closeGap(undefined) || keepsProblems ? lexemes : null;
 }
+
+const kindOf = ({ kind, source }: RepairToken): LexemeKind => {
+  if (kind !== "syntax" || source === '"' || source === "'" || isQuoteMark(source)) {
+    return "value";
+  }
+  return (source === "=>" ? "=" : source) as LexemeKind;
+};
+
+/** What a repair can take out of the input, or null for any other character. */
+const outerKind = ({ source, startOffset }: RepairToken): OuterPart["kind"] | null => {
+  if (source === NON_BREAKING_SPACE) return "non-breaking-space";
+  if (source === BYTE_ORDER_MARK && startOffset === 0) return "byte-order-mark";
+  // The lines of a complete fence hold their line break. A lone mark does not.
+  return source.length > CODE_FENCE.length ? "code-fence" : null;
+};
+
+const isSeparator = (kind: LexemeKind | undefined): boolean =>
+  kind === "," || kind === ";";
+
+/**
+ * Whether a non-breaking space between these two is only a space. `1\u00a0234` may
+ * be one number, and beside a comma or in an empty container a value may be lost.
+ */
+const isClearSpace = (
+  before: LexemeKind | undefined,
+  after: LexemeKind | undefined,
+): boolean => {
+  if (isSeparator(before) || isSeparator(after)) return false;
+  const isOpener = before === "{" || before === "[";
+  if (after === "}" || after === "]") return !isOpener;
+  const isValue = after === "value" || after === "{" || after === "[";
+  return (
+    !isValue || isOpener || before === undefined || before === ":" || before === "="
+  );
+};
 
 /**
  * A text in double quotes is one text, except where a text in other quotes stands
@@ -171,6 +268,8 @@ const joinedProblem = (
   second: LexemeProblem | null,
 ): LexemeProblem => {
   if (first === "python-word" || first === "no-such-word") return "bad-word";
+  // With more characters it is no longer a number that a repair takes.
+  if ((first ?? second) === "number-form") return "bad-number";
   return first ?? (second === null || second === "other-quote" ? "bad-word" : second);
 };
 
@@ -212,6 +311,7 @@ const wordProblem = (kind: "invalid" | "unknown", source: string): LexemeProblem
   }
   if (PYTHON_WORDS.has(source)) return "python-word";
   if (MISSING_WORDS.has(source)) return "no-such-word";
+  if (isNumberForm(source)) return "number-form";
   return /^[-+.\d]/u.test(source) ? "bad-number" : "bad-word";
 };
 

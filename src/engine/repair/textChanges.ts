@@ -4,6 +4,7 @@
  * and the error list all read a text here, so they count the same changes.
  */
 import type { TextChangeKind } from "../../domain/repair";
+import { isNumberForm } from "./looseForms";
 import { isLineBreak, isQuoteMark } from "./textBounds";
 import { isPlainValue } from "./tokenizer";
 
@@ -142,7 +143,8 @@ const holdsOnlyValues = (input: string, start: number, end: number): boolean => 
     }
     let wordEnd = offset + 1;
     while (wordEnd < end && !isBetweenWords(wordEnd)) wordEnd += 1;
-    if (!isPlainValue(input.slice(offset, wordEnd))) return false;
+    const word = input.slice(offset, wordEnd);
+    if (!isPlainValue(word) && !isNumberForm(word)) return false;
     offset = wordEnd;
   }
   return true;

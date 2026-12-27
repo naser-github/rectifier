@@ -85,11 +85,16 @@ const gapLabel = (text: string, from: number, to: number): string => {
   return `… ${String(count)} ${unit}${count === 1 ? "" : "s"} unchanged …`;
 };
 
-/** Makes changed spaces, tabs and line breaks visible. */
+const SHOWN_SPACES: Readonly<Record<string, string>> = {
+  "\t": "⇥",
+  " ": "␠",
+  "\u00a0": "⍽",
+  "\ufeff": "[BOM]",
+};
+
+/** Makes changed spaces, tabs, line breaks and invisible marks visible. */
 export const showWhitespace = (text: string): string =>
-  text.replace(/\r\n|[\r\n\t ]/g, (found) =>
-    found === " " ? "␠" : found === "\t" ? "⇥" : "↵\n",
-  );
+  text.replace(/\r\n|[\r\n\t \u00a0\ufeff]/g, (found) => SHOWN_SPACES[found] ?? "↵\n");
 
 interface Range {
   readonly start: number;

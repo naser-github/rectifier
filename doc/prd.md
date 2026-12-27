@@ -577,13 +577,18 @@ Safe repairs may include:
 - Adding double quotes around a bare property name: `{name:"John"}`. The name
   starts with a letter, `_`, or `$`, holds only letters, digits, `_`, `$`, and
   `-`, and has its colon or `=`. A name that can also be a value, such as `null`
-  or `True`, stays manual.
+  or `True`, stays manual. So does a bare name without its comma in front of it,
+  because in `{"size":10 px:2}` it may belong to the value, and one behind a
+  semicolon, because `{a:1;b:2}` may be code.
 - Writing `.5` as `0.5`, `-.5` as `-0.5`, and `+1` as `1`, with every digit kept.
-  No other number changes. This is never combined with a missing comma beside
-  the number.
+  No other number changes, so `+.5` stays manual. This is never combined with a
+  missing comma beside the number.
 - Removing a byte order mark, one final `;`, or a Markdown code fence around the
   JSON, and replacing a non-breaking space outside text with a space. A
-  non-breaking space between two values or next to a comma stays manual.
+  non-breaking space between two values, next to a comma or semicolon, or alone
+  in empty brackets or braces stays manual. The opening line of the fence is
+  ```` ``` ```` or ```` ```json ````, the closing line is ```` ``` ````, and
+  nothing else stands around them.
 - Correcting other syntax characters only when the user's data remains
   unchanged.
 
@@ -617,6 +622,7 @@ intended meaning is unclear:
 | A list with commas and semicolons         | `[1,5;2,5]`                       |
 | Numbers that are unclear                  | `5.`, `01`, `0x1F`, `1,000`       |
 | A changed number beside a missing comma   | `[1 +2]`, `["x" +1]`              |
+| A bare name without a comma before it     | `{"a":1 b:2}`, `{a:1;b:2}`        |
 | Unknown escapes                           | `"\q"`                            |
 | Quotes inside text                        | `"say "hi" now"`                  |
 | A missing opening quote                   | `{"a": x"}`, `{name": 1}`         |

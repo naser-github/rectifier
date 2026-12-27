@@ -7,6 +7,8 @@
  * `EXPECTED_EDITS`, and its forged repairs to `repairVerifier.test.ts`.
  */
 import type {
+  FormChangeKind,
+  OuterChangeKind,
   StructureChangeKind,
   SyntaxEdit,
   SyntaxEditKind,
@@ -14,7 +16,7 @@ import type {
 } from "../../domain/repair";
 import { isScalar } from "./editChecks";
 import type { SourcePiece } from "./sourceReader";
-import { createSourceReader } from "./sourceReader";
+import { createOriginalReader } from "./sourceReader";
 
 type ExpectedEdit = Pick<SyntaxEdit, "endOffset" | "replacement" | "startOffset">;
 
@@ -33,7 +35,7 @@ interface Outline {
 const LAST_PIECES = 4;
 
 const readOutline = (text: string): Outline => {
-  const readPiece = createSourceReader(text);
+  const readPiece = createOriginalReader(text);
   const last: SourcePiece[] = [];
   let first: SourcePiece | undefined;
   let count = 0;
@@ -55,9 +57,16 @@ const readOutline = (text: string): Outline => {
   return { count, depth, first, isOneDocument, last };
 };
 
-/** Two scalars that touch may be one broken value. */
+/**
+ * Two scalars that touch may be one broken value, and `1 +2` may be a sum. A change
+ * never writes something between them then.
+ */
 const areApart = (first: SourcePiece, second: SourcePiece): boolean =>
-  isScalar(first) && isScalar(second) && first.endOffset < second.startOffset;
+  isScalar(first) &&
+  isScalar(second) &&
+  first.kind !== "loose-number" &&
+  second.kind !== "loose-number" &&
+  first.endOffset < second.startOffset;
 
 const insert = (offset: number, replacement: string): ExpectedEdit => ({
   endOffset: offset,
@@ -125,12 +134,19 @@ const EXPECTED_EDITS: Readonly<
 };
 
 /** They change no structure, so they may stand beside a structure change. */
-const COMPANIONS: ReadonlySet<SyntaxEditKind> = new Set<TextChangeKind>([
+const COMPANIONS: ReadonlySet<SyntaxEditKind> = new Set<
+  FormChangeKind | OuterChangeKind | TextChangeKind
+>([
+  "byte-order-mark",
+  "code-fence",
   "control-character",
   "escaped-single-quote",
+  "non-breaking-space",
+  "number-form",
   "other-quote-delimiters",
   "single-quote-delimiters",
   "unescaped-double-quote",
+  "unquoted-name",
 ]);
 
 const isStructureChangeKind = (

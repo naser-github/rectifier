@@ -71,7 +71,16 @@ function Pane({
   );
 }
 
+/** A symbol for one of these says little in a sentence. */
+const CHARACTER_NAMES: Readonly<Record<string, string>> = {
+  " ": "a space",
+  "\u00a0": "a non-breaking space",
+  "\ufeff": "a byte order mark",
+};
+
 const clip = (text: string): ReactNode => {
+  const name = CHARACTER_NAMES[text];
+  if (name !== undefined) return name;
   const shown = showWhitespace(text.slice(0, LISTED_TEXT_LENGTH)).replaceAll("\n", "");
   return (
     <code className="font-code">

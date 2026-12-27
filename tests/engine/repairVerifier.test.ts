@@ -15,14 +15,19 @@ import { verifyRepairCandidate } from "../../src/engine/repair/verifyCandidate";
 
 // An object, so that a new kind cannot be forgotten here.
 const ALL_KINDS = Object.keys({
+  "byte-order-mark": true,
+  "code-fence": true,
   "control-character": true,
   "escaped-single-quote": true,
   "extra-comma": true,
+  "final-semicolon": true,
   "last-values-to-array": true,
   "missing-closing-delimiter": true,
   "missing-colon": true,
   "missing-comma": true,
   "missing-inner-delimiter": true,
+  "non-breaking-space": true,
+  "number-form": true,
   "object-and-value-to-array": true,
   "pair-to-array": true,
   "other-quote-delimiters": true,
@@ -30,6 +35,7 @@ const ALL_KINDS = Object.keys({
   "single-quote-delimiters": true,
   "trailing-comma": true,
   "unescaped-double-quote": true,
+  "unquoted-name": true,
   "wrong-colon": true,
   "wrong-comma": true,
 } satisfies Record<SyntaxEditKind, true>) as readonly SyntaxEditKind[];
@@ -315,6 +321,207 @@ const FORGED: readonly (readonly [
   ],
   ["a closer before the last space", "[1 ", "[1] ", [[2, 2, "]"]]],
 
+  // Names without quotes
+  ["a renamed property", "{a:1}", '{"b":1}', [[1, 2, '"b"']]],
+  ["a longer name", "{a:1}", '{"a ":1}', [[1, 2, '"a "']]],
+  ["a name that can be null", "{null:1}", '{"null":1}', [[1, 5, '"null"']]],
+  ["a name that can be a Python word", "{True:1}", '{"True":1}', [[1, 5, '"True"']]],
+  ["a name that can be no number", "{NaN:1}", '{"NaN":1}', [[1, 4, '"NaN"']]],
+  ["a number as a name", "{1:2}", '{"1":2}', [[1, 2, '"1"']]],
+  ["two words as a name", "{a b:1}", '{"a b":1}', [[1, 4, '"a b"']]],
+  ["a path as a name", "{a.b:1}", '{"a.b":1}', [[1, 4, '"a.b"']]],
+  ["a word as a text", '{"a":John}', '{"a":"John"}', [[5, 9, '"John"']]],
+  ["a name as a text", "[a:1]", '["a",1]', [[1, 3, '"a",']]],
+  [
+    "a name as a text, one by one",
+    "[a:1]",
+    '["a",1]',
+    [
+      [1, 2, '"a"'],
+      [2, 3, ","],
+    ],
+  ],
+  [
+    "a name without its colon",
+    "{a 1}",
+    '{"a": 1}',
+    [
+      [1, 2, '"a"'],
+      [2, 2, ":"],
+    ],
+  ],
+  [
+    "a name without its comma",
+    '{"a":1 b:2}',
+    '{"a":1, "b":2}',
+    [
+      [6, 6, ","],
+      [7, 8, '"b"'],
+    ],
+  ],
+  [
+    "a name behind a semicolon",
+    '{"a":1;b:2}',
+    '{"a":1,"b":2}',
+    [
+      [6, 7, ","],
+      [7, 8, '"b"'],
+    ],
+  ],
+
+  // Numbers in another form
+  ["a number with another sign", "[+1]", "[-1]", [[1, 3, "-1"]]],
+  ["a number with another form", "[+1]", "[1.0]", [[1, 3, "1.0"]]],
+  ["a number that lost its dot", "[.5]", "[5]", [[1, 3, "5"]]],
+  ["a number with one more digit", "[.5]", "[0.50]", [[1, 3, "0.50"]]],
+  ["a rounded number", "[+0.10000000000000000001]", "[0.1]", [[1, 24, "0.1"]]],
+  ["a loose number that becomes a text", "[+1]", '["1"]', [[1, 3, '"1"']]],
+  ["a number without its last digits", "[5.]", "[5]", [[1, 3, "5"]]],
+  ["a number with new last digits", "[5.]", "[5.0]", [[1, 3, "5.0"]]],
+  ["a number that lost a zero", "[01]", "[1]", [[1, 3, "1"]]],
+  ["a number that lost a zero and a plus", "[+01]", "[1]", [[1, 4, "1"]]],
+  ["a number with two signs", "[+-1]", "[-1]", [[1, 4, "-1"]]],
+  ["a number with a plus and no first digit", "[+.5]", "[0.5]", [[1, 4, "0.5"]]],
+  ...(
+    [
+      ["a sum of two numbers", "[1 +2]", "[1, 2]", 2, 3, 5, "2"],
+      ["a sum with a text", '["x" +1]', '["x", 1]', 4, 5, 7, "1"],
+      ["a sum with a list", "[[1] +2]", "[[1], 2]", 4, 5, 7, "2"],
+      ["one number in two parts", "[1 .5]", "[1, 0.5]", 2, 3, 5, "0.5"],
+    ] as const
+  ).map(
+    ([name, original, repaired, comma, start, end, written]) =>
+      [
+        name,
+        original,
+        repaired,
+        [
+          [comma, comma, ","],
+          [start, end, written],
+        ],
+      ] as const,
+  ),
+  [
+    "a comma behind a loose number",
+    "[+1 2]",
+    "[1, 2]",
+    [
+      [1, 3, "1"],
+      [3, 3, ","],
+    ],
+  ],
+  [
+    "a sum as a pair",
+    '"a" +1',
+    '{"a": 1}',
+    [
+      [0, 0, "{"],
+      [3, 3, ":"],
+      [4, 6, "1"],
+      [6, 6, "}"],
+    ],
+  ],
+
+  // Characters around the values
+  ["a mark that is not at the start", " \ufeff[1]", " [1]", [[1, 2, ""]]],
+  ["a mark at the end", "[1]\ufeff", "[1]", [[3, 4, ""]]],
+  ["a mark inside a text", '["\ufeffa"]', '["a"]', [[2, 3, ""]]],
+  ["a removed space at the start", " [1]", "[1]", [[0, 1, ""]]],
+  ["a removed non-breaking space", "[\u00a01]", "[1]", [[1, 2, ""]]],
+  ["a non-breaking space as a line break", "[\u00a01]", "[\n1]", [[1, 2, "\n"]]],
+  ["a non-breaking space in a text", '["a\u00a0b"]', '["a b"]', [[3, 4, " "]]],
+  ["another wide space", "[\u20071]", "[ 1]", [[1, 2, " "]]],
+  ["two parts of a number joined", "[1\u00a0234]", "[1234]", [[2, 3, ""]]],
+  ["two parts of a number as two", "[1\u00a0234]", "[1, 234]", [[2, 3, ", "]]],
+  [
+    "two parts of a number as two, one by one",
+    "[1\u00a0234]",
+    "[1, 234]",
+    [
+      [2, 2, ","],
+      [2, 3, " "],
+    ],
+  ],
+  [
+    "a lost value behind a comma",
+    "[1,\u00a0]",
+    "[1 ]",
+    [
+      [2, 3, ""],
+      [3, 4, " "],
+    ],
+  ],
+  ["a space behind a comma", "[1,\u00a02]", "[1, 2]", [[3, 4, " "]]],
+  ["a space before a comma", "[1\u00a0,2]", "[1 ,2]", [[2, 3, " "]]],
+  ["a lost value in a list", "[\u00a0]", "[ ]", [[1, 2, " "]]],
+  ["a lost property", "{\u00a0}", "{ }", [[1, 2, " "]]],
+  [
+    "a colon at a non-breaking space",
+    '{"a"\u00a01}',
+    '{"a": 1}',
+    [
+      [4, 4, ":"],
+      [4, 5, " "],
+    ],
+  ],
+  ["two semicolons at the end", "[1];;", "[1]", [[3, 5, ""]]],
+  [
+    "two semicolons at the end, one by one",
+    "[1];;",
+    "[1]",
+    [
+      [3, 4, ""],
+      [4, 5, ""],
+    ],
+  ],
+  ["a semicolon at the end of an object", '{"a":1;}', '{"a":1}', [[6, 7, ""]]],
+  ["a second value behind a semicolon", "1;2", "1", [[1, 3, ""]]],
+  [
+    "a fence of another language",
+    "```js\n[1]\n```",
+    "[1]",
+    [
+      [0, 6, ""],
+      [9, 13, ""],
+    ],
+  ],
+  [
+    "a fence with text on its first line",
+    "```json 5\n[1]\n```",
+    "[1]",
+    [
+      [0, 10, ""],
+      [13, 17, ""],
+    ],
+  ],
+  [
+    "a fence with text behind it",
+    "```\n[1]\n```x",
+    "[1]",
+    [
+      [0, 4, ""],
+      [7, 12, ""],
+    ],
+  ],
+  [
+    "a fence with text before it",
+    "x\n```\n[1]\n```",
+    "[1]",
+    [
+      [0, 6, ""],
+      [9, 13, ""],
+    ],
+  ],
+  [
+    "a fence that takes brackets with it",
+    "```\n[1]\n```",
+    "1",
+    [
+      [0, 5, ""],
+      [6, 11, ""],
+    ],
+  ],
+
   // The closed list of structure changes, used where it does not belong
   [
     "a pair without a text",
@@ -365,6 +572,16 @@ const FORGED: readonly (readonly [
       [3, 3, ","],
       [5, 5, ","],
       [7, 7, "]"],
+    ],
+  ],
+  [
+    "last values that may be a sum",
+    '{"a":1 +2}',
+    '{"a":[1, 2]}',
+    [
+      [5, 5, "["],
+      [6, 6, ","],
+      [7, 9, "2]"],
     ],
   ],
   [
@@ -449,6 +666,8 @@ describe("forged repairs", () => {
         expect(verify(original, edits).result, JSON.stringify(edits)).toBe("rejected");
       }
     },
+    // Up to 300,000 claims for one repair.
+    30_000,
   );
 });
 
@@ -544,6 +763,12 @@ const FORGED_TEXTS: readonly (readonly [
   ["two texts in backticks", "[`a' 'b`]", `["a' 'b"]`, quotes(1, 8, other)],
   ["two curly texts in single quotes", "['a”,“b']", '["a”,“b"]', quotes(1, 8, single)],
   ["two apostrophes beside a comma", "['a’, ‘b']", '["a’, ‘b"]', quotes(1, 9, single)],
+  [
+    "two texts and a number with a plus",
+    `['a" +1 "b']`,
+    `["a\\" +1 \\"b"]`,
+    quotes(1, 11, single, escapeQuote(3), escapeQuote(8)),
+  ],
   [
     "a normal text that may be two, behind another one",
     `['a'  "b“,'c"]`,
@@ -790,6 +1015,49 @@ describe("a genuine repair", () => {
     ],
     ["[“a”]", [[[other], [other]]]],
     ["{`a` 1}", [[[other], [other], ["missing-colon"]]]],
+    ["{a:1}", [[["unquoted-name"]]]],
+    [
+      "{a=1,,b\u00a0:2",
+      [
+        [
+          ["unquoted-name"],
+          ["wrong-colon"],
+          ["extra-comma"],
+          ["unquoted-name"],
+          ["non-breaking-space"],
+          ["missing-closing-delimiter"],
+        ],
+      ],
+    ],
+    [
+      "{x:{a:1,b:2}",
+      [
+        [
+          ["unquoted-name"],
+          ["unquoted-name"],
+          ["unquoted-name"],
+          ["missing-closing-delimiter"],
+        ],
+        [
+          ["unquoted-name"],
+          ["unquoted-name"],
+          ["missing-closing-delimiter"],
+          ["unquoted-name"],
+        ],
+      ],
+    ],
+    ["\ufeff[1];", [[["byte-order-mark"], ["final-semicolon"]]]],
+    ["[\u00a01]", [[["non-breaking-space"]]]],
+    ["```json\n[1]\n```", [[["code-fence"], ["code-fence"]]]],
+    [
+      '\ufeff"a" 1',
+      (["pair-to-object", "pair-to-array"] as const).map((pair) => [
+        ["byte-order-mark"],
+        [pair],
+        [pair],
+        [pair],
+      ]),
+    ],
   ];
   const REWRITTEN: Inputs = [
     ['["a\tb"]', [[["control-character"]]]],
@@ -797,6 +1065,10 @@ describe("a genuine repair", () => {
     [`['a\\'b']`, [[[single], ["escaped-single-quote"], [single]]]],
     ['[‘a"b’]', [[[other], ["unescaped-double-quote"], [other]]]],
     ['["\t" 1]', [[["control-character"], ["missing-comma"]]]],
+    ["[.5]", [[["number-form"]]]],
+    ["[-.5]", [[["number-form"]]]],
+    ["[+1.50e+3]", [[["number-form"]]]],
+    ["{a:+1", [[["unquoted-name"], ["number-form"], ["missing-closing-delimiter"]]]],
     [
       '"\t" 1',
       (["pair-to-object", "pair-to-array"] as const).map((pair) => [

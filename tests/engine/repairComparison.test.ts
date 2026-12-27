@@ -125,8 +125,6 @@ const MALFORMED = [
   "1.2.3",
   "1.",
   "1e",
-  "+1",
-  ".5",
   "-",
   "NaN",
   "nullx",
@@ -145,15 +143,19 @@ const CONTEXTS: readonly (readonly [string, (value: string) => string])[] = [
   ["beside single quotes", (v) => `{'a':${v}}`],
 ];
 
+const expectOneToken = (value: string): void => {
+  const kind = value === "@" ? "unknown" : "invalid";
+
+  for (const [, build] of CONTEXTS) {
+    expect(tokenizeRepairInput(build(value))).toContainEqual(
+      expect.objectContaining({ kind, source: value }),
+    );
+  }
+};
+
 describe.each(MALFORMED)("malformed token %s", (value) => {
   it("is one protected token", () => {
-    const kind = value === "@" ? "unknown" : "invalid";
-
-    for (const [, build] of CONTEXTS) {
-      expect(tokenizeRepairInput(build(value))).toContainEqual(
-        expect.objectContaining({ kind, source: value }),
-      );
-    }
+    expectOneToken(value);
   });
 
   it.each(CONTEXTS)("is not eligible: %s", (_name, build) => {
@@ -170,6 +172,44 @@ describe.each(MALFORMED)("malformed token %s", (value) => {
   it.each(CONTEXTS)("is manual: %s", (_name, build) => {
     expect(analyzeJsonRepair(build(value)).kind).toBe("manual");
     expect(createSyntaxRepairCandidates(build(value))).toHaveLength(0);
+  });
+});
+
+describe.each([
+  ["+1", "1"],
+  [".5", "0.5"],
+])("number in another form %s", (value, written) => {
+  const repaired: Readonly<Record<string, string | undefined>> = {
+    array: `[${written}]`,
+    "beside a missing closer": `[${written}]`,
+    "beside a missing colon": `{"a": ${written}}`,
+    // The comma may stand for a sum, or split one number.
+    "beside a missing comma": undefined,
+    "beside a trailing comma": `{"a":${written}}`,
+    "beside single quotes": `{"a":${written}}`,
+    "object value": `{"a":${written}}`,
+  };
+
+  it("is one protected token", () => {
+    expectOneToken(value);
+  });
+
+  it.each(CONTEXTS)("is safe, except beside a missing comma: %s", (name, build) => {
+    const input = build(value);
+    const expected = repaired[name];
+    const analysis = analyzeJsonRepair(input);
+
+    expect(Object.keys(repaired)).toContain(name);
+    expect(analysis.kind).toBe(expected === undefined ? "manual" : "safe");
+    expect(analysis.kind === "safe" ? analysis.candidate.repairedText : undefined).toBe(
+      expected,
+    );
+    for (const diagnosticCode of DIAGNOSTIC_CODES) {
+      expect(
+        classifyRepairEligibility({ diagnosticCode, input }).isEligible,
+        diagnosticCode,
+      ).toBe(expected !== undefined);
+    }
   });
 });
 

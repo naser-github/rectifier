@@ -114,6 +114,22 @@ describe("RepairDiff marks", () => {
     expect(texts(pane("Proposed result"), "ins")).toEqual(["↵\n␠"]);
   });
 
+  it("shows invisible characters as symbols, and names them in the list", () => {
+    render(
+      <RepairDiff
+        input={"\ufeff[\u00a01]"}
+        edits={[edit(0, 1, ""), edit(2, 3, " ")]}
+      />,
+    );
+
+    expect(texts(pane("Original input"), "del")).toEqual(["[BOM]", "⍽"]);
+    expect(texts(pane("Proposed result"), "ins")).toEqual(["␠"]);
+    expect(screen.getAllByRole("listitem").map((item) => item.textContent)).toEqual([
+      "Removed a byte order mark at line 1, column 1",
+      "Replaced a non-breaking space with a space at line 1, column 3",
+    ]);
+  });
+
   it("lists the changes in words and by position", () => {
     render(
       <RepairDiff

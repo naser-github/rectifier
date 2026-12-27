@@ -21,12 +21,18 @@ import type { Place } from "./editChecks";
 import {
   areClearNeighbours,
   INSERTIONS,
+  isFormChange,
+  isOuterChange,
   isSeparatorChange,
   isTextRewrite,
 } from "./editChecks";
 import { fingerprintPiece, isSameData, isSameText } from "./fingerprint";
 import type { SourcePiece, SourcePieceKind } from "./sourceReader";
-import { createSourceReader, isStructureChar } from "./sourceReader";
+import {
+  createOriginalReader,
+  createSourceReader,
+  isStructureChar,
+} from "./sourceReader";
 import { hasOnlyListedStructure, isStructureEdit } from "./structureChanges";
 
 type Rejection =
@@ -179,8 +185,15 @@ const createRepairedReader = (originalText: string, repairedText: string) => {
     /** Reads one piece of the original, with the same data, at its new place. */
     takeKept(piece: SourcePiece, shift: number): boolean {
       const { endOffset, kind, startOffset } = piece;
-      // Neither has a place in strict JSON, and no edit may change it.
-      if (kind === "comment" || kind === "broken" || kind === "=" || kind === ";") {
+      // None of them has a place in strict JSON as it is.
+      if (
+        kind === "comment" ||
+        kind === "broken" ||
+        kind === "bare-name" ||
+        kind === "loose-number" ||
+        kind === "=" ||
+        kind === ";"
+      ) {
         return false;
       }
 
@@ -200,6 +213,13 @@ const createRepairedReader = (originalText: string, repairedText: string) => {
       const kept = take(kind, startOffset + shift, endOffset + shift + growth);
       return kept !== null && isSameText(originalText, piece, repairedText, kept);
     },
+    /** Reads the text or number that a bare name or a loose number became. */
+    takeForm: ({ kind, startOffset }: SourcePiece, shift: number, length: number) =>
+      take(
+        kind === "bare-name" ? "string" : "number",
+        startOffset + shift,
+        startOffset + shift + length,
+      ) !== null,
     /** Reads what an edit wrote. It is structure, one character at a time. */
     takeWritten: (text: string, startOffset: number): boolean =>
       Array.from(text).every(
@@ -218,7 +238,7 @@ const comparePieces = (
   repairedText: string,
   edits: readonly SyntaxEdit[],
 ): Verdict => {
-  const readOriginal = createSourceReader(originalText);
+  const readOriginal = createOriginalReader(originalText);
   const repaired = createRepairedReader(originalText, repairedText);
   let editIndex = 0;
   /** How far the repaired text is ahead of the original. */
@@ -258,19 +278,20 @@ const comparePieces = (
     while (edit !== undefined && edit.endOffset <= gapEnd) {
       const offset = edit.startOffset;
       const isAccepted =
-        edit.type === "insert" &&
-        (isStructureEdit(edit)
-          ? repaired.takeWritten(edit.replacement, offset + shift)
-          : isExplained(edit, {
-              afterNext: next,
-              endOfText: originalText.length,
-              next: piece,
-              offset,
-              previous,
-            }));
+        isOuterChange(originalText, edit, previous, piece) ||
+        (edit.type === "insert" &&
+          (isStructureEdit(edit)
+            ? repaired.takeWritten(edit.replacement, offset + shift)
+            : isExplained(edit, {
+                afterNext: next,
+                endOfText: originalText.length,
+                next: piece,
+                offset,
+                previous,
+              })));
       if (!isAccepted) return misfit(edit);
 
-      shift += edit.replacement.length;
+      shift += edit.replacement.length - (edit.endOffset - edit.startOffset);
       editIndex += 1;
       edit = edits[editIndex];
     }
@@ -310,6 +331,17 @@ const comparePieces = (
       if (edit.kinds[0] === "trailing-comma") isCloserDue = true;
 
       shift += edit.replacement.length - (edit.endOffset - edit.startOffset);
+      editIndex += 1;
+    } else if (piece.kind === "bare-name" || piece.kind === "loose-number") {
+      const { length } = edit.replacement;
+      if (!isFormChange(originalText, edit, piece, repaired.container())) {
+        return misfit(edit);
+      }
+      if (!repaired.takeForm(piece, shift, length)) {
+        return reject("data-fingerprint-changed");
+      }
+      if (piece.kind === "loose-number") keeps = "same-meaning";
+      shift += length - (edit.endOffset - edit.startOffset);
       editIndex += 1;
     } else {
       const inside: SyntaxEdit[] = [];

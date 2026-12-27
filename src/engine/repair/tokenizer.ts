@@ -1,5 +1,5 @@
+import { CODE_FENCE, findCodeFence } from "./looseForms";
 import {
-  CODE_FENCE,
   createMarkReader,
   endOfComment,
   endOfString,
@@ -58,6 +58,8 @@ export type ReportComment = (offset: number, isClosed: boolean) => void;
  * The same tokens, one at a time. A large input has millions of them, so the
  * repair never holds them all in one list.
  *
+ * The two lines of a code fence are one unknown token each, with their line break.
+ *
  * With `onComment` it reads for the error list, which must understand more than
  * a repair may change: it steps over comments.
  */
@@ -66,6 +68,7 @@ export function* iterateRepairTokens(
   onComment?: ReportComment,
 ): Generator<RepairToken, void> {
   const endOfMarked = createMarkReader(input);
+  const fence = findCodeFence(input);
   let offset = 0;
   let dataOrder = 0;
 
@@ -74,6 +77,15 @@ export function* iterateRepairTokens(
 
     if (char === undefined) {
       break;
+    }
+
+    if (offset === fence.openStart || offset === fence.closeStart) {
+      const end = offset === fence.openStart ? fence.openEnd : fence.closeEnd;
+      const source = input.slice(offset, end);
+      yield createDataToken("unknown", source, input, offset, end, dataOrder);
+      dataOrder += 1;
+      offset = end;
+      continue;
     }
 
     if (WHITESPACE_CHARS.has(char)) {

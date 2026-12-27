@@ -4,6 +4,7 @@
  * - a missing comma or colon, and `;`, `=` or `=>` in its place
  * - a trailing comma, and extra commas behind a property
  * - a closer that is missing in front of the closer of an outer container
+ * - one semicolon behind the whole document
  *
  * It also knows input that can be read, but only with a guess, such as a list
  * with an item too few. That reading goes on "in doubt". It is never offered, but
@@ -14,6 +15,7 @@ import { present } from "./scan";
 
 export type ScanRuleId =
   | "extra-comma"
+  | "final-semicolon"
   | "missing-closing-delimiter"
   | "missing-colon"
   | "missing-comma"
@@ -67,8 +69,13 @@ export type Expect =
   | "after-value";
 
 export type Doubt =
+  /** `[1 +2]`: a missing comma, or a sum, or one number in two parts. */
+  | "beside-number"
+  /** A bare name in the place of a value, as in `{"a": b: 1}`. */
+  | "misplaced-name"
   /** `[1,5;2,5]`: the commas may belong to the numbers. */
-  "two-separators" | "unclear";
+  | "two-separators"
+  | "unclear";
 
 export interface State {
   readonly stack: Stack;
@@ -93,11 +100,25 @@ interface Place {
 export const isValueStart = (kind: LexemeKind | undefined): boolean =>
   kind === "value" || kind === "{" || kind === "[";
 
-/** Only a string with its own colon is surely the name of a property. */
+/**
+ * Only a string with its own colon is surely the name of a property, wherever it
+ * stands. A bare name needs a comma or a brace in front of it as well: in
+ * `{size: 10 px: 2}` it may belong to the value, and `{a: 1; b: 2}` may be code.
+ */
 export const isNameAt = (lexemes: LexemeList, index: number): boolean => {
   const next = lexemes.kindAt(index + 1);
   return (next === ":" || next === "=") && lexemes.get(index)?.isString === true;
 };
+
+/** A word in the form of a name, with its own colon. */
+export const isBareNameAt = (lexemes: LexemeList, index: number): boolean =>
+  lexemes.get(index)?.problem === "unquoted-name";
+
+const isName = ({ isString, problem }: Lexeme): boolean =>
+  isString || problem === "unquoted-name";
+
+const isNumberForm = (lexeme: Lexeme | undefined): boolean =>
+  lexeme?.problem === "number-form";
 
 /** The index of the first lexeme that is not a comma. */
 export const endOfCommas = (lexemes: LexemeList, start: number): number => {
@@ -279,7 +300,12 @@ export const createGrammar = (input: string, lexemes: LexemeList) => {
     switch (expect) {
       case "value":
       case "first-item":
-        if (kind === "value") return goTo(state, "after-value");
+        if (kind === "value") {
+          const taken = goTo(state, "after-value");
+          return lexeme.problem === "unquoted-name"
+            ? inDoubt(taken, "misplaced-name")
+            : taken;
+        }
         if (kind === "{") return goTo(state, "first-key", childOf(stack, kind, "none"));
         if (kind === "[")
           return goTo(state, "first-item", childOf(stack, kind, "none"));
@@ -296,7 +322,7 @@ export const createGrammar = (input: string, lexemes: LexemeList) => {
 
       case "first-key":
       case "key":
-        if (kind === "value") return lexeme.isString ? goTo(state, "colon") : null;
+        if (kind === "value") return isName(lexeme) ? goTo(state, "colon") : null;
         if (expect === "first-key") return kind === "}" ? close(state) : null;
         if (previous?.kind !== ",") return null;
         if (kind === ",") return withFix(state, replace("extra-comma", lexeme, ""));
@@ -319,7 +345,11 @@ export const createGrammar = (input: string, lexemes: LexemeList) => {
       }
 
       case "after-value": {
-        if (stack.opener === null) return null;
+        if (stack.opener === null) {
+          return kind === ";" && index === lexemes.length - 1
+            ? withFix(state, replace("final-semicolon", lexeme, ""))
+            : null;
+        }
         const isObject = stack.opener === "{";
 
         if (kind === ",") {
@@ -349,11 +379,15 @@ export const createGrammar = (input: string, lexemes: LexemeList) => {
 
         if (isObject && !isNameAt(lexemes, index)) {
           // `"a":1 "b" 2` can lack both a comma and a colon. Nothing proves it.
-          return lexeme.isString ? inDoubt(goTo(state, "colon")) : null;
+          return isName(lexeme) ? inDoubt(goTo(state, "colon")) : null;
         }
         // Nothing proves a comma between two touching items.
         if (!isObject && isGlued) return null;
-        const comma = withFix(state, insertAfter("missing-comma", previous, ","));
+        const fixed = withFix(state, insertAfter("missing-comma", previous, ","));
+        const comma =
+          isNumberForm(lexeme) || isNumberForm(previous)
+            ? inDoubt(fixed, "beside-number")
+            : fixed;
         return step(isObject ? goTo(comma, "key") : separate(comma, "comma"), index);
       }
     }

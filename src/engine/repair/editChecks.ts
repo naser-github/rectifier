@@ -5,8 +5,14 @@
  * of `structureChanges.ts`, is rejected.
  */
 import type { SyntaxEdit, SyntaxEditKind } from "../../domain/repair";
-import type { SourcePiece, SourcePieceKind } from "./sourceReader";
-import { createSourceReader } from "./sourceReader";
+import type { SourcePiece, SourcePieceKind, TextRange } from "./sourceReader";
+import {
+  createOriginalReader,
+  findFenceLines,
+  HARD_SPACE,
+  jsonNumberOf,
+  START_MARK,
+} from "./sourceReader";
 
 /** Where an edit stands. The pieces are those of the original text. */
 export interface Place {
@@ -31,13 +37,16 @@ const isKind = (
 ): boolean => piece !== null && kinds.includes(piece.kind);
 
 export const isScalar = (piece: SourcePiece | null): boolean =>
-  isKind(piece, "string", "number", "literal");
+  isKind(piece, "string", "number", "literal", "loose-number");
 const startsValue = (piece: SourcePiece | null): boolean =>
   isScalar(piece) || isKind(piece, "{", "[");
 const endsValue = (piece: SourcePiece | null): boolean =>
   isScalar(piece) || isKind(piece, "}", "]");
 
-/** A name proves its place only with its own colon, or with what stands for one. */
+/**
+ * A name proves its place only with its own colon, or with what stands for one. A
+ * bare name has its colon, but proves nothing: in `10 px: 2` it may be a unit.
+ */
 const isName = (piece: SourcePiece | null, after: SourcePiece | null): boolean =>
   isKind(piece, "string") && isKind(after, ":", "=");
 
@@ -60,7 +69,9 @@ export const INSERTIONS: Readonly<Partial<Record<SyntaxEditKind, Insertion>>> = 
       if (next === null) return offset === endOfText;
       return (
         isRightAfter(place) &&
-        (startsValue(next) || (isKind(next, ",", ";") && startsValue(afterNext)))
+        (startsValue(next) ||
+          (isKind(next, ",", ";") && startsValue(afterNext)) ||
+          (isKind(next, ",") && isKind(afterNext, "bare-name")))
       );
     },
     text: /^[\]}]+/u,
@@ -89,12 +100,15 @@ export const INSERTIONS: Readonly<Partial<Record<SyntaxEditKind, Insertion>>> = 
   },
   /**
    * Between two complete values. In an object, only a name that has its own
-   * colon proves where the comma belongs.
+   * colon proves where the comma belongs. Beside a number that changes, the comma
+   * could also stand for a sum or split one number.
    */
   "missing-comma": {
     fits: (place) =>
       isRightAfter(place) &&
       endsValue(place.previous) &&
+      !isKind(place.previous, "loose-number") &&
+      !isKind(place.next, "loose-number") &&
       (place.container === "{"
         ? isName(place.next, place.afterNext)
         : place.container === "[" && startsValue(place.next) && !areTouching(place)),
@@ -125,8 +139,17 @@ const REPLACEMENTS: Readonly<Partial<Record<SyntaxEditKind, Replacement>>> = {
    */
   "extra-comma": {
     fits: ({ container, next, previous }) =>
-      container === "{" && isKind(previous, ",") && isKind(next, ",", "}", "string"),
+      container === "{" &&
+      isKind(previous, ",") &&
+      isKind(next, ",", "}", "string", "bare-name"),
     of: ",",
+    text: "",
+  },
+  /** Behind the whole input. */
+  "final-semicolon": {
+    fits: ({ container, next, previous }) =>
+      container === undefined && endsValue(previous) && next === null,
+    of: ";",
     text: "",
   },
   /**
@@ -143,7 +166,7 @@ const REPLACEMENTS: Readonly<Partial<Record<SyntaxEditKind, Replacement>>> = {
   /** Between a name and its value. */
   "wrong-colon": {
     fits: ({ container, next, previous }) =>
-      container === "{" && isKind(previous, "string") && startsValue(next),
+      container === "{" && isKind(previous, "string", "bare-name") && startsValue(next),
     of: "=",
     text: ":",
   },
@@ -221,10 +244,10 @@ const isOneText = (
 const isOnlyData = (text: string): boolean => {
   const start = text.trimStart();
   // Most text is something else, and its first letter says so.
-  if (start !== "" && !"-0123456789tfn".includes(start.charAt(0))) return false;
+  if (start !== "" && !"+-.0123456789tfn".includes(start.charAt(0))) return false;
 
   // The reader knows only the spaces of JSON.
-  const readPiece = createSourceReader(start.replace(/\s/gu, " "));
+  const readPiece = createOriginalReader(start.replace(/\s/gu, " "));
   for (let piece = readPiece(); piece !== null; piece = readPiece()) {
     if (isKind(piece, "string", "comment", "broken")) return false;
   }
@@ -249,6 +272,65 @@ export const areClearNeighbours = (
     isFirstDouble === isSecondDouble ||
     isOneText(originalText, isFirstDouble ? previous : piece)
   );
+};
+
+/**
+ * Whether this edit takes out characters that hold no data, and stands where they
+ * surely hold none. The neighbours are the pieces of the original around it.
+ */
+export const isOuterChange = (
+  originalText: string,
+  edit: SyntaxEdit,
+  previous: SourcePiece | null,
+  next: SourcePiece | null,
+): boolean => {
+  if (edit.kinds.length !== 1) return false;
+  const source = originalText.slice(edit.startOffset, edit.endOffset);
+  switch (edit.kinds[0]) {
+    case "byte-order-mark":
+      return edit.startOffset === 0 && source === START_MARK && edit.replacement === "";
+    case "code-fence":
+      return (
+        edit.replacement === "" &&
+        (findFenceLines(originalText) ?? []).some((line) => isRange(edit, line))
+      );
+    case "non-breaking-space":
+      return (
+        source === HARD_SPACE &&
+        edit.replacement === " " &&
+        // A comma, a value, or a part of a number may be missing there.
+        !(endsValue(previous) && (startsValue(next) || isKind(next, "bare-name"))) &&
+        !isKind(previous, ",", ";") &&
+        !isKind(next, ",", ";") &&
+        !(isKind(previous, "{", "[") && isKind(next, "}", "]"))
+      );
+    default:
+      return false;
+  }
+};
+
+const isRange = (edit: SyntaxEdit, { endOffset, startOffset }: TextRange): boolean =>
+  covers(edit, startOffset, endOffset);
+
+/**
+ * Whether this one edit writes a bare name or a loose number as JSON does. The
+ * reader has proved the form, and what is written is compared character by character.
+ */
+export const isFormChange = (
+  originalText: string,
+  edit: SyntaxEdit,
+  piece: SourcePiece,
+  container: Place["container"],
+): boolean => {
+  if (!covers(edit, piece.startOffset, piece.endOffset)) return false;
+  const source = originalText.slice(piece.startOffset, piece.endOffset);
+  return piece.kind === "bare-name"
+    ? isOnly(edit, "unquoted-name") &&
+        container === "{" &&
+        edit.replacement === `"${source}"`
+    : piece.kind === "loose-number" &&
+        isOnly(edit, "number-form") &&
+        edit.replacement === jsonNumberOf(source);
 };
 
 const QUOTE_KINDS: ReadonlyMap<string, SyntaxEditKind> = new Map([

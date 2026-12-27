@@ -4,6 +4,8 @@
  * disagreed, the limit check could miss millions of errors.
  */
 
+import { CODE_FENCE } from "./looseForms";
+
 const BACKSLASH = 92;
 
 /** The offset after the closing quote, or null when the text never ends. */
@@ -54,8 +56,6 @@ const CLOSING_MARKS: Readonly<Record<string, string>> = {
 const LETTER_OR_DIGIT = /[\p{L}\p{N}]/u;
 // What may follow the end of a text. The mark in "it’s" is not one.
 const AFTER_TEXT = /[\s{}[\]:,;=/#]/u;
-
-export const CODE_FENCE = "```";
 
 export const isQuoteMark = (char: string | undefined): boolean =>
   char !== undefined && Object.hasOwn(CLOSING_MARKS, char);

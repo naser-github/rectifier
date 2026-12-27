@@ -4,6 +4,8 @@
  * its start, its end, and one byte for the rest.
  */
 
+import type { OuterPart } from "./looseForms";
+
 /** "=" also stands for "=>". A fix writes ":" or "," for them. */
 export type LexemeKind = "{" | "}" | "[" | "]" | ":" | "," | "=" | ";" | "value";
 
@@ -12,10 +14,7 @@ export type LexemeProblem =
   | "bad-number"
   | "bad-string"
   | "bad-word"
-  /**
-   * A raw tab or other control character. The only problem that a repair takes,
-   * so it is also set when reading for one.
-   */
+  /** A raw tab or other control character. A repair takes it. */
   | "control-character"
   /** A quote inside the text can also be the end of a text. */
   | "inner-quote"
@@ -25,9 +24,13 @@ export type LexemeProblem =
   | "missing-line-quote"
   /** undefined, NaN or Infinity. */
   | "no-such-word"
+  /** `.5` or `+1`. A repair takes it. */
+  | "number-form"
   /** True, False or None. */
   | "python-word"
-  | "unclosed-string";
+  | "unclosed-string"
+  /** With its colon behind it. A repair takes it in the place of a name only. */
+  | "unquoted-name";
 
 export interface Lexeme {
   readonly kind: LexemeKind;
@@ -36,7 +39,7 @@ export interface Lexeme {
   readonly isString: boolean;
   readonly isSingleQuoted: boolean;
   /**
-   * Except for "control-character" only set when reading for diagnostics, which
+   * Those that no repair takes are only set when reading for diagnostics, which
    * goes past broken values.
    */
   readonly problem: LexemeProblem | undefined;
@@ -52,10 +55,13 @@ export interface LexemeList {
    */
   readonly get: (index: number) => Lexeme | undefined;
   readonly kindAt: (index: number) => LexemeKind | undefined;
+  /** What stands between the lexemes and is not normal space. Often empty. */
+  readonly outerParts: readonly OuterPart[];
 }
 
 export interface LexemeStore extends LexemeList {
   readonly add: (lexeme: Lexeme) => void;
+  readonly outerParts: OuterPart[];
   readonly replaceLast: (lexeme: Lexeme) => void;
 }
 
@@ -85,6 +91,8 @@ const CONTENTS: readonly {
   { kind: "value", problem: "no-such-word" },
   { kind: "value", problem: "python-word" },
   { kind: "value", problem: "unclosed-string" },
+  { kind: "value", problem: "number-form" },
+  { kind: "value", problem: "unquoted-name" },
 ];
 const CONTENT_BITS = 0b0001_1111;
 const STRING_BIT = 0b0010_0000;
@@ -179,6 +187,7 @@ export const createLexemeStore = (capacity: number): LexemeStore => {
     get length() {
       return length;
     },
+    outerParts: [],
     replaceLast: (lexeme) => {
       write(length - 1, lexeme);
     },
