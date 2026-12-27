@@ -1,113 +1,99 @@
+/**
+ * Decides whether a repair may be offered. The search only suggests: here both
+ * texts are read again, side by side, with a reader that the search does not
+ * use. Nothing is held but the open containers.
+ *
+ * Every character of the original must be accounted for. It stands unchanged in
+ * the repaired text, or an edit covers it. Every edit names its kinds, and each
+ * kind has one check here that says where it may stand and what it may write.
+ * What has no check is rejected.
+ *
+ * To add a kind: add it to `SyntaxEditKind`, then its check to `editChecks.ts`,
+ * or to the closed list in `structureChanges.ts` when it adds a container. Add
+ * its forged repairs to `repairVerifier.test.ts`.
+ */
 import type { RepairVerificationResult, SyntaxEdit } from "../../domain/repair";
-import { applySyntaxEdits } from "./applyCandidate";
-import { isSameData } from "./fingerprint";
-import type { RepairDataToken } from "./tokenizer";
-import { iterateRepairTokens } from "./tokenizer";
+import type { Place } from "./editChecks";
+import { INSERTIONS, isQuotePair, isTrailingComma } from "./editChecks";
+import { fingerprintPiece, isSameData } from "./fingerprint";
+import type { SourcePiece, SourcePieceKind } from "./sourceReader";
+import { createSourceReader, isStructureChar } from "./sourceReader";
+import { hasOnlyListedStructure, isStructureEdit } from "./structureChanges";
+
+type Rejection =
+  | "candidate-is-not-strict-json"
+  | "data-fingerprint-changed"
+  | "edit-does-not-fit-its-kind"
+  | "edits-do-not-match-candidate"
+  | "structure-change-is-not-listed"
+  | "syntax-edit-overlaps-protected-data";
 
 export const verifyRepairCandidate = (
   originalText: string,
   repairedText: string,
   edits: readonly SyntaxEdit[],
 ): RepairVerificationResult => {
-  if (
-    !areWellFormed(originalText, edits) ||
-    applySyntaxEdits(originalText, edits) !== repairedText
-  ) {
-    return rejected("edits-do-not-match-candidate", false);
-  }
+  const rejection = findRejection(originalText, repairedText, edits);
 
-  if (!isStrictJson(repairedText)) {
-    return rejected("candidate-is-not-strict-json", true);
-  }
-
-  const { isOverlapping, isSame } = compareData(originalText, repairedText, edits);
-
-  if (isOverlapping) {
-    return rejected("syntax-edit-overlaps-protected-data", true);
-  }
-
-  if (!isSame) {
-    return rejected("data-fingerprint-changed", false);
-  }
-
-  return {
-    dataPreserved: true,
-    exactSourcePreserved: true,
-    result: "verified",
-  };
+  return rejection === null
+    ? { dataPreserved: true, preservation: "exact-source", result: "verified" }
+    : { dataPreserved: false, reason: rejection, result: "rejected" };
 };
 
-const byStartOffset = (first: SyntaxEdit, second: SyntaxEdit): number =>
-  first.startOffset - second.startOffset;
-
-/** Every edit is inside the text and no two edits touch the same character. */
-const areWellFormed = (input: string, edits: readonly SyntaxEdit[]): boolean => {
-  let previousEnd = 0;
-
-  return [...edits].sort(byStartOffset).every((edit) => {
-    const isValid =
-      Number.isInteger(edit.startOffset) &&
-      Number.isInteger(edit.endOffset) &&
-      edit.startOffset >= previousEnd &&
-      edit.endOffset >= edit.startOffset &&
-      edit.endOffset <= input.length;
-
-    previousEnd = edit.endOffset;
-
-    return isValid;
-  });
-};
-
-function* dataTokens(text: string): Generator<RepairDataToken, void> {
-  for (const token of iterateRepairTokens(text)) {
-    if (token.kind !== "syntax") yield token;
-  }
-}
-
-/**
- * Reads the data of both texts side by side, so no list of it is held. Data and
- * sorted edits both run left to right, so one pass is enough.
- */
-const compareData = (
+const findRejection = (
   originalText: string,
   repairedText: string,
   edits: readonly SyntaxEdit[],
-): { readonly isOverlapping: boolean; readonly isSame: boolean } => {
-  const sortedEdits = [...edits].sort(byStartOffset);
-  const repaired = dataTokens(repairedText);
-  let index = 0;
-  let isSame = true;
-
-  for (const token of dataTokens(originalText)) {
-    let edit = sortedEdits[index];
-
-    while (edit !== undefined && edit.endOffset <= token.startOffset) {
-      index += 1;
-      edit = sortedEdits[index];
-    }
-
-    if (edit !== undefined && edit.startOffset < token.endOffset) {
-      return { isOverlapping: true, isSame: false };
-    }
-
-    if (isSame) {
-      const other = repaired.next().value;
-      isSame = other !== undefined && isSameData(token, other);
-    }
+): Rejection | null => {
+  if (!isReplay(originalText, repairedText, edits)) {
+    return "edits-do-not-match-candidate";
   }
-
-  return { isOverlapping: false, isSame: isSame && repaired.next().done === true };
+  if (!isStrictJson(repairedText)) return "candidate-is-not-strict-json";
+  if (!hasOnlyListedStructure(originalText, edits)) {
+    return "structure-change-is-not-listed";
+  }
+  return comparePieces(originalText, repairedText, edits);
 };
 
-const rejected = (
-  reason: string,
-  exactSourcePreserved: boolean,
-): RepairVerificationResult => ({
-  dataPreserved: false,
-  exactSourcePreserved,
-  reason,
-  result: "rejected",
-});
+/**
+ * Whether the repaired text is the original with exactly these edits, given in
+ * the order of the text, and nothing else.
+ */
+const isReplay = (
+  originalText: string,
+  repairedText: string,
+  edits: readonly SyntaxEdit[],
+): boolean => {
+  let original = 0;
+  let repaired = 0;
+
+  const isNext = (text: string): boolean => {
+    const isFound = repairedText.startsWith(text, repaired);
+    repaired += text.length;
+    return isFound;
+  };
+
+  for (const { endOffset, replacement, startOffset, type } of edits) {
+    if (
+      !Number.isInteger(startOffset) ||
+      !Number.isInteger(endOffset) ||
+      startOffset < original ||
+      endOffset < startOffset ||
+      endOffset > originalText.length ||
+      type !== typeOf(endOffset - startOffset, replacement) ||
+      !isNext(originalText.slice(original, startOffset)) ||
+      !isNext(replacement)
+    ) {
+      return false;
+    }
+    original = endOffset;
+  }
+
+  return isNext(originalText.slice(original)) && repaired === repairedText.length;
+};
+
+const typeOf = (removed: number, replacement: string): SyntaxEdit["type"] =>
+  removed === 0 ? "insert" : replacement === "" ? "remove" : "replace";
 
 const isStrictJson = (input: string): boolean => {
   try {
@@ -116,4 +102,149 @@ const isStrictJson = (input: string): boolean => {
   } catch {
     return false;
   }
+};
+
+/** An edit that writes more than syntax is a change of data. */
+const misfit = ({ replacement }: SyntaxEdit): Rejection =>
+  /^[\s{}[\]:,"]*$/u.test(replacement)
+    ? "edit-does-not-fit-its-kind"
+    : "data-fingerprint-changed";
+
+/** Reads the repaired text, and says whether each piece is the expected one. */
+const createRepairedReader = (originalText: string, repairedText: string) => {
+  const readPiece = createSourceReader(repairedText);
+  const open: ("{" | "[")[] = [];
+
+  const take = (
+    kind: SourcePieceKind,
+    startOffset: number,
+    endOffset: number,
+  ): SourcePiece | null => {
+    if (kind === "{" || kind === "[") open.push(kind);
+    if (kind === "}" || kind === "]") open.pop();
+    const piece = readPiece();
+    return piece?.kind === kind &&
+      piece.startOffset === startOffset &&
+      piece.endOffset === endOffset
+      ? piece
+      : null;
+  };
+
+  return {
+    container: () => open.at(-1),
+    isAtEnd: () => readPiece() === null,
+    /** Reads one piece of the original, with the same data, at its new place. */
+    takeKept(piece: SourcePiece, shift: number): boolean {
+      const { endOffset, kind, startOffset } = piece;
+      // Neither has a place in strict JSON, and no edit may change it.
+      if (kind === "comment" || kind === "broken") return false;
+
+      const kept = take(kind, startOffset + shift, endOffset + shift);
+      return (
+        kept !== null &&
+        (isStructureChar(kind) ||
+          isSameData(
+            fingerprintPiece(originalText, piece),
+            fingerprintPiece(repairedText, kept),
+          ))
+      );
+    },
+    /** Reads what an edit wrote. It is structure, one character at a time. */
+    takeWritten: (text: string, startOffset: number): boolean =>
+      Array.from(text).every(
+        (char, index) =>
+          isStructureChar(char) &&
+          take(char, startOffset + index, startOffset + index + 1) !== null,
+      ),
+  };
+};
+
+const comparePieces = (
+  originalText: string,
+  repairedText: string,
+  edits: readonly SyntaxEdit[],
+): Rejection | null => {
+  const readOriginal = createSourceReader(originalText);
+  const repaired = createRepairedReader(originalText, repairedText);
+  let editIndex = 0;
+  /** How far the repaired text is ahead of the original. */
+  let shift = 0;
+
+  /** Its kinds must explain all of the inserted text, one after another. */
+  const isExplained = (edit: SyntaxEdit, place: Omit<Place, "container">): boolean => {
+    let written = 0;
+    for (const kind of edit.kinds) {
+      const check = INSERTIONS[kind];
+      const [text] = check?.text.exec(edit.replacement.slice(written)) ?? [];
+      if (
+        text === undefined ||
+        check?.fits({ ...place, container: repaired.container() }) !== true ||
+        !repaired.takeWritten(text, edit.startOffset + shift + written)
+      ) {
+        return false;
+      }
+      written += text.length;
+    }
+    return written > 0 && written === edit.replacement.length;
+  };
+
+  let previous: SourcePiece | null = null;
+  let piece = readOriginal();
+  let next = readOriginal();
+
+  for (;;) {
+    // First the edits between the previous piece and this one.
+    const gapEnd = piece?.startOffset ?? originalText.length;
+    let edit = edits[editIndex];
+    while (edit !== undefined && edit.endOffset <= gapEnd) {
+      const offset = edit.startOffset;
+      const isAccepted =
+        edit.type === "insert" &&
+        (isStructureEdit(edit)
+          ? repaired.takeWritten(edit.replacement, offset + shift)
+          : isExplained(edit, {
+              afterNext: next,
+              endOfText: originalText.length,
+              next: piece,
+              offset,
+              previous,
+            }));
+      if (!isAccepted) return misfit(edit);
+
+      shift += edit.replacement.length;
+      editIndex += 1;
+      edit = edits[editIndex];
+    }
+
+    if (piece === null) break;
+
+    if (edit === undefined || edit.startOffset >= piece.endOffset) {
+      if (!repaired.takeKept(piece, shift)) return "data-fingerprint-changed";
+    } else if (isStructureChar(piece.kind)) {
+      const isAccepted = isStructureEdit(edit)
+        ? repaired.takeWritten(edit.replacement, edit.startOffset + shift)
+        : isTrailingComma(edit, piece, previous, next);
+      if (!isAccepted) return misfit(edit);
+
+      shift += edit.replacement.length - (edit.endOffset - edit.startOffset);
+      editIndex += 1;
+    } else {
+      const inside: SyntaxEdit[] = [];
+      while (edit !== undefined && edit.startOffset < piece.endOffset) {
+        inside.push(edit);
+        editIndex += 1;
+        edit = edits[editIndex];
+      }
+      if (!isQuotePair(originalText, inside, piece)) {
+        return "syntax-edit-overlaps-protected-data";
+      }
+      if (!repaired.takeKept(piece, shift)) return "data-fingerprint-changed";
+    }
+
+    previous = piece;
+    piece = next;
+    next = readOriginal();
+  }
+
+  return repaired.isAtEnd() ? null : "data-fingerprint-changed";
 };

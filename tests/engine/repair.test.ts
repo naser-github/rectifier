@@ -197,22 +197,46 @@ describe("explicit syntax repair rules", () => {
   it("returns only explicit syntax edits for supported repair rules", () => {
     const cases = [
       {
-        edit: { endOffset: 18, replacement: ",", startOffset: 18, type: "insert" },
+        edit: {
+          endOffset: 18,
+          kinds: ["missing-comma"],
+          replacement: ",",
+          startOffset: 18,
+          type: "insert",
+        },
         input: '{\n  "name": "John"\n  "active": true\n}',
         ruleId: "missing-comma",
       },
       {
-        edit: { endOffset: 19, replacement: "", startOffset: 18, type: "remove" },
+        edit: {
+          endOffset: 19,
+          kinds: ["trailing-comma"],
+          replacement: "",
+          startOffset: 18,
+          type: "remove",
+        },
         input: '{\n  "name": "John",\n}',
         ruleId: "trailing-comma",
       },
       {
-        edit: { endOffset: 10, replacement: ":", startOffset: 10, type: "insert" },
+        edit: {
+          endOffset: 10,
+          kinds: ["missing-colon"],
+          replacement: ":",
+          startOffset: 10,
+          type: "insert",
+        },
         input: '{\n  "name" "John"\n}',
         ruleId: "missing-colon",
       },
       {
-        edit: { endOffset: 18, replacement: "}", startOffset: 18, type: "insert" },
+        edit: {
+          endOffset: 18,
+          kinds: ["missing-closing-delimiter"],
+          replacement: "}",
+          startOffset: 18,
+          type: "insert",
+        },
         input: '{\n  "name": "John"',
         ruleId: "missing-closing-delimiter",
       },
@@ -231,10 +255,34 @@ describe("explicit syntax repair rules", () => {
   it("returns safe single-quote delimiter replacement edits only when the result is strict JSON", () => {
     expect(createSyntaxRepairCandidates("{'name': 'John'}")).toContainEqual({
       edits: [
-        { endOffset: 2, replacement: '"', startOffset: 1, type: "replace" },
-        { endOffset: 7, replacement: '"', startOffset: 6, type: "replace" },
-        { endOffset: 10, replacement: '"', startOffset: 9, type: "replace" },
-        { endOffset: 15, replacement: '"', startOffset: 14, type: "replace" },
+        {
+          endOffset: 2,
+          kinds: ["single-quote-delimiters"],
+          replacement: '"',
+          startOffset: 1,
+          type: "replace",
+        },
+        {
+          endOffset: 7,
+          kinds: ["single-quote-delimiters"],
+          replacement: '"',
+          startOffset: 6,
+          type: "replace",
+        },
+        {
+          endOffset: 10,
+          kinds: ["single-quote-delimiters"],
+          replacement: '"',
+          startOffset: 9,
+          type: "replace",
+        },
+        {
+          endOffset: 15,
+          kinds: ["single-quote-delimiters"],
+          replacement: '"',
+          startOffset: 14,
+          type: "replace",
+        },
       ],
       ruleId: "single-quote-delimiters",
       summary: "Replace single-quote string delimiters with JSON double quotes.",
@@ -268,7 +316,13 @@ describe("repair candidate generation, verification, and classification", () => 
     const input = '{\n  "name": "John"\n  "active": true\n}';
     const original = input.slice();
     const repaired = applySyntaxEdits(input, [
-      { endOffset: 18, replacement: ",", startOffset: 18, type: "insert" },
+      {
+        endOffset: 18,
+        kinds: ["missing-comma"],
+        replacement: ",",
+        startOffset: 18,
+        type: "insert",
+      },
     ]);
 
     expect(input).toBe(original);
@@ -281,7 +335,13 @@ describe("repair candidate generation, verification, and classification", () => 
 
     expect(
       verifyRepairCandidate(input, repaired, [
-        { endOffset: 14, replacement: "ane", startOffset: 11, type: "replace" },
+        {
+          endOffset: 14,
+          kinds: ["single-quote-delimiters"],
+          replacement: "ane",
+          startOffset: 11,
+          type: "replace",
+        },
       ]),
     ).toMatchObject({
       dataPreserved: false,
@@ -300,7 +360,7 @@ describe("repair candidate generation, verification, and classification", () => 
         expect(JSON.parse(result.candidate.repairedText)).toBeDefined();
         expect(result.candidate.verification).toEqual({
           dataPreserved: true,
-          exactSourcePreserved: true,
+          preservation: "exact-source",
           result: "verified",
         });
       }
@@ -435,7 +495,13 @@ describe("repair safety audit", () => {
   it("refuses equivalent-looking rewrites that change exact data source text", () => {
     expect(
       verifyRepairCandidate('{"amount": 1}', '{"amount": 1.0}', [
-        { endOffset: 12, replacement: ".0", startOffset: 12, type: "insert" },
+        {
+          endOffset: 12,
+          kinds: ["missing-comma"],
+          replacement: ".0",
+          startOffset: 12,
+          type: "insert",
+        },
       ]),
     ).toMatchObject({
       dataPreserved: false,
@@ -445,7 +511,13 @@ describe("repair safety audit", () => {
 
     expect(
       verifyRepairCandidate('{"amount": 1e1}', '{"amount": 10}', [
-        { endOffset: 14, replacement: "10", startOffset: 11, type: "replace" },
+        {
+          endOffset: 14,
+          kinds: ["trailing-comma"],
+          replacement: "10",
+          startOffset: 11,
+          type: "replace",
+        },
       ]),
     ).toMatchObject({
       dataPreserved: false,
@@ -455,7 +527,13 @@ describe("repair safety audit", () => {
 
     expect(
       verifyRepairCandidate('{"letter": "a"}', '{"letter": "\\u0061"}', [
-        { endOffset: 13, replacement: "\\u0061", startOffset: 12, type: "replace" },
+        {
+          endOffset: 13,
+          kinds: ["single-quote-delimiters"],
+          replacement: "\\u0061",
+          startOffset: 12,
+          type: "replace",
+        },
       ]),
     ).toMatchObject({
       dataPreserved: false,

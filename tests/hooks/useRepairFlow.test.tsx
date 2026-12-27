@@ -21,9 +21,21 @@ import { workspaceReducer } from "../../src/state/workspaceReducer";
 const safeCandidate: RepairCandidate = {
   id: "candidate-1",
   summary: "Insert missing comma.",
-  edits: [{ startOffset: 5, endOffset: 5, replacement: ",", type: "insert" }],
+  edits: [
+    {
+      startOffset: 5,
+      endOffset: 5,
+      replacement: ",",
+      kinds: ["missing-comma"],
+      type: "insert",
+    },
+  ],
   repairedText: '{"a":1,"b":2}',
-  verification: { result: "verified", dataPreserved: true, exactSourcePreserved: true },
+  verification: {
+    result: "verified",
+    dataPreserved: true,
+    preservation: "exact-source",
+  },
 };
 
 const safeAnalysis: RepairAnalysisResult = {

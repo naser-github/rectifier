@@ -12,8 +12,33 @@ export type RepairEligibility =
 
 export type SyntaxEditType = "insert" | "remove" | "replace";
 
+/** What a change repairs. The verifier has one check for each. */
+export type SyntaxEditKind =
+  | "missing-closing-delimiter"
+  | "missing-colon"
+  | "missing-comma"
+  | "single-quote-delimiters"
+  | "trailing-comma"
+  | StructureChangeKind;
+
+/**
+ * The closed list of changes that add a container. All edits of such a change
+ * carry its kind.
+ */
+export type StructureChangeKind =
+  /** `{"a":1 2}` to `{"a":[1, 2]}`. */
+  | "last-values-to-array"
+  /** `{"a":1 2}` to `[{"a":1}, 2]`. */
+  | "object-and-value-to-array"
+  /** `"a" 1` to `["a", 1]`. */
+  | "pair-to-array"
+  /** `"a" 1` to `{"a": 1}`. */
+  | "pair-to-object";
+
 export interface SyntaxEdit {
   readonly endOffset: number;
+  /** Two or more when changes at one place are joined, in the order of the text. */
+  readonly kinds: readonly SyntaxEditKind[];
   readonly replacement: string;
   readonly startOffset: number;
   readonly type: SyntaxEditType;
@@ -22,12 +47,21 @@ export interface SyntaxEdit {
 export type RepairVerificationResult =
   | {
       readonly dataPreserved: true;
-      readonly exactSourcePreserved: true;
+      /**
+       * "exact-source": every value is written as before. "same-meaning": a
+       * value is written in another way, and means the same.
+       */
+      readonly preservation: "exact-source" | "same-meaning";
+      readonly result: "verified";
+    }
+  | {
+      /** Not proven: the data is the same only if every assumption is right. */
+      readonly dataPreserved: false;
+      readonly preservation: "with-assumptions";
       readonly result: "verified";
     }
   | {
       readonly dataPreserved: false;
-      readonly exactSourcePreserved: boolean;
       readonly reason: string;
       readonly result: "rejected";
     };

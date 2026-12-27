@@ -1,0 +1,154 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { describe, expect, it } from "vitest";
+
+import { createSourceReader } from "../../src/engine/repair/sourceReader";
+
+/** Each piece as its kind and its source. */
+const read = (text: string): readonly string[] => {
+  const reader = createSourceReader(text);
+  const pieces: string[] = [];
+  for (let piece = reader(); piece !== null; piece = reader()) {
+    pieces.push(`${piece.kind} ${text.slice(piece.startOffset, piece.endOffset)}`);
+  }
+  return pieces;
+};
+
+describe("the reader of the verifier", () => {
+  it("reads structure and values, and steps over spaces", () => {
+    expect(read('{ "a" :\t[1,\r\n-2.5e+3 , true,false,null] }')).toEqual([
+      "{ {",
+      'string "a"',
+      ": :",
+      "[ [",
+      "number 1",
+      ", ,",
+      "number -2.5e+3",
+      ", ,",
+      "literal true",
+      ", ,",
+      "literal false",
+      ", ,",
+      "literal null",
+      "] ]",
+      "} }",
+    ]);
+  });
+
+  it.each(['"a"', "'a'", '""', "''", '"a\\"b"', "'a\\'b'", `'a"b'`, `"a'b"`, '"\\\\"'])(
+    "reads one text: %s",
+    (text) => {
+      expect(read(text)).toEqual([`string ${text}`]);
+      expect(read(`${text}1`)).toEqual([`string ${text}`, "number 1"]);
+    },
+  );
+
+  it.each(['"a', "'", '"a\\"', '"\\'])(
+    "a text without its end is broken: %s",
+    (text) => {
+      expect(read(text)).toEqual([`broken ${text}`]);
+    },
+  );
+
+  it.each(["0", "-0", "10", "0.5", "1.25", "1e5", "1E-5", "1.5e+10"])(
+    "reads one number: %s",
+    (text) => {
+      expect(read(text)).toEqual([`number ${text}`]);
+      expect(read(`${text}"a"`)).toEqual([`number ${text}`, 'string "a"']);
+    },
+  );
+
+  it.each([
+    "01",
+    "-",
+    "-a",
+    "1.",
+    ".5",
+    "+1",
+    "1e",
+    "1e+",
+    "1.e5",
+    "1-2",
+    "1_000",
+    "0x1F",
+    "1a",
+    "1@",
+    "1é",
+    "True",
+    "nullx",
+    "truefalse",
+    "NaN",
+    "@",
+    "“a”",
+    "`a`",
+    "\u00a0",
+    "\ufeff",
+    "\u2028",
+    "\v",
+    "\u{1f600}",
+    ";",
+    "=",
+    "/",
+  ])("never reads a value or a space from %j", (text) => {
+    for (const inside of [text, ` ${text} `, `1 ${text}`]) {
+      expect(read(inside).at(-1)).toBe(`broken ${text}`);
+    }
+  });
+
+  it("reads a comment as one piece, up to its own end", () => {
+    expect(read('1// "a", 2\n3')).toEqual([
+      "number 1",
+      'comment // "a", 2',
+      "number 3",
+    ]);
+    expect(read("1 # 'a\r3")).toEqual(["number 1", "comment # 'a", "number 3"]);
+    expect(read("1/* 2\n // */3")).toEqual([
+      "number 1",
+      "comment /* 2\n // */",
+      "number 3",
+    ]);
+    expect(read('["// a", "# b", "/* c"]')).not.toContain("comment");
+  });
+
+  it.each(["/* a", "/*/", "/* a *"])(
+    "a comment without its end is broken: %s",
+    (text) => {
+      expect(read(text)).toEqual([`broken ${text}`]);
+    },
+  );
+
+  it("reads long values", () => {
+    const long = "9".repeat(3_000_000);
+
+    expect(read(`[${long},"${long}"]`)).toHaveLength(5);
+  });
+});
+
+/**
+ * One mistake must not both create a wrong repair and approve it. The names of
+ * the files that the verifier uses, directly or through another file.
+ */
+describe("the independence of the verifier", () => {
+  const filesUsedBy = (file: string, found = new Set<string>()): Set<string> => {
+    const source = readFileSync(
+      resolve(process.cwd(), "src/engine/repair", `${file}.ts`),
+      "utf8",
+    );
+    for (const [, path = ""] of source.matchAll(/from "([^"]+)"/gu)) {
+      if (found.has(path)) continue;
+      found.add(path);
+      if (path.startsWith("./")) filesUsedBy(path.slice(2), found);
+    }
+    return found;
+  };
+
+  it("shares no code with the search", () => {
+    expect([...filesUsedBy("verifyCandidate")].sort()).toEqual([
+      "../../domain/repair",
+      "./editChecks",
+      "./fingerprint",
+      "./sourceReader",
+      "./structureChanges",
+    ]);
+  });
+});

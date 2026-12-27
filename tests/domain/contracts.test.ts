@@ -47,6 +47,7 @@ describe("domain contracts", () => {
     const edit = {
       endOffset: 19,
       replacement: ",",
+      kinds: ["missing-comma"],
       startOffset: 19,
       type: "insert",
     } satisfies SyntaxEdit;
@@ -59,7 +60,7 @@ describe("domain contracts", () => {
         summary: "Inserted one missing comma.",
         verification: {
           dataPreserved: true,
-          exactSourcePreserved: true,
+          preservation: "exact-source",
           result: "verified",
         },
       },
@@ -75,7 +76,7 @@ describe("domain contracts", () => {
           summary: "Treat values as array items.",
           verification: {
             dataPreserved: true,
-            exactSourcePreserved: true,
+            preservation: "exact-source",
             result: "verified",
           },
         },

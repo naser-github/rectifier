@@ -14,7 +14,7 @@ const edit = (
 ): SyntaxEdit => {
   const type: SyntaxEditType =
     startOffset === endOffset ? "insert" : replacement === "" ? "remove" : "replace";
-  return { startOffset, endOffset, replacement, type };
+  return { startOffset, endOffset, kinds: ["missing-comma"], replacement, type };
 };
 
 const pane = (name: "Original input" | "Proposed result") =>

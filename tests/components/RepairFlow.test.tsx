@@ -45,6 +45,7 @@ const safeCandidate: RepairCandidate = {
       startOffset: 14,
       endOffset: 14,
       replacement: ",",
+      kinds: ["missing-comma"],
       type: "insert",
     },
   ],
@@ -52,7 +53,7 @@ const safeCandidate: RepairCandidate = {
   verification: {
     result: "verified",
     dataPreserved: true,
-    exactSourcePreserved: true,
+    preservation: "exact-source",
   },
 };
 

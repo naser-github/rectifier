@@ -1,5 +1,5 @@
 /** Turns the fixes of one token pass into unverified repair candidates. */
-import type { SyntaxEdit } from "../../domain/repair";
+import type { SyntaxEdit, SyntaxEditKind } from "../../domain/repair";
 import type { Lexeme, LexemeList } from "./lexemes";
 import type { Fix, SyntaxRepairRuleId } from "./scan";
 import { findFirstFix, quoteFixes, readLexemes, scanRepairs } from "./scan";
@@ -24,6 +24,15 @@ export type SyntaxRepairSearch =
     }
   | { readonly kind: "none" }
   | { readonly kind: "too-many" };
+
+/** One list for each rule: a repair can have a million edits. */
+const RULE_KINDS = {
+  "missing-closing-delimiter": ["missing-closing-delimiter"],
+  "missing-colon": ["missing-colon"],
+  "missing-comma": ["missing-comma"],
+  "single-quote-delimiters": ["single-quote-delimiters"],
+  "trailing-comma": ["trailing-comma"],
+} satisfies Record<SyntaxRepairRuleId, readonly SyntaxEditKind[]>;
 
 const RULE_SUMMARIES = {
   "missing-closing-delimiter": "Insert the missing closing JSON delimiter.",
@@ -107,18 +116,19 @@ export const isUnstructuredPair = (lexemes: LexemeList): boolean => {
 const pairCandidates = (lexemes: LexemeList): readonly SyntaxRepairCandidate[] => {
   const [first, second] = lastLexemes(lexemes, 2) as [Lexeme, Lexeme];
   const wrap = (
+    kind: SyntaxEditKind,
     opener: string,
-    separator: SyntaxEdit,
+    separator: string,
     closer: string,
     summary: string,
     ruleId: SyntaxRepairRuleId,
   ): SyntaxRepairCandidate => ({
     edits: mergeEdits([
-      insertEdit(first.startOffset, opener),
+      insertEdit(first.startOffset, opener, [kind]),
       ...quoteFixes(first).map(toEdit),
-      separator,
+      insertEdit(first.endOffset, separator, [kind]),
       ...quoteFixes(second).map(toEdit),
-      insertEdit(second.endOffset, closer),
+      insertEdit(second.endOffset, closer, [kind]),
     ]),
     ruleId,
     summary,
@@ -126,15 +136,17 @@ const pairCandidates = (lexemes: LexemeList): readonly SyntaxRepairCandidate[] =
 
   return [
     wrap(
+      "pair-to-object",
       "{",
-      insertEdit(first.endOffset, ":"),
+      ":",
       "}",
       "Make an object: the first string is the key.",
       "missing-colon",
     ),
     wrap(
+      "pair-to-array",
       "[",
-      insertEdit(first.endOffset, ","),
+      ",",
       "]",
       "Make an array with both values.",
       "missing-comma",
@@ -189,18 +201,19 @@ const adjacentValueCandidates = (
   return [
     candidate(
       [
-        insertEdit(first.startOffset, "["),
-        insertEdit(first.endOffset, ","),
-        insertEdit(second.endOffset, "]"),
+        insertEdit(first.startOffset, "[", ["last-values-to-array"]),
+        insertEdit(first.endOffset, ",", ["last-values-to-array"]),
+        insertEdit(second.endOffset, "]", ["last-values-to-array"]),
       ],
       "Treat adjacent values as an array value for the existing key.",
     ),
     candidate(
       [
-        insertEdit(0, "["),
-        insertEdit(first.endOffset, "},"),
+        insertEdit(0, "[", ["object-and-value-to-array"]),
+        insertEdit(first.endOffset, "},", ["object-and-value-to-array"]),
         {
           endOffset: closer.endOffset,
+          kinds: ["object-and-value-to-array"],
           replacement: "]",
           startOffset: closer.startOffset,
           type: "replace",
@@ -251,16 +264,22 @@ const describeClosers = (input: string, fixes: readonly Fix[]): string =>
     })
     .join(" ");
 
-const toEdit = ({ endOffset, replacement, startOffset }: Fix): SyntaxEdit => ({
+const toEdit = ({ endOffset, replacement, ruleId, startOffset }: Fix): SyntaxEdit => ({
   endOffset,
+  kinds: RULE_KINDS[ruleId],
   replacement,
   startOffset,
   type:
     startOffset === endOffset ? "insert" : replacement === "" ? "remove" : "replace",
 });
 
-const insertEdit = (offset: number, replacement: string): SyntaxEdit => ({
+const insertEdit = (
+  offset: number,
+  replacement: string,
+  kinds: readonly SyntaxEditKind[],
+): SyntaxEdit => ({
   endOffset: offset,
+  kinds,
   replacement,
   startOffset: offset,
   type: "insert",
@@ -282,6 +301,7 @@ const mergeEdits = (edits: readonly SyntaxEdit[]): readonly SyntaxEdit[] => {
       merged[merged.length - 1] = insertEdit(
         edit.startOffset,
         last.replacement + edit.replacement,
+        [...last.kinds, ...edit.kinds],
       );
     } else {
       merged.push(edit);

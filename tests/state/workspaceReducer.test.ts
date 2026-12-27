@@ -44,6 +44,7 @@ const aRepairAnalysis = (): RepairAnalysisResult => ({
         startOffset: 5,
         endOffset: 5,
         replacement: ",",
+        kinds: ["missing-comma"],
         type: "insert",
       },
     ],
@@ -51,7 +52,7 @@ const aRepairAnalysis = (): RepairAnalysisResult => ({
     verification: {
       result: "verified",
       dataPreserved: true,
-      exactSourcePreserved: true,
+      preservation: "exact-source",
     },
   },
 });

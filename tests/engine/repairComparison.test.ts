@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import type { SyntaxEdit } from "../../src/domain/repair";
+import type { SyntaxEdit, SyntaxEditKind } from "../../src/domain/repair";
 import {
   analyzeJsonRepair,
   classifyRepairEligibility,
@@ -22,7 +22,8 @@ const edit = (
   startOffset: number,
   endOffset: number,
   replacement: string,
-): SyntaxEdit => ({ endOffset, replacement, startOffset, type });
+  kind: SyntaxEditKind,
+): SyntaxEdit => ({ endOffset, kinds: [kind], replacement, startOffset, type });
 
 const expectRejected = (
   original: string,
@@ -42,7 +43,7 @@ describe("verifier always compares data", () => {
     expectRejected(
       "[1,]",
       "[1,2]",
-      [edit("insert", 3, 3, "2")],
+      [edit("insert", 3, 3, "2", "missing-comma")],
       "data-fingerprint-changed",
     );
   });
@@ -51,7 +52,7 @@ describe("verifier always compares data", () => {
     expectRejected(
       "[1,]",
       "[10]",
-      [edit("replace", 2, 3, "0")],
+      [edit("replace", 2, 3, "0", "trailing-comma")],
       "data-fingerprint-changed",
     );
   });
@@ -64,7 +65,7 @@ describe("verifier always compares data", () => {
 });
 
 describe("verifier checks the declared edits", () => {
-  const removeComma = edit("remove", 6, 7, "");
+  const removeComma = edit("remove", 6, 7, "", "trailing-comma");
 
   it("rejects text that the edits do not produce", () => {
     expectRejected(
@@ -78,10 +79,10 @@ describe("verifier checks the declared edits", () => {
 
   it.each([
     ["overlapping", [removeComma, removeComma]],
-    ["out of range", [removeComma, edit("insert", 99, 99, "")]],
-    ["negative", [edit("remove", -2, -1, ""), removeComma]],
-    ["reversed", [edit("replace", 7, 6, "")]],
-    ["fractional", [edit("remove", 6.5, 7, "")]],
+    ["out of range", [removeComma, edit("insert", 99, 99, "", "missing-comma")]],
+    ["negative", [edit("remove", -2, -1, "", "trailing-comma"), removeComma]],
+    ["reversed", [edit("replace", 7, 6, "", "trailing-comma")]],
+    ["fractional", [edit("remove", 6.5, 7, "", "trailing-comma")]],
   ])("rejects %s edits", (_name, edits) => {
     expectRejected('{"a":1,}', '{"a":1}', edits, "edits-do-not-match-candidate");
   });
@@ -96,7 +97,9 @@ describe("verifier checks the declared edits", () => {
 describe("unknown characters", () => {
   it("cannot be removed", () => {
     expect(
-      verifyRepairCandidate("[1,@]", "[1]", [edit("remove", 2, 4, "")]).result,
+      verifyRepairCandidate("[1,@]", "[1]", [
+        edit("remove", 2, 4, "", "trailing-comma"),
+      ]).result,
     ).toBe("rejected");
   });
 
@@ -175,7 +178,7 @@ describe("unterminated strings", () => {
     expectRejected(
       '["abc',
       '["abc"]',
-      [edit("insert", 5, 5, '"]')],
+      [edit("insert", 5, 5, '"]', "missing-closing-delimiter")],
       "data-fingerprint-changed",
     );
   });
