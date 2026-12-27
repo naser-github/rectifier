@@ -67,7 +67,8 @@ Orchestrator.
 
 - Use React and Vite.
 - Produce static files.
-- Provide one Docker Compose app service for local and release runtime.
+- Provide one Docker Compose app service per runtime: `docker-compose.yml` for local
+  development with auto reload, `docker-compose.prod.yml` for release.
 - Use one container to serve the built static client.
 - Do not add a backend, account system, server route, or AI service.
 - Do not add a database, cache, model service, or sidecar container.

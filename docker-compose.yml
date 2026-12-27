@@ -1,9 +1,20 @@
+# Local development. Production is docker-compose.prod.yml.
+name: rectifier
+
 services:
   app:
     container_name: rectifier_app
     build:
       context: .
-      dockerfile: Dockerfile
+      target: dev
     ports:
-      - "8080:80"
-    restart: unless-stopped
+      - "9001:5173"
+    volumes:
+      # The container reads the project folder, so Vite sees every change.
+      - .:/app
+      # Keeps the packages of the image instead of the ones on this machine.
+      - /app/node_modules
+
+networks:
+  default:
+    name: rectifier_network

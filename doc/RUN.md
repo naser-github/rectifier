@@ -74,18 +74,25 @@ npx playwright test --headed
 
 ## Docker
 
+| Use | File | Command | Address |
+| --- | --- | --- | --- |
+| Local, reloads on a change | `docker-compose.yml` | `make up` | `http://localhost:9001` |
+| Production, built files on nginx | `docker-compose.prod.yml` | `make prod` | `http://localhost:8080` |
+
+`make up` runs detached. The local container reads the project folder, so the page
+reloads when a file changes. Use `make logs` for the server output. After a change
+of `package.json` or `package-lock.json`, run `make up` again: it rebuilds the
+image and replaces the installed packages. Production does not reload; run
+`make prod` again after a change.
+
+Without `make`:
+
 ```bash
-# Check the Compose file
-docker compose config
-
-# Build and start the Docker Compose service
-docker compose up --build
-
-# Open http://localhost:8080
+docker compose up -d --build --renew-anon-volumes
+docker compose -f docker-compose.prod.yml up -d --build
 ```
 
-The Docker Compose setup uses a single `app` service that builds and serves
-the static client from an nginx-based container.
+Stop with `make down` or `make prod-down`. Run `make` to list all commands.
 
 ## Project Structure
 
@@ -114,7 +121,7 @@ browser.
 ## Troubleshooting
 
 - **Port in use:** Change the port with `npm run dev -- --port 3000`. For Docker,
-  change the left number of `8080:80` in `docker-compose.yml`.
+  change the left number in `ports` of the Compose file you use.
 - **Tests fail:** Check `node -v` against `^20.19.0 || ^22.13.0 || >=24.0.0` and
   run `npm ci`. If only speed tests fail, run them again on an idle machine.
 - **Playwright fails:** Install browsers with `npx playwright install chromium`.

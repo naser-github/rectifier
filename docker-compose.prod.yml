@@ -1,0 +1,16 @@
+# Production: the built files, served by nginx.
+name: rectifier-prod
+
+services:
+  app:
+    container_name: rectifier_prod_app
+    build:
+      context: .
+      target: runtime
+    ports:
+      - "8080:80"
+    restart: unless-stopped
+
+networks:
+  default:
+    name: rectifier_prod_network
