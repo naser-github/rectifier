@@ -6,6 +6,7 @@
  */
 import type { SyntaxEdit, SyntaxEditKind } from "../../domain/repair";
 import type { SourcePiece, SourcePieceKind } from "./sourceReader";
+import { createSourceReader } from "./sourceReader";
 
 /** Where an insertion stands. The pieces are those of the original text. */
 export interface Place {
@@ -108,17 +109,152 @@ export const isTrailingComma = (
   endsValue(previous) &&
   isKind(next, "}", "]");
 
-/** Changes both quotes of one text in single quotes, and nothing between them. */
-export const isQuotePair = (
+const QUOTES = "\"'`\u2018\u2019\u201a\u201b\u201c\u201d\u201e\u201f";
+const SEPARATORS = "{}[]:,;=";
+
+/**
+ * Whether a text is surely one text, although other quotes than its own stand in
+ * it. In 'a","b' and in 'a" 1 "b' they may be the ends of two texts: one stands
+ * beside a separator, or two have at most values between them. An escaped quote
+ * never is an end. `${` in backticks is code.
+ */
+const isOneText = (
+  originalText: string,
+  { endOffset, startOffset }: SourcePiece,
+): boolean => {
+  const outer = originalText.charAt(startOffset);
+  /** The last character that is not a space. Empty at the start. */
+  let before = "";
+  let isAfterQuote = false;
+  let quoteEnd: number | undefined;
+
+  for (let at = startOffset + 1; at < endOffset - 1; at += 1) {
+    const char = originalText.charAt(at);
+    if (/\s/u.test(char)) continue;
+    if (outer === "`" && originalText.startsWith("${", at)) return false;
+
+    const isQuote = char !== outer && QUOTES.includes(char);
+    if (isAfterQuote && SEPARATORS.includes(char)) return false;
+    if (isQuote) {
+      if (before !== "" && SEPARATORS.includes(before)) return false;
+      if (quoteEnd !== undefined && isOnlyScalars(originalText.slice(quoteEnd, at))) {
+        return false;
+      }
+      quoteEnd = at + 1;
+    }
+
+    before = char;
+    isAfterQuote = isQuote;
+    // The next character belongs to the escape.
+    if (char === "\\") at += 1;
+  }
+  return true;
+};
+
+/** Also for nothing, or only spaces. */
+const isOnlyScalars = (text: string): boolean => {
+  const start = text.trimStart();
+  // Most text is something else, and its first letter says so.
+  if (start !== "" && !"-0123456789tfn".includes(start.charAt(0))) return false;
+
+  // The reader knows only the spaces of JSON.
+  const readPiece = createSourceReader(start.replace(/\s/gu, " "));
+  for (let piece = readPiece(); piece !== null; piece = readPiece()) {
+    if (!isKind(piece, "number", "literal")) return false;
+  }
+  return true;
+};
+
+/**
+ * Whether two neighbours can be read as they stand. When nothing separates a text
+ * in double quotes from one in other quotes, the quotes are mixed, and the first
+ * must surely be one text as well.
+ */
+export const areClearNeighbours = (
+  originalText: string,
+  previous: SourcePiece | null,
+  piece: SourcePiece,
+): boolean => {
+  if (previous?.kind !== "string" || piece.kind !== "string") return true;
+  const [isFirstDouble, isSecondDouble] = [previous, piece].map(
+    ({ startOffset }) => originalText.charAt(startOffset) === '"',
+  );
+  return (
+    isFirstDouble === isSecondDouble ||
+    isOneText(originalText, isFirstDouble ? previous : piece)
+  );
+};
+
+const QUOTE_KINDS: ReadonlyMap<string, SyntaxEditKind> = new Map([
+  ["'", "single-quote-delimiters"],
+  ["`", "other-quote-delimiters"],
+  ["\u2018", "other-quote-delimiters"],
+  ["\u201c", "other-quote-delimiters"],
+]);
+
+/** One character, or one escape, that a text writes in another way. */
+const isTextChange = (
+  originalText: string,
+  quote: string,
+  edit: SyntaxEdit,
+): boolean => {
+  const source = originalText.slice(edit.startOffset, edit.endOffset);
+  switch (edit.kinds[0]) {
+    case "unescaped-double-quote":
+      return quote !== '"' && source === '"' && edit.replacement === '\\"';
+    case "escaped-single-quote":
+      return quote === "'" && source === "\\'" && edit.replacement === "'";
+    case "control-character":
+      return (
+        source.length === 1 &&
+        source < " " &&
+        // A line break is never a safe change.
+        source !== "\n" &&
+        source !== "\r" &&
+        edit.replacement === JSON.stringify(source).slice(1, -1)
+      );
+    default:
+      return false;
+  }
+};
+
+/**
+ * Whether these edits, all inside one text, change both of its other quotes and
+ * nothing else than what JSON needs between them. The caller still compares what
+ * the text means before and after.
+ */
+export const isTextRewrite = (
   originalText: string,
   edits: readonly SyntaxEdit[],
-  { endOffset, kind, startOffset }: SourcePiece,
-): boolean =>
-  kind === "string" &&
-  originalText.charAt(startOffset) === "'" &&
-  edits.length === 2 &&
-  covers(edits[0], startOffset, startOffset + 1) &&
-  covers(edits[1], endOffset - 1, endOffset) &&
-  edits.every(
-    (edit) => isOnly(edit, "single-quote-delimiters") && edit.replacement === '"',
+  piece: SourcePiece,
+): boolean => {
+  if (piece.kind !== "string") return false;
+  const start = piece.startOffset;
+  const end = piece.endOffset;
+  const quote = originalText.charAt(start);
+  const quoteKind = QUOTE_KINDS.get(quote);
+
+  if (quoteKind !== undefined) {
+    const [first] = edits;
+    const last = edits.at(-1);
+    if (
+      edits.length < 2 ||
+      !covers(first, start, start + 1) ||
+      !covers(last, end - 1, end) ||
+      ![first, last].every(
+        (edit) => edit?.replacement === '"' && isOnly(edit, quoteKind),
+      ) ||
+      !isOneText(originalText, piece)
+    ) {
+      return false;
+    }
+  }
+
+  return (quoteKind === undefined ? edits : edits.slice(1, -1)).every(
+    (edit) =>
+      edit.kinds.length === 1 &&
+      edit.startOffset > start &&
+      edit.endOffset < end &&
+      isTextChange(originalText, quote, edit),
   );
+};

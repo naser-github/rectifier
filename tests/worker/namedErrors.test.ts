@@ -326,6 +326,92 @@ it("says which separator to use", () => {
   );
 });
 
+describe("text that needs other quotes or an escape", () => {
+  const SINGLE = "Single quotes are not valid JSON string delimiters.";
+  const listed = (text: string) =>
+    parseDiagnostics(text).map(({ explanation, message, position, repairState }) => [
+      message,
+      position.offset,
+      repairState,
+      explanation,
+    ]);
+  const lists = (text: string) => listed(text).map((error) => error.slice(0, 3));
+  const TAB =
+    "It holds a raw tab or another control character. JSON writes a tab as \\t.";
+  const TWO_TEXTS =
+    "It holds a quote next to a separator, a bracket or another quote, so it may be two texts.";
+  const ESCAPE = "It holds a raw line break, or an escape that JSON does not know.";
+
+  it.each([
+    [`{'a':'say "hi"'}`, SINGLE, [1, 5]],
+    [`{'a':'it\\'s'}`, SINGLE, [1, 5]],
+    ["{“a”:“b”}", STRAIGHT, [1, 5]],
+    ["{`a`:‘b’}", STRAIGHT, [1, 5]],
+    ['{"a":"x\ty"}', NOT_VALID, [5]],
+  ])("is repairable, and listed once for each text in %j", (text, message, places) => {
+    expect(lists(text)).toEqual(places.map((place) => [message, place, "eligible"]));
+  });
+
+  it("lists the quotes and the tab of one text", () => {
+    expect(lists("['a\tb' “\t”]")).toEqual([
+      [SINGLE, 1, "eligible"],
+      [NOT_VALID, 1, "eligible"],
+      ["Missing comma at line 1.", 7, "eligible"],
+      [STRAIGHT, 7, "eligible"],
+      [NOT_VALID, 7, "eligible"],
+    ]);
+  });
+
+  it.each([
+    ['{“a":1}', 1],
+    ["[‘it’s’]", 1],
+    ['[“a","b”]', 1],
+    ["[`${x}`]", 1],
+    ["[„a“]", 1],
+  ])("asks to fix unclear quotes by hand in %j", (text, offset) => {
+    expect(lists(text)[0]).toEqual([STRAIGHT, offset, "manual"]);
+  });
+
+  it.each([
+    [`['a","b']`, TWO_TEXTS],
+    [`{'a':'x";"admin"="true'}`, TWO_TEXTS],
+    [`['a" "b']`, TWO_TEXTS],
+    ["['a”,“b']", TWO_TEXTS],
+    [`['a' "b“,'c"]`, TWO_TEXTS],
+    [`["b“,'c" 'a']`, TWO_TEXTS],
+    [`['say "hi"\n']`, ESCAPE],
+    [`['say "hi" \\q']`, ESCAPE],
+    ['["x\ny"]', ESCAPE],
+    ['["x\ty"]', TAB],
+  ])("names the real cause in %j", (text, explanation) => {
+    expect(
+      parseDiagnostics(text)
+        .filter((error) => error.message === NOT_VALID)
+        .map((error) => error.explanation),
+    ).toEqual([explanation]);
+  });
+
+  it("is blocked beside an error that needs manual work", () => {
+    expect(lists("[“a”, @]")).toEqual([
+      [STRAIGHT, 1, "blocked"],
+      [BAD_CHARACTER, 6, "manual"],
+    ]);
+  });
+
+  it("is uncertain behind a broken structure", () => {
+    expect(uncertainOffsets('[1} “a” "\t"')).toEqual([4, 8]);
+    expect(uncertainOffsets('{"a":1} "\t"')).toEqual([8]);
+  });
+
+  it("is listed where two values have nothing between them", () => {
+    expect(lists('"\t" “a”')).toEqual([
+      [NOT_VALID, 0, "eligible"],
+      ["Two values have nothing between them.", 4, "eligible"],
+      [STRAIGHT, 4, "eligible"],
+    ]);
+  });
+});
+
 it("gives every new error an explanation", () => {
   const all = brokenJsonCases.flatMap((row) => parseDiagnostics(row.input));
 

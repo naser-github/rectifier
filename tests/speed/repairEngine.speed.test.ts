@@ -31,6 +31,23 @@ describe("large single-quoted input", () => {
   }, 5_000);
 });
 
+describe("text with a million characters that need an escape", () => {
+  it.each([
+    ["tabs", '"', "\t", '"'],
+    ["double quotes in single quotes", "'", '"', "'"],
+    ["escaped single quotes", "'", "\\'", "'"],
+    ["double quotes in curly quotes", "“", '"', "”"],
+  ])(
+    "is repaired within the limit: %s",
+    (_name, open, item, close) => {
+      const input = `[${open}${`${item}abcdefgh`.repeat(999_000)}${close}]`;
+
+      expect(analyzeJsonRepair(input).kind).toBe("safe");
+    },
+    10_000,
+  );
+});
+
 describe("large repair", () => {
   it("repairs a large missing-comma object", () => {
     const entries = Array.from(

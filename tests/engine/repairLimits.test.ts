@@ -112,6 +112,40 @@ describe("repair limits", () => {
   );
 
   it.each([
+    ["tabs in a text", '"', "\t", '"'],
+    ["double quotes in single quotes", "'", '"a', "'"],
+    ["escaped single quotes", "'", "\\'", "'"],
+    ["double quotes in curly quotes", "“", '"a', "”"],
+    ["tabs in backticks", "`", "\t", "`"],
+  ])(
+    "counts %s",
+    (_name, open, item, close) => {
+      const build = (count: number) => `[${open}${item.repeat(count)}${close}]`;
+      const isMarked = open !== '"';
+      const input = build(MAX_REPAIR_CHANGES + 1);
+
+      expect(findRepairLimitBreach(input)?.limit).toBe("changes");
+      expect(eligibility(input).isEligible).toBe(false);
+      expect(analyzeJsonRepair(input)).toMatchObject({ reason: "unsupported-syntax" });
+      expect(parseDiagnostics(input)).toMatchObject([
+        { code: "json.too-many-errors", position: { offset: 1 } },
+      ]);
+      // The two quotes are one change.
+      const allowed = build(MAX_REPAIR_CHANGES - (isMarked ? 1 : 0));
+      expect(findRepairLimitBreach(allowed)).toBeNull();
+    },
+    30_000,
+  );
+
+  it("does not count what stands in a text that no repair takes", () => {
+    const tabs = "\t".repeat(MAX_REPAIR_CHANGES + 1);
+
+    expect(findRepairLimitBreach(`["${tabs}\n"]`)).toBeNull();
+    expect(findRepairLimitBreach(`["${tabs}`)).toBeNull();
+    expect(findRepairLimitBreach(`[‘${tabs}’s’]`)).toBeNull();
+  });
+
+  it.each([
     ["wrong commas", "1;"],
     ["wrong quotes", "“a”,"],
     ["comments", "#\n"],

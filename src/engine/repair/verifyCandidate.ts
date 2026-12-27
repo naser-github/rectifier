@@ -12,10 +12,19 @@
  * or to the closed list in `structureChanges.ts` when it adds a container. Add
  * its forged repairs to `repairVerifier.test.ts`.
  */
-import type { RepairVerificationResult, SyntaxEdit } from "../../domain/repair";
+import type {
+  RepairVerificationResult,
+  SyntaxEdit,
+  SyntaxEditKind,
+} from "../../domain/repair";
 import type { Place } from "./editChecks";
-import { INSERTIONS, isQuotePair, isTrailingComma } from "./editChecks";
-import { fingerprintPiece, isSameData } from "./fingerprint";
+import {
+  areClearNeighbours,
+  INSERTIONS,
+  isTextRewrite,
+  isTrailingComma,
+} from "./editChecks";
+import { fingerprintPiece, isSameData, isSameText } from "./fingerprint";
 import type { SourcePiece, SourcePieceKind } from "./sourceReader";
 import { createSourceReader, isStructureChar } from "./sourceReader";
 import { hasOnlyListedStructure, isStructureEdit } from "./structureChanges";
@@ -28,29 +37,36 @@ type Rejection =
   | "structure-change-is-not-listed"
   | "syntax-edit-overlaps-protected-data";
 
+/** What an accepted repair keeps. */
+type Preservation = "exact-source" | "same-meaning";
+
+type Verdict = { readonly keeps: Preservation } | { readonly rejection: Rejection };
+
+const reject = (rejection: Rejection): Verdict => ({ rejection });
+
 export const verifyRepairCandidate = (
   originalText: string,
   repairedText: string,
   edits: readonly SyntaxEdit[],
 ): RepairVerificationResult => {
-  const rejection = findRejection(originalText, repairedText, edits);
+  const verdict = judge(originalText, repairedText, edits);
 
-  return rejection === null
-    ? { dataPreserved: true, preservation: "exact-source", result: "verified" }
-    : { dataPreserved: false, reason: rejection, result: "rejected" };
+  return "keeps" in verdict
+    ? { dataPreserved: true, preservation: verdict.keeps, result: "verified" }
+    : { dataPreserved: false, reason: verdict.rejection, result: "rejected" };
 };
 
-const findRejection = (
+const judge = (
   originalText: string,
   repairedText: string,
   edits: readonly SyntaxEdit[],
-): Rejection | null => {
+): Verdict => {
   if (!isReplay(originalText, repairedText, edits)) {
-    return "edits-do-not-match-candidate";
+    return reject("edits-do-not-match-candidate");
   }
-  if (!isStrictJson(repairedText)) return "candidate-is-not-strict-json";
+  if (!isStrictJson(repairedText)) return reject("candidate-is-not-strict-json");
   if (!hasOnlyListedStructure(originalText, edits)) {
-    return "structure-change-is-not-listed";
+    return reject("structure-change-is-not-listed");
   }
   return comparePieces(originalText, repairedText, edits);
 };
@@ -105,10 +121,12 @@ const isStrictJson = (input: string): boolean => {
 };
 
 /** An edit that writes more than syntax is a change of data. */
-const misfit = ({ replacement }: SyntaxEdit): Rejection =>
-  /^[\s{}[\]:,"]*$/u.test(replacement)
-    ? "edit-does-not-fit-its-kind"
-    : "data-fingerprint-changed";
+const misfit = ({ replacement }: SyntaxEdit): Verdict =>
+  reject(
+    /^[\s{}[\]:,"]*$/u.test(replacement)
+      ? "edit-does-not-fit-its-kind"
+      : "data-fingerprint-changed",
+  );
 
 /** Reads the repaired text, and says whether each piece is the expected one. */
 const createRepairedReader = (originalText: string, repairedText: string) => {
@@ -149,6 +167,12 @@ const createRepairedReader = (originalText: string, repairedText: string) => {
           ))
       );
     },
+    /** Reads one text whose length changed by `growth`, with the same meaning. */
+    takeRewritten(piece: SourcePiece, shift: number, growth: number): boolean {
+      const { endOffset, kind, startOffset } = piece;
+      const kept = take(kind, startOffset + shift, endOffset + shift + growth);
+      return kept !== null && isSameText(originalText, piece, repairedText, kept);
+    },
     /** Reads what an edit wrote. It is structure, one character at a time. */
     takeWritten: (text: string, startOffset: number): boolean =>
       Array.from(text).every(
@@ -159,16 +183,20 @@ const createRepairedReader = (originalText: string, repairedText: string) => {
   };
 };
 
+const isQuoteKind = (kind: SyntaxEditKind | undefined): boolean =>
+  kind === "single-quote-delimiters" || kind === "other-quote-delimiters";
+
 const comparePieces = (
   originalText: string,
   repairedText: string,
   edits: readonly SyntaxEdit[],
-): Rejection | null => {
+): Verdict => {
   const readOriginal = createSourceReader(originalText);
   const repaired = createRepairedReader(originalText, repairedText);
   let editIndex = 0;
   /** How far the repaired text is ahead of the original. */
   let shift = 0;
+  let keeps: Preservation = "exact-source";
 
   /** Its kinds must explain all of the inserted text, one after another. */
   const isExplained = (edit: SyntaxEdit, place: Omit<Place, "container">): boolean => {
@@ -217,9 +245,12 @@ const comparePieces = (
     }
 
     if (piece === null) break;
+    if (!areClearNeighbours(originalText, previous, piece)) {
+      return reject("edit-does-not-fit-its-kind");
+    }
 
     if (edit === undefined || edit.startOffset >= piece.endOffset) {
-      if (!repaired.takeKept(piece, shift)) return "data-fingerprint-changed";
+      if (!repaired.takeKept(piece, shift)) return reject("data-fingerprint-changed");
     } else if (isStructureChar(piece.kind)) {
       const isAccepted = isStructureEdit(edit)
         ? repaired.takeWritten(edit.replacement, edit.startOffset + shift)
@@ -230,15 +261,27 @@ const comparePieces = (
       editIndex += 1;
     } else {
       const inside: SyntaxEdit[] = [];
+      let growth = 0;
       while (edit !== undefined && edit.startOffset < piece.endOffset) {
         inside.push(edit);
+        growth += edit.replacement.length - (edit.endOffset - edit.startOffset);
         editIndex += 1;
         edit = edits[editIndex];
       }
-      if (!isQuotePair(originalText, inside, piece)) {
-        return "syntax-edit-overlaps-protected-data";
+      if (!isTextRewrite(originalText, inside, piece)) {
+        return reject("syntax-edit-overlaps-protected-data");
       }
-      if (!repaired.takeKept(piece, shift)) return "data-fingerprint-changed";
+      // Only its quotes changed: then the source between them is the same.
+      const isExact = inside.every(({ kinds }) => isQuoteKind(kinds[0]));
+      if (
+        !(isExact
+          ? repaired.takeKept(piece, shift)
+          : repaired.takeRewritten(piece, shift, growth))
+      ) {
+        return reject("data-fingerprint-changed");
+      }
+      if (!isExact) keeps = "same-meaning";
+      shift += growth;
     }
 
     previous = piece;
@@ -246,5 +289,5 @@ const comparePieces = (
     next = readOriginal();
   }
 
-  return repaired.isAtEnd() ? null : "data-fingerprint-changed";
+  return repaired.isAtEnd() ? { keeps } : reject("data-fingerprint-changed");
 };

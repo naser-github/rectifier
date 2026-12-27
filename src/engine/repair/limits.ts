@@ -12,9 +12,13 @@ import {
   isCommentStart,
   isQuoteMark,
 } from "./textBounds";
+import { readText } from "./textChanges";
 
 export const MAX_REPAIR_DEPTH = 100_000;
-/** A change is one fix, one comment, or one string in other quotes. */
+/**
+ * A change is one fix, one comment, one string in other quotes, or one character
+ * in a string that needs an escape.
+ */
 export const MAX_REPAIR_CHANGES = 1_000_000;
 
 export interface RepairLimitBreach {
@@ -50,6 +54,15 @@ export const findRepairLimitBreach = (input: string): RepairLimitBreach | null =
     if (last === "value") change();
     last = "value";
   };
+  const text = (end: number): void => {
+    let found = 0;
+    const state = readText(input, offset, end, () => {
+      found += 1;
+    });
+    // A broken text is not repaired, so nothing in it is a change.
+    if (state !== "sound" && state !== "with-controls") return;
+    for (; found > 0; found -= 1) change();
+  };
 
   while (offset < input.length) {
     const char = input.charAt(offset);
@@ -63,7 +76,9 @@ export const findRepairLimitBreach = (input: string): RepairLimitBreach | null =
     if (char === '"' || char === "'") {
       value();
       if (char === "'") change();
-      next = endOfString(input, offset) ?? input.length;
+      const end = endOfString(input, offset);
+      if (end !== null) text(end);
+      next = end ?? input.length;
     } else if (isCommentStart(input, offset)) {
       change();
       next = endOfComment(input, offset);
@@ -71,6 +86,7 @@ export const findRepairLimitBreach = (input: string): RepairLimitBreach | null =
       value();
       change();
       next = endOfMarked(offset);
+      if (next > offset + 1) text(next);
     } else if (char === ";" || char === "=") {
       // Read as the comma or colon that it stands for.
       change();

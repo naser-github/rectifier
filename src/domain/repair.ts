@@ -17,9 +17,21 @@ export type SyntaxEditKind =
   | "missing-closing-delimiter"
   | "missing-colon"
   | "missing-comma"
-  | "single-quote-delimiters"
   | "trailing-comma"
-  | StructureChangeKind;
+  | StructureChangeKind
+  | TextChangeKind;
+
+/** Changes to one text and its quotes. Its decoded characters stay the same. */
+export type TextChangeKind =
+  /** A raw tab, for example. Never a line break. */
+  | "control-character"
+  /** `\'` to `'`. JSON does not know this escape. */
+  | "escaped-single-quote"
+  /** Curly quotes or backticks around a text. */
+  | "other-quote-delimiters"
+  | "single-quote-delimiters"
+  /** `"` to `\"`, in a text that other quotes surround. */
+  | "unescaped-double-quote";
 
 /**
  * The closed list of changes that add a container. All edits of such a change

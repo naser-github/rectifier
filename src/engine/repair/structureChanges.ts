@@ -10,6 +10,7 @@ import type {
   StructureChangeKind,
   SyntaxEdit,
   SyntaxEditKind,
+  TextChangeKind,
 } from "../../domain/repair";
 import { isScalar } from "./editChecks";
 import type { SourcePiece } from "./sourceReader";
@@ -124,7 +125,13 @@ const EXPECTED_EDITS: Readonly<
 };
 
 /** They change no structure, so they may stand beside a structure change. */
-const COMPANIONS: readonly SyntaxEditKind[] = ["single-quote-delimiters"];
+const COMPANIONS: ReadonlySet<SyntaxEditKind> = new Set<TextChangeKind>([
+  "control-character",
+  "escaped-single-quote",
+  "other-quote-delimiters",
+  "single-quote-delimiters",
+  "unescaped-double-quote",
+]);
 
 const isStructureChangeKind = (
   kind: SyntaxEditKind | undefined,
@@ -163,7 +170,7 @@ export const hasOnlyListedStructure = (
     }) &&
     edits.every(
       (edit) =>
-        isStructureEdit(edit) || edit.kinds.every((name) => COMPANIONS.includes(name)),
+        isStructureEdit(edit) || edit.kinds.every((name) => COMPANIONS.has(name)),
     )
   );
 };

@@ -12,15 +12,18 @@ import { iterateRepairTokens } from "./tokenizer";
 
 export type RepairableProblem =
   | "adjacent-values"
+  | "control-character"
   | "missing-colon"
   | "missing-comma"
+  /** Curly quotes or backticks around a text that a repair takes. */
+  | "other-quote"
   | "single-quotes"
   | "trailing-comma"
   | "unclosed-array"
   | "unclosed-object";
 
 export type ManualProblem =
-  | LexemeProblem
+  | Exclude<LexemeProblem, "control-character">
   | "array-not-closed"
   | "colon-expected"
   | "comma-expected"
@@ -61,7 +64,7 @@ export const locateJsonErrors = (input: string): readonly LocatedError[] => {
 
   /** Past this offset the structure is unknown. */
   const brokenAt = isUnstructuredPair(lexemes)
-    ? reportPair(lexemes, errors)
+    ? reportPair(input, lexemes, errors)
     : walk(input, lexemes, errors);
 
   if (comments.length === 0) return errors;
@@ -101,8 +104,28 @@ const repairableError = (
   problem,
 });
 
+/** A raw control character has a repair, so it does not break the value. */
+const problemOf = (
+  lexeme: Lexeme | undefined,
+): Exclude<LexemeProblem, "control-character"> | undefined =>
+  lexeme?.problem === "control-character" ? undefined : lexeme?.problem;
+
+// One list for all: a document can have a million values without a problem.
+const NO_PROBLEMS: readonly RepairableProblem[] = [];
+
+/** What a repair changes in this text and in the quotes around it. */
+const textProblems = (input: string, lexeme: Lexeme): readonly RepairableProblem[] => {
+  if (!lexeme.isString || lexeme.problem === "other-quote") return NO_PROBLEMS;
+  const problems: RepairableProblem[] = [];
+  if (lexeme.isSingleQuoted) problems.push("single-quotes");
+  else if (input[lexeme.startOffset] !== '"') problems.push("other-quote");
+  if (lexeme.problem === "control-character") problems.push("control-character");
+  return problems;
+};
+
 /** Lists the broken values from `start` up to `end`, once the walk has ended. */
 const reportBrokenValues = (
+  input: string,
   lexemes: LexemeList,
   start: number,
   isCertain: boolean,
@@ -113,7 +136,8 @@ const reportBrokenValues = (
     const lexeme = lexemes.get(index);
     if (lexeme === undefined) break;
     const isSeparator = lexeme.kind === "=" || lexeme.kind === ";";
-    const problem = lexeme.problem ?? (isSeparator ? "bad-character" : undefined);
+    reportTexts(input, lexeme, isCertain, errors);
+    const problem = problemOf(lexeme) ?? (isSeparator ? "bad-character" : undefined);
     if (problem !== undefined) {
       errors.push({
         ...manualError(problem, lexeme.startOffset, wordRange(lexeme)),
@@ -123,10 +147,27 @@ const reportBrokenValues = (
   }
 };
 
-const reportPair = (lexemes: LexemeList, errors: LocatedError[]): number => {
-  reportBrokenValues(lexemes, 0, true, errors, 1);
+/** For a text that the walk did not read. Its single quotes are not listed. */
+const reportTexts = (
+  input: string,
+  lexeme: Lexeme,
+  isCertain: boolean,
+  errors: LocatedError[],
+): void => {
+  for (const problem of textProblems(input, lexeme)) {
+    if (problem === "single-quotes") continue;
+    errors.push({ ...repairableError(problem, lexeme.startOffset), isCertain });
+  }
+};
+
+const reportPair = (
+  input: string,
+  lexemes: LexemeList,
+  errors: LocatedError[],
+): number => {
+  reportBrokenValues(input, lexemes, 0, true, errors, 1);
   errors.push(repairableError("adjacent-values", lexemes.get(1)?.startOffset ?? 0));
-  reportBrokenValues(lexemes, 1, true, errors);
+  reportBrokenValues(input, lexemes, 1, true, errors);
   return Number.POSITIVE_INFINITY;
 };
 
@@ -148,31 +189,26 @@ const walk = (input: string, lexemes: LexemeList, errors: LocatedError[]): numbe
   };
 
   const reportFixes = (next: State, index: number): void => {
-    const before = state.paths[0] ?? null;
+    const lexeme = lexemes.get(index);
+    const previous = lexemes.get(index - 1);
     const added: Fix[] = [];
+    // The state before this step kept no fixes, so these are the new ones.
     for (
       let node: FixList | null = next.paths[0] ?? null;
-      node !== null && node !== before;
+      node !== null;
       node = node.previous
     ) {
       added.unshift(node.fix);
     }
 
-    for (const [position, fix] of added.entries()) {
-      const lexeme = lexemes.get(index);
-      const previous = lexemes.get(index - 1);
+    for (const fix of added) {
       if (fix.ruleId === "trailing-comma") {
         repairable("trailing-comma", fix.startOffset);
-      } else if (fix.ruleId === "single-quote-delimiters") {
-        // One error for the two quotes of one string.
-        if (added[position - 1]?.ruleId !== "single-quote-delimiters") {
-          repairable("single-quotes", fix.startOffset);
-        }
       } else if (
         (fix.ruleId === "missing-comma" || fix.ruleId === "missing-colon") &&
         // Next to a broken value the place of a separator is a guess.
-        lexeme?.problem === undefined &&
-        previous?.problem === undefined
+        problemOf(lexeme) === undefined &&
+        problemOf(previous) === undefined
       ) {
         repairable(
           fix.ruleId,
@@ -180,6 +216,11 @@ const walk = (input: string, lexemes: LexemeList, errors: LocatedError[]): numbe
           fix.ruleId === "missing-colon" ? nameRange(previous) : undefined,
         );
       }
+    }
+
+    if (lexeme === undefined) return;
+    for (const problem of textProblems(input, lexeme)) {
+      repairable(problem, lexeme.startOffset);
     }
   };
 
@@ -191,14 +232,17 @@ const walk = (input: string, lexemes: LexemeList, errors: LocatedError[]): numbe
     shown?: ShownRange,
   ): number => {
     manual(problem, offset, shown);
-    reportBrokenValues(lexemes, index + 1, false, errors);
+    const lexeme = lexemes.get(index);
+    if (lexeme !== undefined) reportTexts(input, lexeme, false, errors);
+    reportBrokenValues(input, lexemes, index + 1, false, errors);
     return offset;
   };
 
   for (let index = 0; index < lexemes.length; index += 1) {
     const lexeme = lexemes.get(index);
     if (lexeme === undefined) break;
-    const { problem, startOffset } = lexeme;
+    const { startOffset } = lexeme;
+    const problem = problemOf(lexeme);
 
     const quoteProblem = missingNameQuote(input, lexemes, index, state);
     if (quoteProblem !== null) {
@@ -210,12 +254,13 @@ const walk = (input: string, lexemes: LexemeList, errors: LocatedError[]): numbe
       reportFixes(next, index);
       if (problem !== undefined) manual(problem, startOffset, wordRange(lexeme));
       if (lexeme.isEndUnknown) {
-        reportBrokenValues(lexemes, index + 1, false, errors);
+        reportBrokenValues(input, lexemes, index + 1, false, errors);
         return startOffset;
       }
       // An unclosed string takes the rest of the input, closers included.
       if (problem === "unclosed-string") return Number.POSITIVE_INFINITY;
-      state = next;
+      // A reported fix is not needed again, and there can be a million of them.
+      state = next.paths === state.paths ? next : { ...next, paths: scan.start.paths };
       continue;
     }
 
@@ -262,7 +307,7 @@ const walk = (input: string, lexemes: LexemeList, errors: LocatedError[]): numbe
 
     if (!hasManual && index === lexemes.length - 2 && isAdjacentLastValue(lexemes)) {
       repairable("adjacent-values", startOffset);
-      reportBrokenValues(lexemes, index, true, errors);
+      reportBrokenValues(input, lexemes, index, true, errors);
       return Number.POSITIVE_INFINITY;
     }
 

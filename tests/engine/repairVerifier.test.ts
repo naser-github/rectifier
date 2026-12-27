@@ -15,15 +15,19 @@ import { verifyRepairCandidate } from "../../src/engine/repair/verifyCandidate";
 
 // An object, so that a new kind cannot be forgotten here.
 const ALL_KINDS = Object.keys({
+  "control-character": true,
+  "escaped-single-quote": true,
   "last-values-to-array": true,
   "missing-closing-delimiter": true,
   "missing-colon": true,
   "missing-comma": true,
   "object-and-value-to-array": true,
   "pair-to-array": true,
+  "other-quote-delimiters": true,
   "pair-to-object": true,
   "single-quote-delimiters": true,
   "trailing-comma": true,
+  "unescaped-double-quote": true,
 } satisfies Record<SyntaxEditKind, true>) as readonly SyntaxEditKind[];
 
 type Splice = readonly [start: number, end: number, replacement: string];
@@ -342,6 +346,283 @@ describe("forged repairs", () => {
   );
 });
 
+type NamedSplice = readonly [...Splice, kind: SyntaxEditKind];
+
+/** Both quotes of the text from `start` up to `end`, made double. */
+const quotes = (
+  start: number,
+  end: number,
+  kind: SyntaxEditKind,
+  ...inner: readonly NamedSplice[]
+): readonly NamedSplice[] => [
+  [start, start + 1, '"', kind],
+  ...inner,
+  [end - 1, end, '"', kind],
+];
+const single = "single-quote-delimiters";
+const other = "other-quote-delimiters";
+const escapeQuote = (at: number): NamedSplice => [
+  at,
+  at + 1,
+  '\\"',
+  "unescaped-double-quote",
+];
+
+/** Changes of a text, with the best names that they could have. */
+const FORGED_TEXTS: readonly (readonly [
+  name: string,
+  original: string,
+  repaired: string,
+  splices: readonly NamedSplice[],
+])[] = [
+  // Two texts that become one
+  [
+    "two texts with mixed quotes",
+    `['a","b']`,
+    `["a\\",\\"b"]`,
+    quotes(1, 8, single, escapeQuote(3), escapeQuote(5)),
+  ],
+  [
+    "two texts with a semicolon",
+    `['a" ; "b']`,
+    `["a\\" ; \\"b"]`,
+    quotes(1, 10, single, escapeQuote(3), escapeQuote(7)),
+  ],
+  [
+    "two curly texts with mixed quotes",
+    '[“a","b”]',
+    `["a\\",\\"b"]`,
+    quotes(1, 8, other, escapeQuote(3), escapeQuote(5)),
+  ],
+  [
+    "two texts in backticks with mixed quotes",
+    '[`a"="b`]',
+    `["a\\"=\\"b"]`,
+    quotes(1, 8, other, escapeQuote(3), escapeQuote(5)),
+  ],
+  ["two curly texts with other marks", "[“a`,`b”]", '["a`,`b"]', quotes(1, 8, other)],
+  ["two curly texts with single quotes", "[“a','b”]", `["a','b"]`, quotes(1, 8, other)],
+
+  // Two texts with a missing comma as well
+  [
+    "two texts with only a space between them",
+    `['a" "b']`,
+    `["a\\" \\"b"]`,
+    quotes(1, 8, single, escapeQuote(3), escapeQuote(5)),
+  ],
+  [
+    "two texts that touch",
+    `['a""b']`,
+    `["a\\"\\"b"]`,
+    quotes(1, 7, single, escapeQuote(3), escapeQuote(4)),
+  ],
+  [
+    "two texts and a number",
+    `['a" 1 "b']`,
+    `["a\\" 1 \\"b"]`,
+    quotes(1, 10, single, escapeQuote(3), escapeQuote(7)),
+  ],
+  [
+    "two texts and several values",
+    `['a" -1.5e3\u00a0true null "b']`,
+    `["a\\" -1.5e3\u00a0true null \\"b"]`,
+    quotes(1, 25, single, escapeQuote(3), escapeQuote(22)),
+  ],
+  [
+    "two texts with two kinds of quotes",
+    `[“a' "b”]`,
+    `["a' \\"b"]`,
+    quotes(1, 8, other, escapeQuote(5)),
+  ],
+  ["two texts with single quotes", "[“a' 'b”]", `["a' 'b"]`, quotes(1, 8, other)],
+  ["two texts in backticks", "[`a' 'b`]", `["a' 'b"]`, quotes(1, 8, other)],
+  ["two curly texts in single quotes", "['a”,“b']", '["a”,“b"]', quotes(1, 8, single)],
+  ["two apostrophes beside a comma", "['a’, ‘b']", '["a’, ‘b"]', quotes(1, 9, single)],
+  [
+    "a normal text that may be two, behind another one",
+    `['a'  "b“,'c"]`,
+    `["a",  "b“,'c"]`,
+    [...quotes(1, 4, single), [4, 4, ",", "missing-comma"]],
+  ],
+  [
+    "a normal text that may be two, in front of another one",
+    `["b“ 1 'c" “a”]`,
+    `["b“ 1 'c", "a"]`,
+    [[10, 10, ",", "missing-comma"], ...quotes(11, 14, other)],
+  ],
+
+  // Quotes that do not belong together
+  ["a curly quote with a straight one", '{“a":1}', '{"a":1}', [[1, 2, '"', other]]],
+  ["two kinds of curly quotes", "[“a’]", '["a"]', quotes(1, 4, other)],
+  ["two closing quotes", "[”a”]", '["a"]', quotes(1, 4, other)],
+  ["a low quote", "[„a”]", '["a"]', quotes(1, 4, other)],
+  ["an apostrophe inside its quotes", "[‘it’s’]", '["it’s"]', quotes(1, 7, other)],
+  ["a text inside a text", "[“a “b””]", '["a “b”"]', quotes(1, 8, other)],
+  [
+    "a text that ends in front of a letter",
+    "[‘it’s, 1]",
+    '["it"s, 1]',
+    quotes(1, 5, other),
+  ],
+  ["a template with a value", "[`${x}`]", '["${x}"]', quotes(1, 7, other)],
+  [
+    "a curly text over two lines",
+    "[“a\nb”]",
+    '["a\\nb"]',
+    quotes(1, 6, other, [3, 4, "\\n", "control-character"]),
+  ],
+
+  // Characters that mean something else afterwards
+  [
+    "a line break as an escape",
+    '["a\nb"]',
+    '["a\\nb"]',
+    [[3, 4, "\\n", "control-character"]],
+  ],
+  [
+    "a line break in single quotes",
+    "['a\rb']",
+    '["a\\rb"]',
+    quotes(1, 6, single, [3, 4, "\\r", "control-character"]),
+  ],
+  [
+    "a tab as another escape",
+    '["a\tb"]',
+    '["a\\nb"]',
+    [[3, 4, "\\n", "control-character"]],
+  ],
+  ["a tab as a space", '["a\tb"]', '["a b"]', [[3, 4, " ", "control-character"]]],
+  ["a removed tab", '["a\tb"]', '["ab"]', [[3, 4, "", "control-character"]]],
+  [
+    "a tab written in an unusual way",
+    '["a\tb"]',
+    '["a\\u0009b"]',
+    [[3, 4, "\\u0009", "control-character"]],
+  ],
+  [
+    "a tab behind a backslash",
+    '["\\\t"]',
+    '["\\\\t"]',
+    [[3, 4, "\\t", "control-character"]],
+  ],
+  [
+    "a letter as an escape",
+    '["a\tb"]',
+    '["\\u0061\\tb"]',
+    [
+      [2, 3, "\\u0061", "control-character"],
+      [3, 4, "\\t", "control-character"],
+    ],
+  ],
+  [
+    "a new character beside a real change",
+    '["a\tb"]',
+    '["a\\t\\tb"]',
+    [[3, 4, "\\t\\t", "control-character"]],
+  ],
+  [
+    "a double quote that becomes a single one",
+    `['a"b']`,
+    `["a'b"]`,
+    quotes(1, 6, single, [3, 4, "'", "unescaped-double-quote"]),
+  ],
+  [
+    "a removed double quote",
+    `['a"b']`,
+    '["ab"]',
+    quotes(1, 6, single, [3, 4, "", "unescaped-double-quote"]),
+  ],
+  [
+    "an escaped quote that is escaped again",
+    `['a\\"b']`,
+    `["a\\\\"b"]`,
+    quotes(1, 7, single, [4, 5, '\\"', "unescaped-double-quote"]),
+  ],
+  [
+    "an escaped single quote in curly quotes",
+    "[“a\\'b”]",
+    `["a'b"]`,
+    quotes(1, 7, other, [3, 5, "'", "escaped-single-quote"]),
+  ],
+  [
+    "an escaped single quote in double quotes",
+    `["a\\'b"]`,
+    `["a'b"]`,
+    [[3, 5, "'", "escaped-single-quote"]],
+  ],
+  [
+    "a removed backslash",
+    `['a\\\\b']`,
+    '["a\\b"]',
+    quotes(1, 7, single, [3, 5, "\\", "escaped-single-quote"]),
+  ],
+  [
+    "an unknown escape that loses its backslash",
+    `['a\\qb']`,
+    '["aqb"]',
+    quotes(1, 7, single, [3, 5, "q", "escaped-single-quote"]),
+  ],
+
+  // Changes outside a text
+  [
+    "quotes around a word",
+    "[abc]",
+    '["abc"]',
+    [
+      [1, 1, '"', other],
+      [4, 4, '"', other],
+    ],
+  ],
+];
+
+describe("forged changes of a text", () => {
+  const named = (splices: readonly NamedSplice[]): readonly SyntaxEdit[] =>
+    splices.map(([start, end, text, kind]) => toEdit([start, end, text], [kind]));
+
+  it.each(FORGED_TEXTS)("rejects %s: %j", (_name, original, repaired, splices) => {
+    const edits = named(splices);
+
+    expect(applySyntaxEdits(original, edits)).toBe(repaired);
+    expect(verify(original, edits).result).toBe("rejected");
+  });
+
+  it.each(FORGED_TEXTS)(
+    "rejects %s, whatever each change claims to be: %j",
+    (_name, original, _repaired, splices) => {
+      splices.forEach((_, changed) => {
+        for (const kind of ALL_KINDS) {
+          const edits = named(
+            splices.map(([start, end, text, own], index) => [
+              start,
+              end,
+              text,
+              index === changed ? kind : own,
+            ]),
+          );
+          expect(verify(original, edits).result, JSON.stringify(edits)).toBe(
+            "rejected",
+          );
+        }
+      });
+    },
+  );
+
+  it("rejects a text that keeps one of its quotes", () => {
+    expect(verify("['a']", named([[1, 2, '"', single]])).result).toBe("rejected");
+  });
+
+  it("rejects a changed text that nothing names", () => {
+    const edits = named([[3, 4, "\\t", "control-character"]]);
+
+    expect(verify('["a\tb"]', edits).result).toBe("verified");
+    for (const repaired of ['["a\\tB"]', '["a\\t b"]', '["A\\tb"]']) {
+      expect(verifyRepairCandidate('["a\tb"]', repaired, edits).result).toBe(
+        "rejected",
+      );
+    }
+  });
+});
+
 const candidatesOf = (input: string): readonly RepairCandidate[] => {
   const result = analyzeJsonRepair(input);
   if (result.kind === "manual") throw new Error(`${input} is manual`);
@@ -349,10 +630,11 @@ const candidatesOf = (input: string): readonly RepairCandidate[] => {
 };
 
 describe("a genuine repair", () => {
-  const INPUTS: readonly (readonly [
+  type Inputs = readonly (readonly [
     input: string,
     kinds: readonly (readonly (readonly SyntaxEditKind[])[])[],
-  ])[] = [
+  ])[];
+  const EXACT: Inputs = [
     ["[1 2]", [[["missing-comma"]]]],
     ['{"a" 1}', [[["missing-colon"]]]],
     ["[1,]", [[["trailing-comma"]]]],
@@ -383,7 +665,26 @@ describe("a genuine repair", () => {
         [kind],
       ]),
     ],
+    ["[“a”]", [[[other], [other]]]],
+    ["{`a` 1}", [[[other], [other], ["missing-colon"]]]],
   ];
+  const REWRITTEN: Inputs = [
+    ['["a\tb"]', [[["control-character"]]]],
+    [`['a"b']`, [[[single], ["unescaped-double-quote"], [single]]]],
+    [`['a\\'b']`, [[[single], ["escaped-single-quote"], [single]]]],
+    ['[‘a"b’]', [[[other], ["unescaped-double-quote"], [other]]]],
+    ['["\t" 1]', [[["control-character"], ["missing-comma"]]]],
+    [
+      '"\t" 1',
+      (["pair-to-object", "pair-to-array"] as const).map((pair) => [
+        [pair],
+        ["control-character"],
+        [pair],
+        [pair],
+      ]),
+    ],
+  ];
+  const INPUTS: Inputs = [...EXACT, ...REWRITTEN];
 
   it.each(INPUTS)("names the kind of each change: %s", (input, kinds) => {
     const named = candidatesOf(input).map(({ edits }) =>
@@ -394,7 +695,17 @@ describe("a genuine repair", () => {
     expect(named).toEqual(expect.arrayContaining([...kinds]));
   });
 
-  it.each(INPUTS)("is verified with its exact source: %s", (input) => {
+  it.each(REWRITTEN)("is verified with the same meaning: %s", (input) => {
+    for (const candidate of candidatesOf(input)) {
+      expect(candidate.verification).toEqual({
+        dataPreserved: true,
+        preservation: "same-meaning",
+        result: "verified",
+      });
+    }
+  });
+
+  it.each(EXACT)("is verified with its exact source: %s", (input) => {
     for (const candidate of candidatesOf(input)) {
       expect(candidate.verification).toEqual({
         dataPreserved: true,

@@ -1,4 +1,5 @@
 import {
+  CODE_FENCE,
   createMarkReader,
   endOfComment,
   endOfString,
@@ -43,6 +44,9 @@ const WHITESPACE_CHARS = new Set([" ", "\t", "\n", "\r"]);
 const WORD_PATTERN = /[\p{L}\p{M}\p{N}_$+\-.]{1,65536}/uy;
 const NUMBER_PATTERN = /^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?$/u;
 
+export const isPlainValue = (word: string): boolean =>
+  word === "true" || word === "false" || word === "null" || NUMBER_PATTERN.test(word);
+
 export const tokenizeRepairInput = (input: string): readonly RepairToken[] => [
   ...iterateRepairTokens(input),
 ];
@@ -55,8 +59,8 @@ export type ReportComment = (offset: number, isClosed: boolean) => void;
  * repair never holds them all in one list.
  *
  * With `onComment` it reads for the error list, which must understand more than
- * a repair may change: it steps over comments, reads a text in curly quotes or
- * backticks as one token, and gives "=", "=>" and ";" as syntax.
+ * a repair may change: it steps over comments, and gives "=", "=>" and ";" as
+ * syntax.
  */
 export function* iterateRepairTokens(
   input: string,
@@ -116,15 +120,24 @@ export function* iterateRepairTokens(
         offset += source.length;
         continue;
       }
+    }
 
-      if (isQuoteMark(char)) {
-        const end = endOfMarked(offset);
-        const source = input.slice(offset, end);
+    if (isQuoteMark(char)) {
+      const end = endOfMarked(offset);
+      const source = input.slice(offset, end);
+
+      if (source.length === 1 || source === CODE_FENCE) {
         yield createDataToken("unknown", source, input, offset, end, dataOrder);
-        dataOrder += 1;
-        offset = end;
-        continue;
+      } else {
+        const content = source.slice(1, -1);
+        yield createSyntaxToken(char, offset, offset + 1);
+        yield createDataToken("string", content, input, offset + 1, end - 1, dataOrder);
+        yield createSyntaxToken(source.slice(-1), end - 1, end);
       }
+
+      dataOrder += 1;
+      offset = end;
+      continue;
     }
 
     const wordToken = readWordToken(input, offset, dataOrder);

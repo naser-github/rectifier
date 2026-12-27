@@ -29,6 +29,71 @@ export const isSameData = (
   second: DataFingerprintToken,
 ): boolean => first.kind === second.kind && first.source === second.source;
 
+const END = -1;
+const INVALID = -2;
+const ESCAPED: ReadonlyMap<string, string> = new Map([
+  ['"', '"'],
+  ["\\", "\\"],
+  ["/", "/"],
+  ["b", "\b"],
+  ["f", "\f"],
+  ["n", "\n"],
+  ["r", "\r"],
+  ["t", "\t"],
+]);
+
+/**
+ * Gives the characters that a text means, one code at a time. `\'` is known only
+ * between single quotes, and a raw line break is not known at all.
+ */
+const createTextDecoder = (
+  text: string,
+  { endOffset, startOffset }: SourcePiece,
+): (() => number) => {
+  const isSingleQuoted = text.charAt(startOffset) === "'";
+  const end = endOffset - 1;
+  let at = startOffset + 1;
+
+  return () => {
+    if (at >= end) return at === end ? END : INVALID;
+    const char = text.charAt(at);
+    at += 1;
+    if (char === "\n" || char === "\r") return INVALID;
+    if (char !== "\\") return char.charCodeAt(0);
+
+    const name = text.charAt(at);
+    at += 1;
+    if (name === "u") {
+      const digits = text.slice(at, at + 4);
+      at += 4;
+      return /^[0-9a-fA-F]{4}$/u.test(digits) ? Number.parseInt(digits, 16) : INVALID;
+    }
+    if (name === "'" && isSingleQuoted) return name.charCodeAt(0);
+    return ESCAPED.get(name)?.charCodeAt(0) ?? INVALID;
+  };
+};
+
+/**
+ * Whether two texts mean the same characters, however each writes them. It reads
+ * both side by side and holds neither.
+ */
+export const isSameText = (
+  firstText: string,
+  first: SourcePiece,
+  secondText: string,
+  second: SourcePiece,
+): boolean => {
+  if (first.kind !== "string" || second.kind !== "string") return false;
+  const readFirst = createTextDecoder(firstText, first);
+  const readSecond = createTextDecoder(secondText, second);
+
+  for (;;) {
+    const code = readFirst();
+    if (code === INVALID || code !== readSecond()) return false;
+    if (code === END) return true;
+  }
+};
+
 export const createDataFingerprint = (input: string): DataFingerprint => {
   const readPiece = createSourceReader(input);
   const tokens: DataFingerprintToken[] = [];

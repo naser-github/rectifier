@@ -24,6 +24,8 @@ const PROBLEMS: readonly LexemeProblem[] = [
   "bad-number",
   "bad-string",
   "bad-word",
+  "control-character",
+  "inner-quote",
   "missing-line-quote",
   "no-such-word",
   "other-quote",

@@ -72,7 +72,7 @@ const ERROR_TEXTS: Readonly<Record<ManualProblem | RepairableProblem, ErrorText>
   "bad-string": text(
     "invalid-string",
     "This string is not valid JSON.",
-    "It holds a raw line break or tab, or an escape that JSON does not know.",
+    "It holds a raw line break, or an escape that JSON does not know.",
   ),
   "bad-word": text(
     "invalid-symbol",
@@ -99,10 +99,20 @@ const ERROR_TEXTS: Readonly<Record<ManualProblem | RepairableProblem, ErrorText>
     "Unexpected content after the end of the JSON.",
     "A document holds one value. Remove the rest or put all values in one array.",
   ),
+  "control-character": text(
+    "invalid-string",
+    "This string is not valid JSON.",
+    "It holds a raw tab or another control character. JSON writes a tab as \\t.",
+  ),
   "extra-comma": text(
     "value-expected",
     "This comma has nothing before it.",
     "A comma only goes between two values or two properties.",
+  ),
+  "inner-quote": text(
+    "invalid-string",
+    "This string is not valid JSON.",
+    "It holds a quote next to a separator, a bracket or another quote, so it may be two texts.",
   ),
   "key-expected": text(
     "property-name-expected",

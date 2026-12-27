@@ -108,15 +108,22 @@ describe("one candidate is not proof of one meaning", () => {
     '{"a":1 "b" 2}',
     '["a""b"]',
     '{"a""b"}',
-    "['a\"b']",
-    "['a\\'b']",
-    '["a\tb" "c"]',
     '{"a" "b":1}',
     "[1,,2]",
     "[1 ,]]",
     '{"a":1]',
   ])("stays manual: %s", (input) => {
     expect(analyzeJsonRepair(input).kind).toBe("manual");
+  });
+});
+
+describe("text that needs an escape", () => {
+  it.each([
+    ["['a\"b']", '["a\\"b"]'],
+    ["['a\\'b']", '["a\'b"]'],
+    ['["a\tb" "c"]', '["a\\tb", "c"]'],
+  ])("is safe: %s", (input, expected) => {
+    expect(safe(input).repairedText).toBe(expected);
   });
 });
 

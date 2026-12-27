@@ -1,12 +1,13 @@
 /** Turns the fixes of one token pass into unverified repair candidates. */
-import type { SyntaxEdit, SyntaxEditKind } from "../../domain/repair";
+import type { SyntaxEdit, SyntaxEditKind, TextChangeKind } from "../../domain/repair";
 import type { Lexeme, LexemeList } from "./lexemes";
-import type { Fix, SyntaxRepairRuleId } from "./scan";
-import { findFirstFix, quoteFixes, readLexemes, scanRepairs } from "./scan";
+import type { Fix, PlainScan, ScanRuleId } from "./scan";
+import { readLexemes, scanPlain, scanRepairs } from "./scan";
+import { readText } from "./textChanges";
 import type { RepairToken } from "./tokenizer";
 import { iterateRepairTokens } from "./tokenizer";
 
-export type { SyntaxRepairRuleId } from "./scan";
+export type SyntaxRepairRuleId = ScanRuleId | TextChangeKind;
 
 export interface SyntaxRepairCandidate {
   readonly edits: readonly SyntaxEdit[];
@@ -27,20 +28,30 @@ export type SyntaxRepairSearch =
 
 /** One list for each rule: a repair can have a million edits. */
 const RULE_KINDS = {
+  "control-character": ["control-character"],
+  "escaped-single-quote": ["escaped-single-quote"],
   "missing-closing-delimiter": ["missing-closing-delimiter"],
   "missing-colon": ["missing-colon"],
   "missing-comma": ["missing-comma"],
+  "other-quote-delimiters": ["other-quote-delimiters"],
   "single-quote-delimiters": ["single-quote-delimiters"],
   "trailing-comma": ["trailing-comma"],
+  "unescaped-double-quote": ["unescaped-double-quote"],
 } satisfies Record<SyntaxRepairRuleId, readonly SyntaxEditKind[]>;
 
 const RULE_SUMMARIES = {
+  "control-character":
+    "Write tabs and other control characters in text as JSON escapes.",
+  "escaped-single-quote": "Write escaped single quotes in text as JSON does.",
   "missing-closing-delimiter": "Insert the missing closing JSON delimiter.",
   "missing-colon": "Insert the missing colon between an object key and value.",
   "missing-comma": "Insert the missing comma between complete JSON values.",
+  "other-quote-delimiters":
+    "Replace curly quotes or backticks around text with JSON double quotes.",
   "single-quote-delimiters":
     "Replace single-quote string delimiters with JSON double quotes.",
   "trailing-comma": "Remove the trailing comma before a closing delimiter.",
+  "unescaped-double-quote": "Escape the double quotes in text.",
 } satisfies Record<SyntaxRepairRuleId, string>;
 
 export const createSyntaxRepairCandidates = (
@@ -58,22 +69,76 @@ export const searchSyntaxRepairs = (
   const lexemes = readLexemes(input, tokens);
   if (lexemes === null) return { kind: "none" };
 
-  if (isUnstructuredPair(lexemes)) return found(pairCandidates(lexemes));
+  if (isUnstructuredPair(lexemes)) {
+    return found(pairCandidates(lexemes, textRepairs(input, lexemes)));
+  }
 
   const scan = scanRepairs(input, lexemes);
   if (scan.kind === "too-many") return scan;
   if (scan.kind === "none") {
     return isAdjacentLastValue(lexemes)
-      ? found(adjacentValueCandidates(lexemes))
+      ? found(adjacentValueCandidates(lexemes, textRepairs(input, lexemes)))
       : scan;
   }
 
+  const texts = textRepairs(input, lexemes);
   const hasChoice = scan.paths.length > 1;
   return found(
     scan.paths
-      .filter((fixes) => fixes.length > 0)
-      .map((fixes) => toCandidate(input, fixes, hasChoice)),
+      .filter((fixes) => fixes.length > 0 || texts.edits.length > 0)
+      .map((fixes) => toCandidate(input, fixes, texts, hasChoice)),
   );
+};
+
+/**
+ * The rule for the quotes of a text, or for the control characters in it. Null
+ * when it can stay as it is.
+ */
+const textRule = (input: string, lexeme: Lexeme): TextChangeKind | null => {
+  if (!lexeme.isString) return null;
+  if (lexeme.isSingleQuoted) return "single-quote-delimiters";
+  if (input[lexeme.startOffset] !== '"') return "other-quote-delimiters";
+  return lexeme.problem === "control-character" ? "control-character" : null;
+};
+
+/** What the texts need. It is the same whatever the structure means. */
+interface TextRepairs {
+  /** In the order of the input. */
+  readonly edits: readonly SyntaxEdit[];
+  readonly rules: ReadonlySet<TextChangeKind>;
+}
+
+const textRepairs = (input: string, lexemes: LexemeList): TextRepairs => {
+  const edits: SyntaxEdit[] = [];
+  const rules = new Set<TextChangeKind>();
+  const add = (
+    kind: TextChangeKind,
+    startOffset: number,
+    endOffset: number,
+    replacement: string,
+  ): void => {
+    rules.add(kind);
+    edits.push({
+      endOffset,
+      kinds: RULE_KINDS[kind],
+      replacement,
+      startOffset,
+      type: "replace",
+    });
+  };
+
+  for (let index = 0; index < lexemes.length; index += 1) {
+    const lexeme = lexemes.get(index);
+    const rule = lexeme === undefined ? null : textRule(input, lexeme);
+    if (lexeme === undefined || rule === null) continue;
+
+    const { endOffset, startOffset } = lexeme;
+    const hasOtherQuotes = rule !== "control-character";
+    if (hasOtherQuotes) add(rule, startOffset, startOffset + 1, '"');
+    readText(input, startOffset, endOffset, add);
+    if (hasOtherQuotes) add(rule, endOffset - 1, endOffset, '"');
+  }
+  return { edits, rules };
 };
 
 /**
@@ -85,15 +150,34 @@ export const findRepairRule = (input: string): SyntaxRepairRuleId | null => {
   if (lexemes === null) return null;
   if (isUnstructuredPair(lexemes)) return "missing-colon";
 
-  const first = findFirstFix(input, lexemes);
-  if (first !== null) return first.ruleId;
-  if (isAdjacentLastValue(lexemes)) return "missing-comma";
-
-  for (let index = 0; index < lexemes.length; index += 1) {
-    if (lexemes.get(index)?.isSingleQuoted) return "single-quote-delimiters";
+  const scan = scanPlain(input, lexemes);
+  if (!scan.isFollowed) {
+    if (isAdjacentLastValue(lexemes)) return "missing-comma";
+    return isLoneName(lexemes, scan) ? "single-quote-delimiters" : null;
   }
-  return null;
+
+  // The rule that comes first in the text.
+  const fix = scan.firstFix;
+  for (let index = 0; index < lexemes.length; index += 1) {
+    const lexeme = lexemes.get(index);
+    if (lexeme === undefined || (fix && fix.startOffset <= lexeme.startOffset)) break;
+    const rule = textRule(input, lexeme);
+    if (rule !== null) return rule;
+  }
+  return fix?.ruleId ?? null;
 };
+
+/**
+ * As in `{'jhon'}`. Only the user knows whether it is a name or a value, so the
+ * rule may apply, and the full analysis explains why it does not.
+ */
+const isLoneName = (
+  lexemes: LexemeList,
+  { expect, stoppedAt }: Extract<PlainScan, { isFollowed: false }>,
+): boolean =>
+  expect === "colon" &&
+  lexemes.kindAt(stoppedAt) === "}" &&
+  lexemes.get(stoppedAt - 1)?.isSingleQuoted === true;
 
 const found = (candidates: readonly SyntaxRepairCandidate[]): SyntaxRepairSearch => ({
   candidates,
@@ -113,7 +197,10 @@ export const isUnstructuredPair = (lexemes: LexemeList): boolean => {
   );
 };
 
-const pairCandidates = (lexemes: LexemeList): readonly SyntaxRepairCandidate[] => {
+const pairCandidates = (
+  lexemes: LexemeList,
+  texts: TextRepairs,
+): readonly SyntaxRepairCandidate[] => {
   const [first, second] = lastLexemes(lexemes, 2) as [Lexeme, Lexeme];
   const wrap = (
     kind: SyntaxEditKind,
@@ -123,13 +210,14 @@ const pairCandidates = (lexemes: LexemeList): readonly SyntaxRepairCandidate[] =
     summary: string,
     ruleId: SyntaxRepairRuleId,
   ): SyntaxRepairCandidate => ({
-    edits: mergeEdits([
-      insertEdit(first.startOffset, opener, [kind]),
-      ...quoteFixes(first).map(toEdit),
-      insertEdit(first.endOffset, separator, [kind]),
-      ...quoteFixes(second).map(toEdit),
-      insertEdit(second.endOffset, closer, [kind]),
-    ]),
+    edits: withTexts(
+      [
+        insertEdit(first.startOffset, opener, [kind]),
+        insertEdit(first.endOffset, separator, [kind]),
+        insertEdit(second.endOffset, closer, [kind]),
+      ],
+      texts,
+    ),
     ruleId,
     summary,
   });
@@ -177,6 +265,7 @@ export const isAdjacentLastValue = (lexemes: LexemeList): boolean => {
 
 const adjacentValueCandidates = (
   lexemes: LexemeList,
+  texts: TextRepairs,
 ): readonly SyntaxRepairCandidate[] => {
   const [, first, second, closer] = lastLexemes(lexemes, 4) as [
     Lexeme,
@@ -184,16 +273,11 @@ const adjacentValueCandidates = (
     Lexeme,
     Lexeme,
   ];
-  const quotes: SyntaxEdit[] = [];
-  for (let index = 0; index < lexemes.length; index += 1) {
-    const lexeme = lexemes.get(index);
-    if (lexeme?.isSingleQuoted) quotes.push(...quoteFixes(lexeme).map(toEdit));
-  }
   const candidate = (
     edits: readonly SyntaxEdit[],
     summary: string,
   ): SyntaxRepairCandidate => ({
-    edits: mergeEdits([...edits, ...quotes].sort(byStartOffset)),
+    edits: withTexts(edits, texts),
     ruleId: "combined",
     summary,
   });
@@ -227,15 +311,18 @@ const adjacentValueCandidates = (
 const toCandidate = (
   input: string,
   fixes: readonly Fix[],
+  texts: TextRepairs,
   hasChoice: boolean,
 ): SyntaxRepairCandidate => {
-  const rules = new Set(fixes.map((fix) => fix.ruleId));
+  const edits = withTexts(fixes.map(toEdit), texts);
+  const rules = new Set<SyntaxRepairRuleId>(texts.rules);
+  for (const fix of fixes) rules.add(fix.ruleId);
   const [onlyRule] = rules;
   const ruleId = rules.size === 1 && onlyRule !== undefined ? onlyRule : "combined";
   const summary = hasChoice
     ? describeClosers(input, fixes)
     : ruleId === "combined"
-      ? `Fix ${String(fixes.length)} syntax errors. No keys or values change.`
+      ? `Fix ${String(fixes.length + texts.edits.length)} syntax errors. No keys or values change.`
       : RULE_SUMMARIES[ruleId];
   const isCut = fixes.some(
     (fix) =>
@@ -243,7 +330,7 @@ const toCandidate = (
   );
 
   return {
-    edits: mergeEdits(fixes.map(toEdit)),
+    edits,
     ruleId,
     summary,
     ...(isCut && { warning: "cut-file" as const }),
@@ -287,6 +374,17 @@ const insertEdit = (
 
 const byStartOffset = (first: SyntaxEdit, second: SyntaxEdit): number =>
   first.startOffset - second.startOffset;
+
+/** A structure edit stands in front of the text edit at the same place. */
+const withTexts = (
+  structureEdits: readonly SyntaxEdit[],
+  texts: TextRepairs,
+): readonly SyntaxEdit[] => {
+  const merged = mergeEdits(structureEdits);
+  return texts.edits.length === 0
+    ? merged
+    : [...merged, ...texts.edits].sort(byStartOffset);
+};
 
 /** Joins two insertions at one place, such as a closer and a missing comma. */
 const mergeEdits = (edits: readonly SyntaxEdit[]): readonly SyntaxEdit[] => {

@@ -43,6 +43,20 @@ describe("the reader of the verifier", () => {
     },
   );
 
+  it.each(["“a b”", "‘a’", "`a`", "“”", "``", `“a", 'b”`, "“it’s”", "‘\\n\t’"])(
+    "reads one text in other quotes: %s",
+    (text) => {
+      expect(read(text)).toEqual([`string ${text}`]);
+      for (const after of [",", ":", ";", "=", "]", "}", "[", "{", " 1", "\n"]) {
+        expect(read(`${text}${after}`)[0]).toBe(`string ${text}`);
+      }
+    },
+  );
+
+  it("never reads a text in other quotes over a line break", () => {
+    expect(read("“a\nb”")).toEqual(["broken “a", "broken b”"]);
+  });
+
   it.each(['"a', "'", '"a\\"', '"\\'])(
     "a text without its end is broken: %s",
     (text) => {
@@ -79,8 +93,15 @@ describe("the reader of the verifier", () => {
     "truefalse",
     "NaN",
     "@",
-    "“a”",
-    "`a`",
+    "“a",
+    "“a’",
+    "„a”",
+    "”a”",
+    "“a”b",
+    "“a”“b”",
+    "‘it’s’",
+    "`",
+    "```",
     "\u00a0",
     "\ufeff",
     "\u2028",

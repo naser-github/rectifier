@@ -12,6 +12,13 @@ export type LexemeProblem =
   | "bad-number"
   | "bad-string"
   | "bad-word"
+  /**
+   * A raw tab or other control character. The only problem that a repair takes,
+   * so it is also set when reading for one.
+   */
+  | "control-character"
+  /** A quote inside the text can also be the end of a text. */
+  | "inner-quote"
   /** A curly quote or a backtick. */
   | "other-quote"
   /** A string that runs into the next lines, where its quote is likely missing. */
@@ -28,7 +35,10 @@ export interface Lexeme {
   readonly endOffset: number;
   readonly isString: boolean;
   readonly isSingleQuoted: boolean;
-  /** Only set when reading for diagnostics, which goes past broken values. */
+  /**
+   * Except for "control-character" only set when reading for diagnostics, which
+   * goes past broken values.
+   */
   readonly problem: LexemeProblem | undefined;
   /** The end of this value is a guess, so nothing after it is certain. */
   readonly isEndUnknown: boolean;
@@ -68,6 +78,8 @@ const CONTENTS: readonly {
   { kind: "value", problem: "bad-number" },
   { kind: "value", problem: "bad-string" },
   { kind: "value", problem: "bad-word" },
+  { kind: "value", problem: "control-character" },
+  { kind: "value", problem: "inner-quote" },
   { kind: "value", problem: "other-quote" },
   { kind: "value", problem: "missing-line-quote" },
   { kind: "value", problem: "no-such-word" },

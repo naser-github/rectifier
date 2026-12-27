@@ -29,6 +29,13 @@ export type SourceReader = () => SourcePiece | null;
 
 const LITERALS = ["true", "false", "null"];
 
+/** Other quotes that may stand around a text, each with its closing one. */
+const CLOSING_MARKS: ReadonlyMap<string, string> = new Map([
+  ["`", "`"],
+  ["\u2018", "\u2019"],
+  ["\u201c", "\u201d"],
+]);
+
 export const isStructureChar = (char: string): char is StructureChar =>
   char === "{" ||
   char === "}" ||
@@ -90,6 +97,30 @@ export const createSourceReader = (text: string): SourceReader => {
     return null;
   };
 
+  /**
+   * The end of a text in curly quotes or backticks. The first of its own quotes
+   * must close it, on the same line, with a space, structure or the end behind
+   * it. In any other case the end is not certain.
+   */
+  const endOfMarkedText = (start: number, closing: string): number | null => {
+    const opening = text.charAt(start);
+    for (let at = start + 1; at < text.length; at += 1) {
+      const char = text.charAt(at);
+      if (char === "\n" || char === "\r") return null;
+      if (char !== opening && char !== closing) continue;
+
+      const after = text.charAt(at + 1);
+      const isEnd =
+        after === "" ||
+        isSpace(after) ||
+        isStructureChar(after) ||
+        after === ";" ||
+        after === "=";
+      return char === closing && isEnd ? at + 1 : null;
+    }
+    return null;
+  };
+
   /** The end of a comment, or null when nothing ends it. */
   const endOfComment = (start: number): number | null => {
     if (text.startsWith("/*", start)) {
@@ -129,6 +160,11 @@ export const createSourceReader = (text: string): SourceReader => {
 
     if (isStructureChar(char)) return piece(char, start, start + 1);
     if (char === '"' || char === "'") return piece("string", start, endOfText(start));
+    const closing = CLOSING_MARKS.get(char);
+    if (closing !== undefined) {
+      const end = endOfMarkedText(start, closing);
+      return piece("string", start, end, endOfBroken(start));
+    }
     if (char === "#" || text.startsWith("//", start) || text.startsWith("/*", start)) {
       return piece("comment", start, endOfComment(start));
     }

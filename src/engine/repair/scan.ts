@@ -1,8 +1,9 @@
 /**
  * One pass over the tokens that finds every syntax fix. It reads JSON grammar
  * with a small set of allowed fixes: add a comma between two complete values,
- * add a colon after a key, drop a trailing comma, turn single quotes into
- * double quotes and add closers that the end of the input is missing.
+ * add a colon after a key, drop a trailing comma and add closers that the end of
+ * the input is missing. What a text needs does not depend on the structure, so
+ * `textRepairs` in `rules.ts` finds that.
  *
  * When closers are missing, one of them may belong earlier, in front of a later
  * value. The scan follows each such place as well, so that a repair is only
@@ -11,17 +12,17 @@
 import type { Lexeme, LexemeKind, LexemeList, LexemeProblem } from "./lexemes";
 import { createLexemeStore } from "./lexemes";
 import { CODE_FENCE, isLineBreak, isQuoteMark } from "./textBounds";
+import { mayBeSeveralTexts, readText } from "./textChanges";
 import type { RepairToken } from "./tokenizer";
 
-export type SyntaxRepairRuleId =
+export type ScanRuleId =
   | "missing-closing-delimiter"
   | "missing-colon"
   | "missing-comma"
-  | "single-quote-delimiters"
   | "trailing-comma";
 
 export interface Fix {
-  readonly ruleId: SyntaxRepairRuleId;
+  readonly ruleId: ScanRuleId;
   readonly startOffset: number;
   readonly endOffset: number;
   readonly replacement: string;
@@ -43,22 +44,14 @@ export type ScanResult =
   /** A closer can belong in more places than are worth offering. */
   | { readonly kind: "too-many" };
 
+export type PlainScan =
+  | { readonly isFollowed: true; readonly firstFix: Fix | null }
+  /** The grammar cannot be followed past the lexeme at this index. */
+  | { readonly isFollowed: false; readonly stoppedAt: number; readonly expect: Expect };
+
 export const MAX_MEANINGS = 4;
 // More branches than this at one time means that the structure is unknown.
 const MAX_STATES = 32;
-
-/**
- * Whether JSON can hold this between double quotes. JSON.parse decides it: a
- * regular expression overflows the stack on a string of several megabytes.
- */
-const isStringContent = (content: string): boolean => {
-  try {
-    JSON.parse(`"${content}"`);
-    return true;
-  } catch {
-    return false;
-  }
-};
 
 /** For places where the grammar already guarantees the value. */
 const present = <T>(value: T | null | undefined): T => {
@@ -125,20 +118,12 @@ export function readLexemes(
         return null;
       }
       const problem = isBroken ? wordProblem(token.kind, token.source) : null;
-      if (problem === "other-quote" && token.source.length > 1) {
-        lexemes.add({
-          ...valueLexeme(token.startOffset, token.endOffset, true, false),
-          // “a": "b” may be two texts with mixed quotes.
-          isEndUnknown: token.source.includes('"'),
-          problem,
-        });
-      } else {
-        addScalar(token.startOffset, token.endOffset, problem);
-      }
+      addScalar(token.startOffset, token.endOffset, problem);
       continue;
     }
 
-    if (token.source !== '"' && token.source !== "'") {
+    const isMarked = isQuoteMark(token.source);
+    if (token.source !== '"' && token.source !== "'" && !isMarked) {
       lexemes.add({
         endOffset: token.endOffset,
         isEndUnknown: false,
@@ -153,7 +138,10 @@ export function readLexemes(
 
     const content = present(rest.next().value);
     const isClosed = content.kind === "string";
-    const isSound = isClosed && isStringContent(content.source);
+    const state = isClosed
+      ? readText(input, token.startOffset, content.endOffset + 1)
+      : "broken";
+    const isSound = state === "sound" || state === "with-controls";
     if (!isSound && !keepsProblems) {
       return null;
     }
@@ -162,10 +150,26 @@ export function readLexemes(
       // An unclosed string has no closing quote to step over.
       content.endOffset + (isClosed ? 1 : 0),
       true,
-      input[token.startOffset] === "'",
+      token.source === "'",
     );
     if (isSound) {
-      lexemes.add(lexeme);
+      const unclear = unclearNeighbour(input, lexemes, lexeme);
+      if (unclear !== null && !keepsProblems) return null;
+      if (unclear !== null && unclear !== lexeme) {
+        lexemes.replaceLast({ ...unclear, problem: "inner-quote" });
+      }
+      const controls = state === "with-controls" ? "control-character" : undefined;
+      lexemes.add({
+        ...lexeme,
+        problem: unclear === lexeme ? "inner-quote" : controls,
+      });
+    } else if (isMarked) {
+      lexemes.add({
+        ...lexeme,
+        // “a": "b” may be two texts with mixed quotes.
+        isEndUnknown: content.source.includes('"'),
+        problem: "other-quote",
+      });
     } else if (
       // A quote that touches the value before it may be a closing one itself.
       !isTouchingValue(lastLexeme(), lexeme.startOffset) &&
@@ -173,7 +177,8 @@ export function readLexemes(
     ) {
       lexemes.add({ ...lexeme, isEndUnknown: true, problem: "missing-line-quote" });
     } else {
-      lexemes.add({ ...lexeme, problem: isClosed ? "bad-string" : "unclosed-string" });
+      const closedProblem = state === "inner-quote" ? "inner-quote" : "bad-string";
+      lexemes.add({ ...lexeme, problem: isClosed ? closedProblem : "unclosed-string" });
     }
     // The closing quote says nothing more.
     if (isClosed) rest.next();
@@ -181,6 +186,28 @@ export function readLexemes(
 
   return lexemes;
 }
+
+/**
+ * A text in double quotes is one text, except where a text in other quotes stands
+ * beside it with no separator, as in `'a' "b“,'c"`. There the quotes are mixed,
+ * so its own inner quotes may be ends too. Gives the text that is in doubt.
+ */
+const unclearNeighbour = (
+  input: string,
+  lexemes: LexemeList,
+  next: Lexeme,
+): Lexeme | null => {
+  if (lexemes.kindAt(lexemes.length - 1) !== "value") return null;
+  const previous = lexemes.get(lexemes.length - 1);
+  if (previous?.isString !== true) return null;
+
+  const isDouble = ({ startOffset }: Lexeme) => input[startOffset] === '"';
+  if (isDouble(previous) === isDouble(next)) return null;
+  const text = isDouble(next) ? next : previous;
+  // A broken text already has its own problem.
+  if (text.problem !== undefined && text.problem !== "control-character") return null;
+  return mayBeSeveralTexts(input, text.startOffset, text.endOffset) ? text : null;
+};
 
 /** "None@" is no longer the word None, and the quote in "5”" opens no text. */
 const joinedProblem = (
@@ -247,16 +274,6 @@ const valueLexeme = (
   startOffset,
 });
 
-export const quoteFixes = (lexeme: Lexeme): readonly Fix[] =>
-  lexeme.isSingleQuoted
-    ? [lexeme.startOffset, lexeme.endOffset - 1].map((offset) => ({
-        endOffset: offset + 1,
-        replacement: '"',
-        ruleId: "single-quote-delimiters" as const,
-        startOffset: offset,
-      }))
-    : [];
-
 /** The open containers. Equal shapes are the same object, so states can merge. */
 export interface Stack {
   readonly id: number;
@@ -283,12 +300,9 @@ export interface State {
 export const scanRepairs = (input: string, lexemes: LexemeList): ScanResult =>
   createScan(input, lexemes).meanings();
 
-/**
- * Only the pass without branches, for eligibility: the first fix it needs, or
- * null when no fix is needed or the grammar cannot be followed.
- */
-export const findFirstFix = (input: string, lexemes: LexemeList): Fix | null =>
-  createScan(input, lexemes).firstFix();
+/** Only the pass without branches, for eligibility. */
+export const scanPlain = (input: string, lexemes: LexemeList): PlainScan =>
+  createScan(input, lexemes).plain();
 
 export const createScan = (input: string, lexemes: LexemeList) => {
   let ids = 0;
@@ -316,15 +330,10 @@ export const createScan = (input: string, lexemes: LexemeList) => {
     return child;
   };
 
-  const withFixes = (state: State, ...fixes: readonly Fix[]): State =>
-    fixes.length === 0
-      ? state
-      : {
-          ...state,
-          paths: state.paths.map((path) =>
-            fixes.reduce<Path>((previous, fix) => ({ fix, previous }), path),
-          ),
-        };
+  const withFix = (state: State, fix: Fix): State => ({
+    ...state,
+    paths: state.paths.map((previous) => ({ fix, previous })),
+  });
 
   /** Reads one lexeme. Null when this state cannot take it. */
   const step = (state: State, index: number): State | null => {
@@ -346,14 +355,14 @@ export const createScan = (input: string, lexemes: LexemeList) => {
     });
     const dropTrailingComma = (): State =>
       close(
-        withFixes(state, {
+        withFix(state, {
           endOffset: present(previous).endOffset,
           replacement: "",
           ruleId: "trailing-comma",
           startOffset: present(previous).startOffset,
         }),
       );
-    const insert = (ruleId: SyntaxRepairRuleId, replacement: string): Fix => ({
+    const insert = (ruleId: ScanRuleId, replacement: string): Fix => ({
       endOffset: present(previous).endOffset,
       replacement,
       ruleId,
@@ -370,25 +379,21 @@ export const createScan = (input: string, lexemes: LexemeList) => {
             stack: push(stack, kind),
           };
         }
-        if (kind === "value") {
-          return { ...withFixes(state, ...quoteFixes(lexeme)), expect: "after-value" };
-        }
+        if (kind === "value") return { ...state, expect: "after-value" };
         if (kind !== "]" || stack.opener !== "[") return null;
         if (expect === "first-item") return close(state);
         return previous?.kind === "," ? dropTrailingComma() : null;
 
       case "first-key":
       case "key":
-        if (kind === "value" && lexeme.isString) {
-          return { ...withFixes(state, ...quoteFixes(lexeme)), expect: "colon" };
-        }
+        if (kind === "value" && lexeme.isString) return { ...state, expect: "colon" };
         if (kind !== "}") return null;
         return expect === "first-key" ? close(state) : dropTrailingComma();
 
       case "colon": {
         if (kind === ":") return { ...state, expect: "value" };
         if (!isValueStart || isGlued) return null;
-        const colon = withFixes(state, insert("missing-colon", ":"));
+        const colon = withFix(state, insert("missing-colon", ":"));
         return step({ ...colon, expect: "value" }, index);
       }
 
@@ -404,7 +409,7 @@ export const createScan = (input: string, lexemes: LexemeList) => {
         // In an array nothing proves it for two touching values.
         const isKey = lexeme.isString && lexemes.kindAt(index + 1) === ":";
         if (isObject ? !isKey : isGlued) return null;
-        const comma = withFixes(state, insert("missing-comma", ","));
+        const comma = withFix(state, insert("missing-comma", ","));
         return step({ ...comma, expect: isObject ? "key" : "value" }, index);
       }
     }
@@ -427,7 +432,7 @@ export const createScan = (input: string, lexemes: LexemeList) => {
   /** The state itself, and each way to close containers in front of a value. */
   const branches = (state: State, index: number, maxClosed: number): State[] => {
     const found = [state];
-    if (maxClosed === 0 || !isSeparator(state, index)) return found;
+    if (!isSeparator(state, index)) return found;
 
     const offset = present(lexemes.get(index - 1)).endOffset;
     let { stack } = state;
@@ -436,7 +441,7 @@ export const createScan = (input: string, lexemes: LexemeList) => {
       closers += stack.opener === "{" ? "}" : "]";
       stack = present(stack.parent);
       found.push(
-        withFixes(
+        withFix(
           { ...state, stack },
           {
             endOffset: offset,
@@ -457,11 +462,7 @@ export const createScan = (input: string, lexemes: LexemeList) => {
     for (let index = 0; index < lexemes.length && states.length > 0; index += 1) {
       // Fast path for almost every lexeme: one state and no place to branch.
       const [only] = states;
-      if (
-        states.length === 1 &&
-        only !== undefined &&
-        (maxClosed === 0 || !isSeparator(only, index))
-      ) {
+      if (states.length === 1 && only !== undefined && !isSeparator(only, index)) {
         const reached = step(only, index);
         states = reached === null ? [] : [reached];
         continue;
@@ -506,7 +507,7 @@ export const createScan = (input: string, lexemes: LexemeList) => {
     }
     return closers === ""
       ? state
-      : withFixes(state, {
+      : withFix(state, {
           endOffset: input.length,
           replacement: closers,
           ruleId: "missing-closing-delimiter",
@@ -515,9 +516,15 @@ export const createScan = (input: string, lexemes: LexemeList) => {
   };
 
   // Without branches: it also tells how many closers the end is missing.
-  const runPlain = (): State | null => {
-    const states = run(0);
-    return states === "too-many" ? null : (states[0] ?? null);
+  const runPlain = (): { readonly state: State; readonly stoppedAt: number | null } => {
+    let state = start;
+    for (let index = 0; index < lexemes.length; index += 1) {
+      const next = step(state, index);
+      if (next === null) return { state, stoppedAt: index };
+      state = next;
+    }
+    // An input that ends inside a value, a key or an empty container is not done.
+    return { state, stoppedAt: state.expect === "after-value" ? null : lexemes.length };
   };
 
   const start: State = { expect: "value", paths: [null], stack: root };
@@ -526,15 +533,18 @@ export const createScan = (input: string, lexemes: LexemeList) => {
     finish,
     start,
     step,
-    firstFix(): Fix | null {
-      const plain = runPlain();
-      let node = plain === null ? null : (finish(plain).paths[0] ?? null);
+    plain(): PlainScan {
+      const { state, stoppedAt } = runPlain();
+      if (stoppedAt !== null) {
+        return { expect: state.expect, isFollowed: false, stoppedAt };
+      }
+      let node = finish(state).paths[0] ?? null;
       while (node !== null && node.previous !== null) node = node.previous;
-      return node?.fix ?? null;
+      return { firstFix: node?.fix ?? null, isFollowed: true };
     },
     meanings(): ScanResult {
-      const plain = runPlain();
-      if (plain === null) return { kind: "none" };
+      const { state: plain, stoppedAt } = runPlain();
+      if (stoppedAt !== null) return { kind: "none" };
       const missing = plain.stack.depth;
       const finished = missing === 0 ? [plain] : run(missing);
       if (finished === "too-many") return { kind: "too-many" };
