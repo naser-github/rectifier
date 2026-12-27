@@ -8,6 +8,7 @@
  * value. The scan follows each such place as well, so that a repair is only
  * called safe when a single meaning is left.
  */
+import { CODE_FENCE, isLineBreak, isQuoteMark } from "./textBounds";
 import type { RepairToken } from "./tokenizer";
 
 export type SyntaxRepairRuleId =
@@ -17,7 +18,8 @@ export type SyntaxRepairRuleId =
   | "single-quote-delimiters"
   | "trailing-comma";
 
-export type LexemeKind = "{" | "}" | "[" | "]" | ":" | "," | "value";
+/** "=" and ";" are only read for diagnostics. No fix takes them. */
+export type LexemeKind = "{" | "}" | "[" | "]" | ":" | "," | "=" | ";" | "value";
 
 export interface Lexeme {
   readonly kind: LexemeKind;
@@ -26,7 +28,9 @@ export interface Lexeme {
   readonly isString: boolean;
   readonly isSingleQuoted: boolean;
   /** Only set when reading for diagnostics, which goes past broken values. */
-  readonly isMalformed?: true;
+  readonly problem?: LexemeProblem;
+  /** The end of this value is a guess, so nothing after it is certain. */
+  readonly isEndUnknown?: true;
 }
 
 export type LexemeProblem =
@@ -34,9 +38,15 @@ export type LexemeProblem =
   | "bad-number"
   | "bad-string"
   | "bad-word"
+  /** A curly quote or a backtick. */
+  | "other-quote"
+  /** A string that runs into the next lines, where its quote is likely missing. */
+  | "missing-line-quote"
+  /** undefined, NaN or Infinity. */
+  | "no-such-word"
+  /** True, False or None. */
+  | "python-word"
   | "unclosed-string";
-
-type ReportProblem = (problem: LexemeProblem, offset: number) => void;
 
 export interface Fix {
   readonly ruleId: SyntaxRepairRuleId;
@@ -88,8 +98,8 @@ const present = <T>(value: T | null | undefined): T => {
 
 /**
  * Groups quotes and content into one value. Returns null when a token is
- * malformed: no fix may work around it. With `report`, a malformed token is
- * reported and read as a value instead, so that later errors can be located.
+ * malformed: no fix may work around it. With `keepsProblems` a malformed token
+ * becomes a value that names its problem, so that later errors can be located.
  */
 export function readLexemes(
   input: string,
@@ -98,38 +108,38 @@ export function readLexemes(
 export function readLexemes(
   input: string,
   tokens: Iterable<RepairToken>,
-  report: ReportProblem,
+  keepsProblems: true,
 ): readonly Lexeme[];
 export function readLexemes(
   input: string,
   tokens: Iterable<RepairToken>,
-  report?: ReportProblem,
+  keepsProblems = false,
 ): readonly Lexeme[] | null {
   const lexemes: Lexeme[] = [];
 
   /** Scalars that touch a broken one, such as "@bad", are one broken value. */
   const addScalar = (start: number, end: number, problem: LexemeProblem | null) => {
     const last = lexemes.at(-1);
-    const isTouching =
-      report !== undefined &&
+    if (
+      keepsProblems &&
       last?.kind === "value" &&
       !last.isString &&
       last.endOffset === start &&
-      (problem !== null || last.isMalformed === true);
-
-    if (problem !== null && !(isTouching && last.isMalformed === true)) {
-      report?.(problem, isTouching ? last.startOffset : start);
+      (problem !== null || last.problem !== undefined)
+    ) {
+      lexemes[lexemes.length - 1] = {
+        ...last,
+        endOffset: end,
+        problem: joinedProblem(last.problem, problem),
+      };
+      return;
     }
 
-    const lexeme = valueLexeme(
-      isTouching ? last.startOffset : start,
-      end,
-      false,
-      false,
-    );
-    const isMalformed = problem !== null || isTouching;
-    if (isTouching) lexemes.pop();
-    lexemes.push(isMalformed ? { ...lexeme, isMalformed: true } : lexeme);
+    lexemes.push({
+      ...valueLexeme(start, end, false, false),
+      ...(problem !== null && { problem }),
+      ...(problem === "other-quote" && { isEndUnknown: true }),
+    });
   };
 
   const rest = tokens[Symbol.iterator]() as Iterator<RepairToken, undefined>;
@@ -138,14 +148,20 @@ export function readLexemes(
 
     if (token.kind !== "syntax") {
       const isBroken = token.kind === "invalid" || token.kind === "unknown";
-      if (isBroken && report === undefined) {
+      if (isBroken && !keepsProblems) {
         return null;
       }
-      addScalar(
-        token.startOffset,
-        token.endOffset,
-        isBroken ? wordProblem(token.kind, token.source) : null,
-      );
+      const problem = isBroken ? wordProblem(token.kind, token.source) : null;
+      if (problem === "other-quote" && token.source.length > 1) {
+        lexemes.push({
+          ...valueLexeme(token.startOffset, token.endOffset, true, false),
+          problem,
+          // “a": "b” may be two texts with mixed quotes.
+          ...(token.source.includes('"') && { isEndUnknown: true }),
+        });
+      } else {
+        addScalar(token.startOffset, token.endOffset, problem);
+      }
       continue;
     }
 
@@ -154,7 +170,7 @@ export function readLexemes(
         endOffset: token.endOffset,
         isSingleQuoted: false,
         isString: false,
-        kind: token.source as LexemeKind,
+        kind: (token.source === "=>" ? "=" : token.source) as LexemeKind,
         startOffset: token.startOffset,
       });
       continue;
@@ -163,7 +179,7 @@ export function readLexemes(
     const content = present(rest.next().value);
     const isClosed = content.kind === "string";
     const isSound = isClosed && isStringContent(content.source);
-    if (!isSound && report === undefined) {
+    if (!isSound && !keepsProblems) {
       return null;
     }
     const lexeme = valueLexeme(
@@ -175,9 +191,14 @@ export function readLexemes(
     );
     if (isSound) {
       lexemes.push(lexeme);
+    } else if (
+      // A quote that touches the value before it may be a closing one itself.
+      !isTouchingValue(lexemes.at(-1), lexeme.startOffset) &&
+      isRunOver(input, content.source, isClosed ? lexeme.endOffset : null)
+    ) {
+      lexemes.push({ ...lexeme, isEndUnknown: true, problem: "missing-line-quote" });
     } else {
-      report?.(isClosed ? "bad-string" : "unclosed-string", token.startOffset);
-      lexemes.push({ ...lexeme, isMalformed: true });
+      lexemes.push({ ...lexeme, problem: isClosed ? "bad-string" : "unclosed-string" });
     }
     // The closing quote says nothing more.
     if (isClosed) rest.next();
@@ -186,8 +207,53 @@ export function readLexemes(
   return lexemes;
 }
 
+/** "None@" is no longer the word None, and the quote in "5”" opens no text. */
+const joinedProblem = (
+  first: LexemeProblem | undefined,
+  second: LexemeProblem | null,
+): LexemeProblem => {
+  if (first === "python-word" || first === "no-such-word") return "bad-word";
+  return first ?? (second === null || second === "other-quote" ? "bad-word" : second);
+};
+
+export const isTouchingValue = (
+  previous: Lexeme | undefined,
+  offset: number,
+): boolean => previous?.kind === "value" && previous.endOffset === offset;
+
+// The start of a word. A separator, a bracket or another quote is not one.
+const WORD_START = /[^\s{}[\]:,;=+/#"']/u;
+const ONLY_STRUCTURE = /^[\s{}[\]:,]*$/u;
+
+/**
+ * Whether a string most likely lost its closing quote on its own line. Its end
+ * is then the opening quote of a later text: only brackets, commas and spaces
+ * stand before it on its line, and a word starts right after it. A real line
+ * break inside a closed text does not look like this.
+ */
+const isRunOver = (input: string, content: string, end: number | null): boolean => {
+  let lastBreak = content.length - 1;
+  while (lastBreak >= 0 && !isLineBreak(content[lastBreak])) lastBreak -= 1;
+  if (lastBreak < 0) return false;
+
+  return (
+    end === null ||
+    (WORD_START.test(input.charAt(end)) &&
+      ONLY_STRUCTURE.test(content.slice(lastBreak + 1)))
+  );
+};
+
+const PYTHON_WORDS = new Set(["True", "False", "None"]);
+const MISSING_WORDS = new Set(["undefined", "NaN", "Infinity", "-Infinity"]);
+
 const wordProblem = (kind: "invalid" | "unknown", source: string): LexemeProblem => {
-  if (kind === "unknown") return "bad-character";
+  if (kind === "unknown") {
+    return source !== CODE_FENCE && isQuoteMark(source[0])
+      ? "other-quote"
+      : "bad-character";
+  }
+  if (PYTHON_WORDS.has(source)) return "python-word";
+  if (MISSING_WORDS.has(source)) return "no-such-word";
   return /^[-+.\d]/u.test(source) ? "bad-number" : "bad-word";
 };
 

@@ -12,13 +12,37 @@ import {
   type RepairableProblem,
 } from "../engine/repair/locateErrors";
 
+/** What a message can name: the word or property name, and the line. */
+interface Shown {
+  readonly word?: string;
+  readonly line: number;
+}
+
 interface ErrorText {
   readonly code: string;
-  readonly message: string;
+  readonly message: string | ((shown: Shown) => string);
   readonly explanation: string;
 }
 
-const text = (code: string, message: string, explanation: string): ErrorText => ({
+/** The same meaning in JSON. */
+const PYTHON_WORDS: Readonly<Record<string, string>> = {
+  False: "false",
+  None: "null",
+  True: "true",
+};
+
+/** An empty or blank name would show as nothing between the quotes. */
+const nameInWords = ({ word = "" }: Shown): string =>
+  word.trim() === "" ? "the property name" : `"${word}"`;
+
+const colonMessage = (shown: Shown): string =>
+  `Expected a colon after ${nameInWords(shown)}.`;
+
+const text = (
+  code: string,
+  message: ErrorText["message"],
+  explanation: string,
+): ErrorText => ({
   code: `json.${code}`,
   explanation,
   message,
@@ -57,7 +81,7 @@ const ERROR_TEXTS: Readonly<Record<ManualProblem | RepairableProblem, ErrorText>
   ),
   "colon-expected": text(
     "missing-colon",
-    "Expected a colon after the property name.",
+    colonMessage,
     "Each property is a name in quotes, a colon and a value.",
   ),
   "comma-expected": text(
@@ -87,18 +111,43 @@ const ERROR_TEXTS: Readonly<Record<ManualProblem | RepairableProblem, ErrorText>
   ),
   "missing-colon": text(
     "missing-colon",
-    "Missing colon.",
+    colonMessage,
     "A colon goes between a property name and its value.",
   ),
   "missing-comma": text(
     "missing-comma",
-    "Missing comma.",
+    ({ line }) => `Missing comma at line ${String(line)}.`,
     "A comma goes between two values or two properties.",
+  ),
+  "missing-line-quote": text(
+    "missing-closing-quote",
+    "A closing quote may be missing on this line.",
+    "This text runs on into the next line. JSON writes a line break in text as \\n.",
+  ),
+  "missing-name-quote": text(
+    "missing-closing-quote",
+    (shown) => `A closing quote may be missing after ${nameInWords(shown)}.`,
+    "The property name runs on into its value. The name needs its own quotes.",
+  ),
+  "no-such-word": text(
+    "invalid-symbol",
+    ({ word }) => `JSON has no ${word ?? ""}.`,
+    "Use null, a number, or text in double quotes instead.",
   ),
   "object-not-closed": text(
     "missing-closing-delimiter",
     "This object is missing a closing brace.",
     "Every { needs a matching }.",
+  ),
+  "other-quote": text(
+    "invalid-character",
+    "Use straight double quotes here.",
+    "JSON does not take curly quotes or backticks around names and text.",
+  ),
+  "python-word": text(
+    "invalid-symbol",
+    ({ word }) => `JSON writes this as ${PYTHON_WORDS[word ?? ""] ?? ""}.`,
+    "JSON has only the words true, false and null, in small letters.",
   ),
   "single-quotes": text(
     "single-quote-delimiters",
@@ -130,11 +179,38 @@ const ERROR_TEXTS: Readonly<Record<ManualProblem | RepairableProblem, ErrorText>
     "The string is not closed.",
     "A closing quote is missing, so the rest of the input cannot be checked.",
   ),
+  "unquoted-name": text(
+    "invalid-symbol",
+    ({ word }) => `The property name "${word ?? ""}" needs double quotes.`,
+    "In JSON every property name stands in double quotes.",
+  ),
   "value-expected": text(
     "value-expected",
     "Expected a value here.",
     "A value is a string, a number, true, false, null, an object or an array.",
   ),
+  "wrong-colon": text(
+    "invalid-character",
+    "JSON uses a colon here.",
+    "Use a colon, not = or =>, between a property name and its value.",
+  ),
+  "wrong-comma": text(
+    "invalid-character",
+    "JSON uses a comma here.",
+    "Use a comma, not a semicolon, between two values or two properties.",
+  ),
+};
+
+const MAX_SHOWN_CHARACTERS = 40;
+
+/** One line of at most 40 characters. Only the part that is shown is read. */
+const shownWord = (source: string, start: number, end: number): string => {
+  // A character takes at most two places, and a line break is two as well.
+  const part = source.slice(start, Math.min(end, start + 2 * MAX_SHOWN_CHARACTERS + 2));
+  const characters = Array.from(part.replace(/\r\n|[\n\r\u2028\u2029]/gu, " "));
+  return characters.length > MAX_SHOWN_CHARACTERS
+    ? `${characters.slice(0, MAX_SHOWN_CHARACTERS).join("")}…`
+    : characters.join("");
 };
 
 const LIMIT_TEXTS: Readonly<Record<RepairLimitBreach["limit"], ErrorText>> = {
@@ -191,18 +267,34 @@ const createPositionFinder = (
 };
 
 const toDiagnostic = (
-  errorText: ErrorText,
-  offset: number,
-  isCertain: boolean,
+  source: string,
+  { code, explanation, message }: ErrorText,
+  {
+    isCertain,
+    offset,
+    shownEnd,
+    shownStart,
+  }: Pick<LocatedError, "isCertain" | "offset" | "shownEnd" | "shownStart">,
   repairState: DiagnosticRepairState,
   positionOf: ReturnType<typeof createPositionFinder>,
-): Diagnostic => ({
-  ...errorText,
-  position: { ...positionOf(offset), offset },
-  reliability: isCertain ? "confirmed" : "uncertain-follow-on",
-  repairState,
-  severity: "error",
-});
+): Diagnostic => {
+  const position = { ...positionOf(offset), offset };
+  const shown: Shown = {
+    line: position.line,
+    ...(shownStart !== undefined &&
+      shownEnd !== undefined && { word: shownWord(source, shownStart, shownEnd) }),
+  };
+
+  return {
+    code,
+    explanation,
+    message: typeof message === "string" ? message : message(shown),
+    position,
+    reliability: isCertain ? "confirmed" : "uncertain-follow-on",
+    repairState,
+    severity: "error",
+  };
+};
 
 /**
  * Past the repair limits only the start of the document is read: the errors
@@ -221,15 +313,17 @@ const overLimitDiagnostics = (
     ? errors
         .slice(0, MAX_DIAGNOSTICS)
         .map((error) =>
-          toDiagnostic(
-            ERROR_TEXTS[error.problem],
-            error.offset,
-            error.isCertain,
-            "manual",
-            positionOf,
-          ),
+          toDiagnostic(source, ERROR_TEXTS[error.problem], error, "manual", positionOf),
         )
-    : [toDiagnostic(LIMIT_TEXTS[limit], errorPrefixEnd, true, "manual", positionOf)];
+    : [
+        toDiagnostic(
+          source,
+          LIMIT_TEXTS[limit],
+          { isCertain: true, offset: errorPrefixEnd },
+          "manual",
+          positionOf,
+        ),
+      ];
 };
 
 const isStrictJson = (source: string): boolean => {
@@ -292,9 +386,9 @@ export const parseDiagnostics = (source: string): readonly Diagnostic[] => {
     .slice(0, MAX_DIAGNOSTICS)
     .map((error) =>
       toDiagnostic(
+        source,
         ERROR_TEXTS[error.problem],
-        error.offset,
-        error.isCertain,
+        error,
         repairStateOf(error),
         positionOf,
       ),

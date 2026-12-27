@@ -135,7 +135,7 @@ export function ErrorTray({
                 >
                   ✕
                 </span>
-                <span className="flex flex-col">
+                <span className="flex min-w-0 flex-col break-words">
                   <span>{d.message}</span>
                   <span className="text-xs text-muted">
                     Line {d.position.line}, Col {d.position.column}

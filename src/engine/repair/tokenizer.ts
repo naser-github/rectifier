@@ -1,3 +1,11 @@
+import {
+  createMarkReader,
+  endOfComment,
+  endOfString,
+  isCommentStart,
+  isQuoteMark,
+} from "./textBounds";
+
 /**
  * "invalid" is a malformed number, word or unterminated string. "unknown" is a
  * character that JSON has no use for. Both are protected like data.
@@ -39,11 +47,22 @@ export const tokenizeRepairInput = (input: string): readonly RepairToken[] => [
   ...iterateRepairTokens(input),
 ];
 
+/** Reports the place of a comment, and whether it has its end. */
+export type ReportComment = (offset: number, isClosed: boolean) => void;
+
 /**
  * The same tokens, one at a time. A large input has millions of them, so the
  * repair never holds them all in one list.
+ *
+ * With `onComment` it reads for the error list, which must understand more than
+ * a repair may change: it steps over comments, reads a text in curly quotes or
+ * backticks as one token, and gives "=", "=>" and ";" as syntax.
  */
-export function* iterateRepairTokens(input: string): Generator<RepairToken, void> {
+export function* iterateRepairTokens(
+  input: string,
+  onComment?: ReportComment,
+): Generator<RepairToken, void> {
+  const endOfMarked = createMarkReader(input);
   let offset = 0;
   let dataOrder = 0;
 
@@ -66,7 +85,7 @@ export function* iterateRepairTokens(input: string): Generator<RepairToken, void
     }
 
     if (char === '"' || char === "'") {
-      const stringToken = readStringToken(input, offset, char, dataOrder);
+      const stringToken = readStringToken(input, offset, dataOrder);
       yield createSyntaxToken(char, offset, offset + 1);
       yield stringToken.token;
 
@@ -77,6 +96,35 @@ export function* iterateRepairTokens(input: string): Generator<RepairToken, void
       dataOrder += 1;
       offset = stringToken.endOffset;
       continue;
+    }
+
+    if (onComment !== undefined) {
+      if (isCommentStart(input, offset)) {
+        const end = endOfComment(input, offset);
+        const isBlock = input.startsWith("/*", offset);
+        onComment(
+          offset,
+          !isBlock || (end - offset >= 4 && input.startsWith("*/", end - 2)),
+        );
+        offset = end;
+        continue;
+      }
+
+      if (char === ";" || char === "=") {
+        const source = input.startsWith("=>", offset) ? "=>" : char;
+        yield createSyntaxToken(source, offset, offset + source.length);
+        offset += source.length;
+        continue;
+      }
+
+      if (isQuoteMark(char)) {
+        const end = endOfMarked(offset);
+        const source = input.slice(offset, end);
+        yield createDataToken("unknown", source, input, offset, end, dataOrder);
+        dataOrder += 1;
+        offset = end;
+        continue;
+      }
     }
 
     const wordToken = readWordToken(input, offset, dataOrder);
@@ -100,53 +148,29 @@ const createSyntaxToken = (
 const readStringToken = (
   input: string,
   quote: number,
-  delimiter: "'" | '"',
   order: number,
 ): {
   readonly endOffset: number;
   readonly hasClosingDelimiter: boolean;
   readonly token: RepairDataToken;
 } => {
-  let offset = quote + 1;
-  let isEscaped = false;
+  const end = endOfString(input, quote);
 
-  while (offset < input.length) {
-    const char = input[offset];
+  if (end !== null) {
+    const source = input.slice(quote + 1, end - 1);
 
-    if (char === undefined) {
-      break;
-    }
-
-    if (isEscaped) {
-      isEscaped = false;
-      offset += 1;
-      continue;
-    }
-
-    if (char === "\\") {
-      isEscaped = true;
-      offset += 1;
-      continue;
-    }
-
-    if (char === delimiter) {
-      const source = input.slice(quote + 1, offset);
-
-      return {
-        endOffset: offset + 1,
-        hasClosingDelimiter: true,
-        token: {
-          decodedValue: decodeStringSource(source),
-          endOffset: offset,
-          kind: "string",
-          order,
-          source,
-          startOffset: quote + 1,
-        },
-      };
-    }
-
-    offset += 1;
+    return {
+      endOffset: end,
+      hasClosingDelimiter: true,
+      token: {
+        decodedValue: decodeStringSource(source),
+        endOffset: end - 1,
+        kind: "string",
+        order,
+        source,
+        startOffset: quote + 1,
+      },
+    };
   }
 
   const source = input.slice(quote + 1);

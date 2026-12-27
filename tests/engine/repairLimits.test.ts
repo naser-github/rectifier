@@ -93,6 +93,45 @@ describe("repair limits", () => {
     expect(findRepairLimitBreach(`/* ${words} */ [1]`)).toBeNull();
   });
 
+  it.each([
+    ["a # comment", '# "\n'],
+    ["a // comment", '// "\n'],
+    ["curly quotes", '[“ " ”,\n'],
+    ["a curly apostrophe in a comment", "# don’t\n"],
+  ])(
+    "counts the errors behind a quote that %s hides",
+    (_name, start) => {
+      const input = `${start}[${"0 ".repeat(MAX_REPAIR_CHANGES + 2)}]`;
+
+      expect(findRepairLimitBreach(input)?.limit).toBe("changes");
+      const errors = parseDiagnostics(input);
+      expect(errors.length).toBeGreaterThan(0);
+      expect(errors.every((error) => error.repairState === "manual")).toBe(true);
+    },
+    30_000,
+  );
+
+  it.each([
+    ["wrong commas", "1;"],
+    ["wrong quotes", "“a”,"],
+    ["comments", "#\n"],
+  ])(
+    "counts %s",
+    (_name, item) => {
+      const input = `[${item.repeat(MAX_REPAIR_CHANGES + 1)}1]`;
+
+      expect(findRepairLimitBreach(input)?.limit).toBe("changes");
+    },
+    30_000,
+  );
+
+  it("reads many opening marks without a closing one in one pass", () => {
+    const input = `[${"“a, ".repeat(400_000)}1]`;
+
+    expect(findRepairLimitBreach(input)).toBeNull();
+    expect(parseDiagnostics(input)[0]?.position.offset).toBe(1);
+  }, 5_000);
+
   it("does not limit valid JSON", () => {
     const depth = MAX_REPAIR_DEPTH + 1;
     const valid = `${"[".repeat(depth)}${"]".repeat(depth)}`;

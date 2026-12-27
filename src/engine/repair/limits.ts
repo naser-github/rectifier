@@ -1,13 +1,20 @@
 /**
  * Caps on what Repair JSON works on. Tokens, fixes and open containers each take
  * memory, so a 10 MB input made of errors would need gigabytes. This pass
- * allocates nothing and runs before any of them is built. Valid JSON is never
+ * builds no list and runs before any of them is built. Valid JSON is never
  * checked against these limits.
  */
 import { MAX_DIAGNOSTICS } from "../../domain/diagnostics";
+import {
+  createMarkReader,
+  endOfComment,
+  endOfString,
+  isCommentStart,
+  isQuoteMark,
+} from "./textBounds";
 
 export const MAX_REPAIR_DEPTH = 100_000;
-/** A change is one fix, or one single-quoted string. */
+/** A change is one fix, one comment, or one string in other quotes. */
 export const MAX_REPAIR_CHANGES = 1_000_000;
 
 export interface RepairLimitBreach {
@@ -27,35 +34,13 @@ const isWhitespace = (code: number): boolean =>
 const WORD_CHARS = /[\w$+\-.]|\P{ASCII}/u;
 const STRUCTURE = "{}[]:,\"'/";
 
-const endOfString = (input: string, start: number): number => {
-  const quote = input.charCodeAt(start);
-  let offset = start + 1;
-  while (offset < input.length) {
-    const code = input.charCodeAt(offset);
-    if (code === quote) return offset + 1;
-    offset += code === 92 ? 2 : 1;
-  }
-  return input.length;
-};
-
-const endOfComment = (input: string, start: number): number => {
-  if (input[start + 1] === "*") {
-    const close = input.indexOf("*/", start + 2);
-    return close < 0 ? input.length : close + 2;
-  }
-  let offset = start;
-  while (offset < input.length && input[offset] !== "\n" && input[offset] !== "\r") {
-    offset += 1;
-  }
-  return offset;
-};
-
 export const findRepairLimitBreach = (input: string): RepairLimitBreach | null => {
   let depth = 0;
   let changes = 0;
   let errorPrefixEnd = -1;
   let last: Last = "other";
   let offset = 0;
+  const endOfMarked = createMarkReader(input);
 
   const change = (): void => {
     changes += 1;
@@ -78,9 +63,19 @@ export const findRepairLimitBreach = (input: string): RepairLimitBreach | null =
     if (char === '"' || char === "'") {
       value();
       if (char === "'") change();
-      next = endOfString(input, offset);
-    } else if (char === "/" && (input[next] === "/" || input[next] === "*")) {
+      next = endOfString(input, offset) ?? input.length;
+    } else if (isCommentStart(input, offset)) {
+      change();
       next = endOfComment(input, offset);
+    } else if (isQuoteMark(char)) {
+      value();
+      change();
+      next = endOfMarked(offset);
+    } else if (char === ";" || char === "=") {
+      // Read as the comma or colon that it stands for.
+      change();
+      last = char === ";" ? "comma" : "other";
+      if (input.startsWith("=>", offset)) next += 1;
     } else if (char === "{" || char === "[") {
       if (last === "value") change();
       depth += 1;
@@ -100,6 +95,7 @@ export const findRepairLimitBreach = (input: string): RepairLimitBreach | null =
         next < input.length &&
         !isWhitespace(input.charCodeAt(next)) &&
         !STRUCTURE.includes(input.charAt(next)) &&
+        !isQuoteMark(input.charAt(next)) &&
         WORD_CHARS.test(input.charAt(next))
       ) {
         next += 1;

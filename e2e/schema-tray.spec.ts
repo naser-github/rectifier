@@ -159,3 +159,50 @@ test("an open drawer becomes a sheet and returns focus after a resize", async ({
 
   await expect(page.getByRole("button", { name: "Schema", exact: true })).toBeFocused();
 });
+
+test("a missing closing quote is named, and Go to error puts the caret there", async ({
+  page,
+}) => {
+  const userExample = [
+    "{",
+    '  "name: "John",',
+    '  "active": true',
+    '  "contact": {',
+    '    "city": "Dhaka",',
+    '    "email": "john@example.com',
+    "  }",
+    '  "roles": [',
+    '    "editor',
+    '    "viewer',
+    "  ]",
+    "}",
+  ].join("\n");
+  await page.goto("/");
+  await upload(page, "example.json", userExample);
+
+  const tray = page.getByRole("region", { name: "Validation status" });
+  await expect(tray).toContainText('A closing quote may be missing after "name".');
+  await expect(tray).toContainText("Line 2, Col 3");
+  await expect(
+    page.getByRole("button", { name: "Repair JSON", exact: true }),
+  ).toBeDisabled();
+
+  await tray.getByRole("button", { name: "Go to error" }).click();
+  await expect(page.locator(".cm-content").first()).toBeFocused();
+  await page.keyboard.type("#");
+  await expect(page.locator(".cm-line").nth(1)).toHaveText('  #"name: "John",');
+});
+
+test("a long property name stays inside the error list at 320px", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 700 });
+  await page.goto("/");
+  await upload(page, "long-name.json", `{${"x".repeat(60)}:1}`);
+
+  const list = page.getByRole("list", { name: "Validation errors" });
+  await expect(list).toContainText("needs double quotes.");
+  const { content, visible } = await list.evaluate((node) => ({
+    content: node.scrollWidth,
+    visible: node.clientWidth,
+  }));
+  expect(content).toBeLessThanOrEqual(visible);
+});
