@@ -5,6 +5,7 @@ import {
 } from "../domain/diagnostics";
 import { readJson, type JsonReadFailure } from "../engine/json/reader";
 import { findRepairLimitBreach, type RepairLimitBreach } from "../engine/repair/limits";
+import { PYTHON_WORDS } from "../engine/repair/looseForms";
 import {
   locateJsonErrors,
   type LocatedError,
@@ -23,13 +24,6 @@ interface ErrorText {
   readonly message: string | ((shown: Shown) => string);
   readonly explanation: string;
 }
-
-/** The same meaning in JSON. */
-const PYTHON_WORDS: Readonly<Record<string, string>> = {
-  False: "false",
-  None: "null",
-  True: "true",
-};
 
 /** An empty or blank name would show as nothing between the quotes. */
 const nameInWords = ({ word = "" }: Shown): string =>
@@ -186,7 +180,7 @@ const ERROR_TEXTS: Readonly<Record<ManualProblem | RepairableProblem, ErrorText>
   ),
   "python-word": text(
     "invalid-symbol",
-    ({ word }) => `JSON writes this as ${PYTHON_WORDS[word ?? ""] ?? ""}.`,
+    ({ word }) => `JSON writes this as ${PYTHON_WORDS.get(word ?? "") ?? ""}.`,
     "JSON has only the words true, false and null, in small letters.",
   ),
   "single-quotes": text(

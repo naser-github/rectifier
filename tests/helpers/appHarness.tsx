@@ -10,7 +10,8 @@ import { EditorView } from "@codemirror/view";
 import { afterEach, beforeEach, expect, vi } from "vitest";
 
 import { App } from "../../src/app/App";
-import type { WorkerRequest, WorkerResponse } from "../../src/domain/workerProtocol";
+import type { WorkerRequest } from "../../src/domain/workerProtocol";
+import { packResponse, type PackedResponse } from "../../src/lib/packedResponse";
 import {
   createInitialWorkerState,
   handleWorkerRequest,
@@ -46,7 +47,7 @@ export class FakeWorker {
     });
   }
 
-  onmessage: ((event: { data: WorkerResponse }) => void) | null = null;
+  onmessage: ((event: { data: PackedResponse }) => void) | null = null;
   onerror: (() => void) | null = null;
   private state = createInitialWorkerState();
   private isTerminated = false;
@@ -60,7 +61,7 @@ export class FakeWorker {
     this.state = step.state;
     const deliver = (): void => {
       if (this.isTerminated) return;
-      this.onmessage?.({ data: step.response });
+      this.onmessage?.({ data: packResponse(step.response).message });
     };
     if (FakeWorker.held) FakeWorker.queue.push(deliver);
     else queueMicrotask(deliver);

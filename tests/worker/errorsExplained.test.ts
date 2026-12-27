@@ -93,7 +93,7 @@ describe("each error has its own repair status", () => {
     '{"a":1 "b":01}',
     '{"a":1 "b":tru}',
     "[1 2, @]",
-    '{"a":1 "b":2} // note',
+    '{"a":1 "b":2} // note, @\n@',
     '{"a":1 "b":2,,} @',
   ])("separates repairable and manual errors in %s", (text) => {
     const { errors, analyze } = validate(text);
@@ -101,6 +101,12 @@ describe("each error has its own repair status", () => {
     expect(states).toEqual(new Set(["blocked", "manual"]));
     // What the status says is what analysis really does.
     expect(analyze().kind).toBe("manual");
+  });
+
+  it("calls only what needs an assumption likely", () => {
+    const { errors, analyze } = validate('{"a":1 "b":2} // note');
+    expect(errors.map((d) => d.repairState)).toEqual(["eligible", "likely"]);
+    expect(analyze().kind).toBe("likely");
   });
 
   it.each(["{'jhon'}", "[1}", "[1,", '{"a":1} {}', "01", '"abc', ""])(
@@ -159,6 +165,8 @@ describe("text without any order", () => {
       "@",
       '"',
       "# ",
+      "/* */",
+      "True",
     ];
     // A fixed seed, so that a failure can be repeated.
     let seed = 6;
@@ -173,7 +181,9 @@ describe("text without any order", () => {
         () => (pieces[next(pieces.length)] ?? "") + (next(2) === 0 ? " " : ""),
       ).join("");
       const { errors, isEligible } = validate(text);
-      const isRepairable = errors.some((d) => d.repairState === "eligible");
+      const isRepairable = errors.some(
+        (d) => d.repairState === "eligible" || d.repairState === "likely",
+      );
 
       // The button is enabled for a lone name such as {'b'}, only to explain it.
       if (!/'b'\s*\}/u.test(text)) {

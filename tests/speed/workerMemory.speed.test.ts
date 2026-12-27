@@ -41,11 +41,12 @@ describe("the scan data of ten million values and characters", () => {
 });
 
 /**
- * MiB, as recorded in `doc/performance.md` with step 4a of the repair rules.
+ * MiB, as recorded in `doc/performance.md` with steps 4a and 9 of the repair rules.
  * Measured with Node 26 only. Another version may need its own values.
  */
 const RECORDED_PEAKS = {
   "four choices": { outcome: "ambiguous", peak: 575 },
+  "many assumptions": { outcome: "likely", peak: 540 },
   "many changes": { outcome: "safe", peak: 414 },
   "many values": { outcome: "safe", peak: 524 },
   "one long text": { outcome: "safe", peak: 149 },

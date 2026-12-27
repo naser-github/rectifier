@@ -11,7 +11,8 @@
  * A likely repair also declares its assumptions. Each has one check in
  * `assumptionChecks.ts`, which says what must be written in its range. An edit of
  * such a kind outside a declared range is rejected, and so is an assumption that
- * changes nothing.
+ * changes nothing. A comment may hide a closer, so a repair never takes out a
+ * comment and adds a closer.
  *
  * To add a kind: add it to `SyntaxEditKind`, then its check to `editChecks.ts`,
  * or to the closed list in `structureChanges.ts` when it adds a container. Add
@@ -51,6 +52,7 @@ import { hasOnlyListedStructure, isStructureEdit } from "./structureChanges";
 type Rejection =
   | "assumption-does-not-fit"
   | "candidate-is-not-strict-json"
+  | "closer-beside-a-removed-comment"
   | "data-fingerprint-changed"
   | "edit-does-not-fit-its-kind"
   | "edits-do-not-match-candidate"
@@ -92,7 +94,14 @@ const judge = (
     return reject("edits-do-not-match-candidate");
   }
   if (!isStrictJson(repairedText)) return reject("candidate-is-not-strict-json");
-  if (!hasOnlyListedStructure(originalText, edits)) {
+  if (
+    assumptions.some(({ kind }) => kind === "comment") &&
+    edits.some(({ replacement }) => /[\]}]/u.test(replacement))
+  ) {
+    return reject("closer-beside-a-removed-comment");
+  }
+  const { read } = createAssumptions(originalText, assumptions);
+  if (!hasOnlyListedStructure(originalText, edits, read)) {
     return reject("structure-change-is-not-listed");
   }
   return comparePieces(originalText, repairedText, edits, assumptions);

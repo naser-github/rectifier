@@ -8,6 +8,7 @@
  */
 import type { RepairAssumptionKind } from "../../domain/repair";
 import type { AssumedPart, TextRange } from "./sourceReader";
+import { endOfComment, isBoundary, startsComment } from "./sourceReader";
 
 /**
  * Says from the original alone what the range means under this assumption, and
@@ -22,4 +23,24 @@ export type AssumptionCheck = (
 
 export const ASSUMPTION_CHECKS: Readonly<
   Partial<Record<RepairAssumptionKind, AssumptionCheck>>
-> = {};
+> = {
+  /** Exactly one whole comment. A space, so that its neighbours stay apart. */
+  comment: (text, { endOffset, startOffset }) =>
+    startsComment(text, startOffset) && endOfComment(text, startOffset) === endOffset
+      ? { kind: null, written: " " }
+      : null,
+  /** Exactly one whole word. In the place of a name it gives no strict JSON. */
+  "python-word": (text, { endOffset, startOffset }) => {
+    if (!isBoundary(text.charAt(endOffset))) return null;
+    switch (text.slice(startOffset, endOffset)) {
+      case "True":
+        return { kind: "literal", written: "true" };
+      case "False":
+        return { kind: "literal", written: "false" };
+      case "None":
+        return { kind: "literal", written: "null" };
+      default:
+        return null;
+    }
+  },
+};

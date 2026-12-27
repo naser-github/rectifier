@@ -5,6 +5,23 @@ import type { WorkerRequest } from "../src/domain/workerProtocol";
 import { likelyCandidate } from "../tests/fixtures/likelyCandidate";
 import { assume, change } from "../tests/fixtures/madeUpLikelyRules";
 
+const uploadAndRepair = async (page: Page, input: string): Promise<void> => {
+  await page.goto("/");
+  await page
+    .locator('input[type="file"]')
+    .first()
+    .setInputFiles({
+      buffer: Buffer.from(input),
+      mimeType: "application/json",
+      name: "input.json",
+    });
+  await expect(
+    page.getByText("Repair can suggest a fix. Check it carefully.").first(),
+  ).toBeVisible();
+  await page.locator("button", { hasText: "Repair JSON" }).click();
+  await expect(page.getByRole("dialog")).toBeVisible();
+};
+
 /**
  * The analysis is made up here, so the page gets a worker that answers with it. It
  * finds every result valid, as the real one does for these.
@@ -61,20 +78,7 @@ const openRepair = async (
     Object.assign(window, { Worker: StubWorker });
   }, analysis);
 
-  await page.goto("/");
-  await page
-    .locator('input[type="file"]')
-    .first()
-    .setInputFiles({
-      buffer: Buffer.from(input),
-      mimeType: "application/json",
-      name: "input.json",
-    });
-  await expect(
-    page.getByText("Repair can suggest a fix. Check it carefully."),
-  ).toBeVisible();
-  await page.locator("button", { hasText: "Repair JSON" }).click();
-  await expect(page.getByRole("dialog")).toBeVisible();
+  await uploadAndRepair(page, input);
 };
 
 const INPUT = `{
@@ -230,6 +234,34 @@ for (const [width, height] of [
       const dialog = page.getByRole("dialog");
       await expect(dialog.getByRole("status")).toHaveCSS("display", "block");
       await showFirst(page);
+    });
+
+    test("shows the last of 1,000 real comments, and removes them all", async ({
+      page,
+    }) => {
+      const lines = Array.from(
+        { length: 1_000 },
+        (_, index) => `  {"id": True} // note ${String(index)}, old: [None]`,
+      );
+      await uploadAndRepair(page, `[\n${lines.join("\n")}\n]`);
+
+      const dialog = page.getByRole("dialog", { name: "Review likely repair" });
+      await expect(
+        dialog.getByText("Check all 2,000 assumptions before you accept."),
+      ).toBeVisible();
+      await dialog.getByRole("button", { name: "Last assumptions" }).click();
+      const last = dialog.getByRole("button", { name: /^Assumption 2000:/u });
+      await expect(last).toContainText("Before: // note 999, old: [None]");
+      await expect(last).toContainText("After: a space");
+      await last.click();
+      await expect(
+        dialog.getByRole("group", { name: "Original input" }).locator("[data-focused]"),
+      ).toHaveText("//␠note␠999,␠old:␠[None]");
+
+      await dialog.getByRole("button", { name: "Accept likely repair" }).click();
+      const result = page.getByRole("region", { name: "Result view" });
+      await expect(result).toContainText('{"id": true}');
+      await expect(result).not.toContainText("note");
     });
 
     test("shows a place in a choice, which selects nothing", async ({ page }) => {

@@ -14,7 +14,7 @@ import { iterateRepairTokens } from "./tokenizer";
 /** The problems of a value that no repair takes in any place. */
 type BrokenProblem = Exclude<
   LexemeProblem,
-  "control-character" | "number-form" | "unquoted-name"
+  "control-character" | "number-form" | "python-word" | "unquoted-name"
 >;
 
 export type RepairableProblem =
@@ -22,6 +22,7 @@ export type RepairableProblem =
   | "control-character"
   | "byte-order-mark"
   | "code-fence"
+  | "comment"
   /** One comma too many behind a property. In a list an item may be lost there. */
   | "extra-comma"
   | "final-semicolon"
@@ -31,6 +32,7 @@ export type RepairableProblem =
   | "number-form"
   /** Curly quotes or backticks around a text that a repair takes. */
   | "other-quote"
+  | "python-word"
   | "single-quotes"
   | "trailing-comma"
   | "unclosed-array"
@@ -44,16 +46,18 @@ export type RepairableProblem =
 
 export type ManualProblem =
   | BrokenProblem
+  | "adjacent-values"
   | "array-not-closed"
   | "colon-expected"
   | "comma-expected"
-  | "comment"
   | "content-after-end"
   | "extra-comma"
   | "key-expected"
   | "missing-name-quote"
   | "mixed-separators"
   | "object-not-closed"
+  /** Not in the place of a value. */
+  | "python-word"
   | "unclear-comma"
   | "unclear-space"
   | "unclosed-comment"
@@ -61,6 +65,12 @@ export type ManualProblem =
   | "value-expected"
   /** In front of something that is not a complete property. */
   | "wrong-comma";
+
+/** A repair of these rests on an assumption. */
+const LIKELY_PROBLEMS: ReadonlySet<RepairableProblem> = new Set([
+  "comment",
+  "python-word",
+]);
 
 /** The name or word that a message shows. A range, because errors can be many. */
 interface ShownRange {
@@ -83,17 +93,23 @@ export type LocatedError = ShownRange & {
   );
 
 export const locateJsonErrors = (input: string): readonly LocatedError[] => {
-  const comments: { readonly problem: ManualProblem; readonly offset: number }[] = [];
-  const tokens = iterateRepairTokens(input, (offset, isClosed) => {
-    comments.push({ offset, problem: isClosed ? "comment" : "unclosed-comment" });
+  const comments: LocatedError[] = [];
+  const tokens = iterateRepairTokens(input, (offset, _end, isClosed) => {
+    comments.push(
+      isClosed
+        ? repairableError("comment", offset)
+        : manualError("unclosed-comment", offset),
+    );
   });
   const lexemes = readLexemes(input, tokens, true);
   const errors: LocatedError[] = [];
+  // It may hide a closer, so no repair adds one beside it.
+  const canAddClosers = comments.length === 0;
 
   /** Past this offset the structure is unknown. */
   const brokenAt = isUnstructuredPair(lexemes)
-    ? reportPair(input, lexemes, errors)
-    : walk(input, lexemes, errors);
+    ? reportPair(input, lexemes, canAddClosers, errors)
+    : walk(input, lexemes, canAddClosers, errors);
 
   if (comments.length + lexemes.outerParts.length === 0) return errors;
 
@@ -105,13 +121,10 @@ export const locateJsonErrors = (input: string): readonly LocatedError[] => {
         : { ...manualError("unclear-space", startOffset), isCertain },
     );
   }
-  for (const { offset, problem } of comments) {
-    errors.push({
-      isCertain: offset <= brokenAt,
-      isRepairable: false,
-      offset,
-      problem,
-    });
+  for (const comment of comments) {
+    errors.push(
+      comment.offset <= brokenAt ? comment : { ...comment, isCertain: false },
+    );
   }
   return errors.sort((first, second) => first.offset - second.offset);
 };
@@ -136,6 +149,7 @@ const repairableError = (
   ...shown,
   isCertain: true,
   isRepairable: true,
+  ...(LIKELY_PROBLEMS.has(problem) && { isLikely: true }),
   offset,
   problem,
 });
@@ -148,6 +162,7 @@ const problemOf = (lexeme: Lexeme | undefined): BrokenProblem | undefined => {
   switch (lexeme?.problem) {
     case "control-character":
     case "number-form":
+    case "python-word":
       return undefined;
     case "unquoted-name":
       return "bad-word";
@@ -160,10 +175,12 @@ const problemOf = (lexeme: Lexeme | undefined): BrokenProblem | undefined => {
 const NO_PROBLEMS: readonly RepairableProblem[] = [];
 
 const NUMBER_FORM: readonly RepairableProblem[] = ["number-form"];
+const PYTHON_WORD: readonly RepairableProblem[] = ["python-word"];
 
-/** What a repair changes in this number, or in this text and its quotes. */
+/** What a repair changes in this number or word, or in this text and its quotes. */
 const formProblems = (input: string, lexeme: Lexeme): readonly RepairableProblem[] => {
   if (lexeme.problem === "number-form") return NUMBER_FORM;
+  if (lexeme.problem === "python-word") return PYTHON_WORD;
   if (!lexeme.isString || lexeme.problem === "other-quote") return NO_PROBLEMS;
   const problems: RepairableProblem[] = [];
   if (lexeme.isSingleQuoted) problems.push("single-quotes");
@@ -205,23 +222,34 @@ const reportForms = (
 ): void => {
   for (const problem of formProblems(input, lexeme)) {
     if (problem === "single-quotes") continue;
-    errors.push({ ...repairableError(problem, lexeme.startOffset), isCertain });
+    errors.push({
+      ...repairableError(problem, lexeme.startOffset, shownRange(problem, lexeme)),
+      isCertain,
+    });
   }
 };
 
 const reportPair = (
   input: string,
   lexemes: LexemeList,
+  canAddClosers: boolean,
   errors: LocatedError[],
 ): number => {
+  const offset = lexemes.get(1)?.startOffset ?? 0;
+  const report = canAddClosers ? repairableError : manualError;
   reportBrokenValues(input, lexemes, 0, true, errors, 1);
-  errors.push(repairableError("adjacent-values", lexemes.get(1)?.startOffset ?? 0));
+  errors.push(report("adjacent-values", offset));
   reportBrokenValues(input, lexemes, 1, true, errors);
   return Number.POSITIVE_INFINITY;
 };
 
 /** Returns the offset where the structure breaks, or Infinity. */
-const walk = (input: string, lexemes: LexemeList, errors: LocatedError[]): number => {
+const walk = (
+  input: string,
+  lexemes: LexemeList,
+  canAddClosers: boolean,
+  errors: LocatedError[],
+): number => {
   const grammar = createGrammar(input, lexemes);
   let state: State = grammar.start;
   let hasManual = false;
@@ -255,14 +283,13 @@ const walk = (input: string, lexemes: LexemeList, errors: LocatedError[]): numbe
             );
           }
           break;
-        case "missing-inner-delimiter":
-          repairable(
-            state.stack.opener === "{"
-              ? "unclosed-inner-object"
-              : "unclosed-inner-array",
-            lexeme?.startOffset ?? fix.startOffset,
-          );
+        case "missing-inner-delimiter": {
+          const offset = lexeme?.startOffset ?? fix.startOffset;
+          const kind = state.stack.opener === "{" ? "object" : "array";
+          if (canAddClosers) repairable(`unclosed-inner-${kind}`, offset);
+          else manual(`${kind}-not-closed`, offset);
           break;
+        }
         case "missing-closing-delimiter":
           break;
         default:
@@ -272,7 +299,7 @@ const walk = (input: string, lexemes: LexemeList, errors: LocatedError[]): numbe
 
     if (lexeme === undefined) return;
     for (const problem of formProblems(input, lexeme)) {
-      repairable(problem, lexeme.startOffset);
+      repairable(problem, lexeme.startOffset, shownRange(problem, lexeme));
     }
   };
 
@@ -285,7 +312,10 @@ const walk = (input: string, lexemes: LexemeList, errors: LocatedError[]): numbe
   ): number => {
     manual(problem, offset, shown);
     const lexeme = lexemes.get(index);
-    if (lexeme !== undefined) reportForms(input, lexeme, false, errors);
+    // The word itself is the error then, and is not listed twice.
+    if (lexeme !== undefined && problem !== "python-word") {
+      reportForms(input, lexeme, false, errors);
+    }
     reportBrokenValues(input, lexemes, index + 1, false, errors);
     return offset;
   };
@@ -371,14 +401,16 @@ const walk = (input: string, lexemes: LexemeList, errors: LocatedError[]): numbe
     }
 
     if (!hasManual && isAdjacentLastValue(lexemes, { hasFixes, stoppedAt: index })) {
-      repairable("adjacent-values", startOffset);
+      const report = canAddClosers ? repairable : manual;
+      report("adjacent-values", startOffset);
       reportBrokenValues(input, lexemes, index, true, errors);
       return Number.POSITIVE_INFINITY;
     }
 
     // Where the structure breaks, a broken value itself says more.
-    if (problem !== undefined) {
-      return breakAt(index, problem, startOffset, wordRange(lexeme));
+    const ownProblem = lexeme.problem === "python-word" ? lexeme.problem : problem;
+    if (ownProblem !== undefined) {
+      return breakAt(index, ownProblem, startOffset, wordRange(lexeme));
     }
     if (lexeme.kind === "=" || lexeme.kind === ";") {
       return breakAt(index, "bad-character", startOffset);
@@ -403,7 +435,7 @@ const walk = (input: string, lexemes: LexemeList, errors: LocatedError[]): numbe
   if (state.stack.depth > 0) {
     const problem = state.stack.opener === "{" ? "object" : "array";
     // A repair closes them only when nothing else is in the way.
-    if (hasManual) manual(`${problem}-not-closed`, input.length);
+    if (hasManual || !canAddClosers) manual(`${problem}-not-closed`, input.length);
     else repairable(`unclosed-${problem}`, input.length);
   }
 
@@ -430,6 +462,10 @@ const wordRange = ({ endOffset, startOffset }: Lexeme): ShownRange => ({
   shownEnd: endOffset,
   shownStart: startOffset,
 });
+
+/** Only the message for a word names it. */
+const shownRange = (problem: RepairableProblem, lexeme: Lexeme): ShownRange =>
+  problem === "python-word" ? wordRange(lexeme) : {};
 
 /** The name of a property without its quotes. */
 const nameRange = (key: Lexeme | undefined): ShownRange => {

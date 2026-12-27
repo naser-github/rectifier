@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import type { SourcePosition } from "../domain/diagnostics";
-import type { WorkerRequest, WorkerResponse } from "../domain/workerProtocol";
+import type { WorkerRequest } from "../domain/workerProtocol";
 import { ActionDock } from "../components/actions/ActionDock";
 import { RepairChoiceDialog } from "../components/errors/RepairChoiceDialog";
 import { RepairManualGuidance } from "../components/errors/RepairManualGuidance";
@@ -30,6 +30,7 @@ import {
   type WorkerLike,
 } from "../hooks/useWorkerClient";
 import { cn } from "../lib/cn";
+import { unpackResponse, type PackedResponse } from "../lib/packedResponse";
 import { getActionEligibility } from "../state/actionEligibility";
 
 const scrollToError = (element: HTMLElement | null): void => {
@@ -415,8 +416,8 @@ const createJsonWorker = (): WorkerLike => {
     },
   };
 
-  worker.onmessage = (event: MessageEvent<WorkerResponse>): void => {
-    workerLike.onmessage?.({ data: event.data });
+  worker.onmessage = (event: MessageEvent<PackedResponse>): void => {
+    workerLike.onmessage?.({ data: unpackResponse(event.data) });
   };
   // An answer that cannot be read is lost just like a dead worker's
   worker.onerror = worker.onmessageerror = (): void => {

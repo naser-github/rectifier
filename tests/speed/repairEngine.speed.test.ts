@@ -88,6 +88,20 @@ describe("almost a million values in another form", () => {
   );
 });
 
+describe("almost a million assumptions", () => {
+  it.each([
+    ["comments", `[${"1234/*x*/,".repeat(999_000)}1]`],
+    ["comments on their lines", `[${"1234 //x\n,".repeat(940_000)}1]`],
+    ["words", `[${"None,     ".repeat(999_000)}1]`],
+  ])(
+    "are repaired within the limit: %s",
+    (_name, input) => {
+      expect(analyzeJsonRepair(input).kind).toBe("likely");
+    },
+    10_000,
+  );
+});
+
 describe("large repair", () => {
   it("repairs a large missing-comma object", () => {
     const entries = Array.from(

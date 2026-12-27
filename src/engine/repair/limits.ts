@@ -11,6 +11,7 @@ import {
   isBareName,
   isNumberForm,
   NON_BREAKING_SPACE,
+  PYTHON_WORDS,
 } from "./looseForms";
 import {
   createMarkReader,
@@ -24,7 +25,7 @@ import { readText } from "./textChanges";
 export const MAX_REPAIR_DEPTH = 100_000;
 /**
  * A change is one fix, one comment, one string in other quotes, one character in a
- * string that needs an escape, one name or number in another form, or one mark or
+ * string that needs an escape, one name, number or word in another form, or one mark or
  * non-breaking space around the values. However the input is read, it needs as many
  * fixes: one for each place between two values, and the same number of closers.
  */
@@ -159,8 +160,11 @@ export const findRepairLimitBreach = (input: string): RepairLimitBreach | null =
       }
       wordStart = offset;
       wordEnd = next;
-      // Most numbers start with a digit, so few words are cut out of the input.
-      if ("+-.".includes(char) && isNumberForm(input.slice(offset, next))) change();
+      // Most words start in another way, so few are cut out of the input.
+      if ("+-.FNT".includes(char)) {
+        const word = input.slice(offset, next);
+        if (isNumberForm(word) || PYTHON_WORDS.has(word)) change();
+      }
     } else {
       change();
       last = "value";

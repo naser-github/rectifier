@@ -44,6 +44,13 @@ export const toJsonNumber = (word: string): string => {
   return word.startsWith("-") ? `-0${word.slice(1)}` : `0${word}`;
 };
 
+/** Words of Python, and what JSON writes for them. */
+export const PYTHON_WORDS: ReadonlyMap<string, string> = new Map([
+  ["False", "false"],
+  ["None", "null"],
+  ["True", "true"],
+]);
+
 /** The lines that mark the whole input as code, each with its line break. */
 export interface CodeFence {
   readonly openStart: number;

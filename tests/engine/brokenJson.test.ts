@@ -30,23 +30,34 @@ describe("the 60 broken JSON cases", () => {
     const count = (outcome: string): number =>
       brokenJsonCases.filter((row) => row.outcome === outcome).length;
 
-    expect({ safe: count("safe"), manual: count("manual") }).toEqual({
-      safe: 24,
-      manual: 36,
-    });
+    expect({
+      safe: count("safe"),
+      likely: count("likely"),
+      manual: count("manual"),
+    }).toEqual({ safe: 24, likely: 4, manual: 32 });
   });
 
   it.each(brokenJsonCases)("$id. $name", (row) => {
     const analysis = analyzeJsonRepair(row.input);
+    const candidate = "candidate" in analysis ? analysis.candidate : undefined;
 
     expect({
       enabled: isEnabled(row.input),
       outcome: analysis.kind,
-      repaired: analysis.kind === "safe" ? analysis.candidate.repairedText : undefined,
+      repaired: candidate?.repairedText,
+      assumptions: candidate?.assumptions.map(({ endOffset, startOffset }) =>
+        row.input.slice(startOffset, endOffset),
+      ),
     }).toEqual({
       enabled: row.enabled,
       outcome: row.outcome,
-      repaired: row.outcome === "safe" ? row.repaired : undefined,
+      repaired: row.outcome === "manual" ? undefined : row.repaired,
+      assumptions:
+        row.outcome === "manual"
+          ? undefined
+          : row.outcome === "likely"
+            ? row.assumptions
+            : [],
     });
   });
 });

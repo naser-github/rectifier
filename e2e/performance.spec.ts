@@ -3,6 +3,7 @@ import { writeFile } from "node:fs/promises";
 import type { BrowserContext } from "@playwright/test";
 import type { Page } from "@playwright/test";
 import { generateSmallObjectArray } from "../tests/fixtures/createLargeJson";
+import { MEMORY_INPUTS } from "../tests/fixtures/memoryInputs";
 
 test.describe("Large file and responsiveness", () => {
   // Generate deterministic large JSON in Node before the test
@@ -398,6 +399,41 @@ test.describe("Large file and responsiveness", () => {
     console.log(`10 MB repair analysis elapsed: ${String(elapsed)} ms`);
 
     expect(elapsed).toBeLessThanOrEqual(10000);
+  });
+
+  test("keeps the page alive while it gets a repair with a million comments", async ({
+    page,
+  }) => {
+    test.setTimeout(120000);
+    await page.goto("/");
+    const path = test.info().outputPath("comments.json");
+    await writeFile(path, MEMORY_INPUTS["many assumptions"]());
+    const chooser = page.waitForEvent("filechooser");
+    await page.getByRole("button", { name: "Upload JSON" }).click();
+    await (await chooser).setFiles(path);
+    const repair = page.locator("button", { hasText: "Repair JSON" });
+    await expect(page.getByText(/comments are not allowed/i).first()).toBeVisible({
+      timeout: 60000,
+    });
+
+    await startLongTaskMonitor(page);
+    const start = Date.now();
+    await repair.click();
+    const dialog = page.getByRole("dialog", { name: "Review likely repair" });
+    await expect(dialog).toBeVisible({ timeout: 60000 });
+    const elapsed = Date.now() - start;
+    await dialog.getByRole("button", { name: "Last assumptions" }).click();
+    await expect(
+      dialog.getByRole("button", { name: /^Assumption 1000000:/u }),
+    ).toBeVisible();
+    const maxLongTask = await stopLongTaskMonitor(page);
+    console.log(
+      `10 MB with a million comments: analysis ${String(elapsed)} ms, ` +
+        `longest task ${String(Math.round(maxLongTask))} ms`,
+    );
+
+    expect(elapsed).toBeLessThanOrEqual(10000);
+    expect(maxLongTask).toBeLessThanOrEqual(250);
   });
 
   test("page remains interactive during worker processing", async ({ page }) => {

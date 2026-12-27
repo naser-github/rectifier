@@ -189,17 +189,31 @@ describe("choices with assumptions", () => {
     label: "Read two lines as one text",
   };
 
+  /** The first text of the input holds a line break. */
+  const readLineBreak = (input: string): readonly LikelyReading[] => {
+    const at = input.indexOf("\n");
+    return [
+      {
+        assumptions: [
+          assume("line-break-in-text", input.indexOf('"'), input.indexOf('"', at) + 1),
+        ],
+        edits: [change(at, at + 1, "\\n", "line-break-in-text")],
+        label: "Read two lines as one text",
+      },
+    ];
+  };
+
   it("offers each place of a missing closer, with places of the original", () => {
-    rules.find = findMadeUpReadings;
-    const analysis = analyzeJsonRepair("[/* a long comment */[1,2]");
+    rules.find = readLineBreak;
+    const analysis = analyzeJsonRepair('["two\nlines",[1,2]');
 
     if (analysis.kind !== "ambiguous") throw new Error(analysis.kind);
     expect(analysis.choices.map(({ repairedText }) => repairedText)).toEqual([
-      "[ [1,2]]",
-      "[ [1],2]",
+      '["two\\nlines",[1,2]]',
+      '["two\\nlines",[1],2]',
     ]);
-    // Column 24 of the original. In the assumed text it is column 5.
-    expect(analysis.choices[1]?.summary).toContain("line 1, column 24");
+    // In the assumed text it is line 1, column 17.
+    expect(analysis.choices[1]?.summary).toContain("line 2, column 10");
     expect(analysis.choices.every(({ assumptions }) => assumptions.length === 1)).toBe(
       true,
     );
@@ -208,14 +222,15 @@ describe("choices with assumptions", () => {
   });
 
   it("shares the changes that all choices have", () => {
-    const analysis = analyzeJsonRepair("[/* x */1 1 1 1 [1,2,3]");
+    rules.find = readLineBreak;
+    const analysis = analyzeJsonRepair('["\n" 1 1 1 1 [1,2,3]');
     if (analysis.kind !== "ambiguous") throw new Error(analysis.kind);
     const [first, ...others] = analysis.choices.map(({ edits }) => edits);
 
-    // The comment and the four commas in front of the inner list.
+    // The line break and the five commas in front of the inner list.
     expect(others.length).toBeGreaterThan(0);
     for (const edits of others) {
-      for (let index = 0; index < 5; index += 1) {
+      for (let index = 0; index < 6; index += 1) {
         expect(edits[index]).toBe(first?.[index]);
       }
     }

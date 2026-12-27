@@ -62,6 +62,9 @@ five runs, with the range:
 | Many changes: 1 million missing commas | 1,000,000 | safe | 477 MiB (477 to 478) | 414 MiB (410 to 419) | 455 MiB |
 | Four choices: one `]` with four possible places | 1 | ambiguous | 622 MiB (620 to 624) | 575 MiB (557 to 578) | 632 MiB |
 | One long text | 1 | safe | 149 MiB (149 to 150) | 149 MiB (149 to 150) | 163 MiB |
+| Many assumptions: 1 million comments | 1,000,000 | likely | Not possible | 540 MiB (540 to 541) | 594 MiB |
+
+"Many assumptions" was added on 2026-12-28 with step 9, which repairs comments.
 
 These runs use `--predictable --predictable-gc-schedule`. The first flag removes
 the background threads, the second fixes how the heap grows. Without the flags the
@@ -74,6 +77,7 @@ then also shows when it ran. Ranges of five runs without the flags:
 | Many changes | 638 to 654 MiB | 538 to 688 MiB |
 | Four choices | 1,052 to 1,681 MiB | 669 to 685 MiB |
 | One long text | 142 to 143 MiB | 142 to 143 MiB |
+| Many assumptions | Not possible | 519 to 547 MiB |
 
 - A later step may not pass the "After" value of the first table by more than 10%.
   That is the limit in the table, and `tests/speed/workerMemory.speed.test.ts`
@@ -81,8 +85,8 @@ then also shows when it ran. Ranges of five runs without the flags:
 - With one object for each lexeme, as before, "many values" and "many changes"
   pass their limits and the test fails. "Four choices" would stay just below its
   limit.
-- The test runs the four inputs side by side, which takes about 20 s. The values were
-  then the same or up to 4% lower: 512, 404 to 406, 553 to 569 and 149 to 150 MiB.
+- The test runs the inputs side by side, which takes about 20 s. The values of the
+  first four were then the same or up to 4% lower: 512, 404 to 406, 553 to 569 and 149 to 150 MiB.
 - The limits were measured with Node 26 only. The `Dockerfile` uses Node 22, which
   may need its own values. Chrome was not measured either.
 - The time did not change by more than the normal difference between runs.
@@ -114,6 +118,35 @@ Measured 2026-12-28, three runs:
 With the flags of the memory table above, the highest memory is 686 MiB. One of
 the three validation runs was over its budget. The analysis is close to its budget, so
 no test checks this input: a busy machine would fail it.
+
+### A repair with a million assumptions at 10 MB
+
+Measured 2026-12-28 with Node 26.11.1 and installed Chrome (headless, production
+build). The input is `[`, then a million times `1234/*x*/,`, then `1]`. "Words" has
+`None,` and spaces in place of the comments. "Safe" is a million missing commas.
+
+| Step | Comments | Words | Budget |
+| --- | --- | --- | --- |
+| Validation with eligibility (Node, three runs) | 2,345 to 2,398 ms | 2,345 to 2,589 ms | ≤ 5 s |
+| Repair analysis (Node, three runs) | 1,642 to 1,880 ms | 1,799 to 1,910 ms | ≤ 10 s |
+
+The worker used to post one object for each edit and assumption. The page stood
+still while the browser copied them. It now gets lists of numbers that move without a
+copy, and makes the objects itself (`src/lib/packedResponse.ts`). In Chrome, from the
+click on Repair JSON until the dialog is open, one run before and four runs after:
+
+| Input | Message before | Message after | Longest task before | Longest task after | Budget |
+| --- | --- | --- | --- | --- | --- |
+| Comments | 137 MB | 34 MB | 758 ms | 150 to 179 ms | ≤ 250 ms |
+| Words | 148 MB | 38 MB | Not measured | 173 to 205 ms | ≤ 250 ms |
+| Safe | 87 MB | 27 MB | 488 ms | 88 to 100 ms | ≤ 250 ms |
+
+The message holds the repaired text of 7 to 10 MB as well. Going to the last page of
+the assumptions took one task of 123 to 145 ms. `e2e/performance.spec.ts` checks the
+input with comments. While other tests loaded the machine it measured 217 ms.
+
+Over the budget: 900,000 `None,` and then `[1,2,3`, which gives choices, took one page
+task of 284 ms in Chrome (limit 250 ms).
 
 ### Beautify of 10 MB
 

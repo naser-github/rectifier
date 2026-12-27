@@ -10,6 +10,12 @@ export type BrokenJsonCase = {
   readonly enabled: boolean;
 } & (
   | { readonly outcome: "safe"; readonly repaired: string }
+  | {
+      readonly outcome: "likely";
+      readonly repaired: string;
+      /** The text of each one, in order. */
+      readonly assumptions: readonly string[];
+    }
   | { readonly outcome: "manual" }
 );
 
@@ -146,8 +152,10 @@ export const brokenJsonCases: readonly BrokenJsonCase[] = [
     id: 18,
     name: "Python literals",
     input: '{"a":True,"b":None,"c":False}',
-    enabled: false,
-    outcome: "manual",
+    enabled: true,
+    outcome: "likely",
+    repaired: '{"a":true,"b":null,"c":false}',
+    assumptions: ["True", "None", "False"],
   },
   {
     id: 19,
@@ -168,22 +176,28 @@ export const brokenJsonCases: readonly BrokenJsonCase[] = [
     id: 22,
     name: "line comment",
     input: '{"a":1 // hi\n}',
-    enabled: false,
-    outcome: "manual",
+    enabled: true,
+    outcome: "likely",
+    repaired: '{"a":1  \n}',
+    assumptions: ["// hi"],
   },
   {
     id: 23,
     name: "block comment",
     input: '{/* hi */"a":1}',
-    enabled: false,
-    outcome: "manual",
+    enabled: true,
+    outcome: "likely",
+    repaired: '{ "a":1}',
+    assumptions: ["/* hi */"],
   },
   {
     id: 24,
     name: "hash comment",
     input: '{"a":1 # hi\n}',
-    enabled: false,
-    outcome: "manual",
+    enabled: true,
+    outcome: "likely",
+    repaired: '{"a":1  \n}',
+    assumptions: ["# hi"],
   },
   {
     id: 25,

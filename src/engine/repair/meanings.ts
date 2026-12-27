@@ -74,6 +74,10 @@ export const findFirstFix = ({ paths }: State): Fix | null => {
   return node?.fix ?? null;
 };
 
+/** Whether the input has the closer of every container. */
+export const isClosed = ({ addedBraces, addedBrackets, stack }: State): boolean =>
+  addedBraces + addedBrackets + stack.depth === 0;
+
 /** `plain` is the result of `scanPlain` for the same input. */
 export const findMeanings = (
   input: string,
@@ -81,8 +85,7 @@ export const findMeanings = (
   plain: State,
 ): Meanings => {
   // Every container has its closer, so none can be missing anywhere.
-  const isClosed = plain.addedBraces + plain.addedBrackets + plain.stack.depth === 0;
-  if (isClosed) return toMeanings([plain]);
+  if (isClosed(plain)) return toMeanings([plain]);
 
   const grammar = createGrammar(input, lexemes);
   const states = followAll(grammar, lexemes);

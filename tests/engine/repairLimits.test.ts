@@ -149,6 +149,7 @@ describe("repair limits", () => {
     ["wrong commas", "1;"],
     ["wrong quotes", "“a”,"],
     ["comments", "#\n"],
+    ["Python words", "None,"],
   ])(
     "counts %s",
     (_name, item) => {

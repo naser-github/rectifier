@@ -11,6 +11,7 @@ import {
   analyzeJsonRepair,
   classifyRepairEligibility,
 } from "../engine/repair/analyzeJson";
+import { packResponse, type PackedResponse } from "../lib/packedResponse";
 import { convertToCsv, convertToXml, convertToYaml, formatJson } from "./converters";
 import { checkSource, parseDiagnostics } from "./diagnostics";
 import { validateJsonSchema } from "./schema";
@@ -363,7 +364,7 @@ const buildRowsResponse = (
 
 interface DedicatedWorkerLikeGlobal {
   onmessage: ((event: MessageEvent<WorkerRequest>) => void) | null;
-  postMessage: (message: WorkerResponse) => void;
+  postMessage: (message: PackedResponse, transfer: ArrayBuffer[]) => void;
 }
 
 /**
@@ -393,6 +394,7 @@ if (workerGlobal !== null) {
   workerGlobal.onmessage = (event: MessageEvent<WorkerRequest>): void => {
     const step = handleWorkerRequest(workerState, event.data);
     workerState = step.state;
-    workerGlobal.postMessage(step.response);
+    const { message, transfer } = packResponse(step.response);
+    workerGlobal.postMessage(message, transfer);
   };
 }

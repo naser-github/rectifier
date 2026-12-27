@@ -52,7 +52,11 @@ export const tokenizeRepairInput = (input: string): readonly RepairToken[] => [
 ];
 
 /** Reports the place of a comment, and whether it has its end. */
-export type ReportComment = (offset: number, isClosed: boolean) => void;
+export type ReportComment = (
+  startOffset: number,
+  endOffset: number,
+  isClosed: boolean,
+) => void;
 
 /**
  * The same tokens, one at a time. A large input has millions of them, so the
@@ -60,8 +64,8 @@ export type ReportComment = (offset: number, isClosed: boolean) => void;
  *
  * The two lines of a code fence are one unknown token each, with their line break.
  *
- * With `onComment` it reads for the error list, which must understand more than
- * a repair may change: it steps over comments.
+ * With `onComment` it steps over comments. Without it they are unknown characters,
+ * because a safe repair never takes one out.
  */
 export function* iterateRepairTokens(
   input: string,
@@ -119,6 +123,7 @@ export function* iterateRepairTokens(
         const isBlock = input.startsWith("/*", offset);
         onComment(
           offset,
+          end,
           !isBlock || (end - offset >= 4 && input.startsWith("*/", end - 2)),
         );
         offset = end;

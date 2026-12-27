@@ -74,7 +74,7 @@ const isSpace = (char: string): boolean =>
   char === " " || char === "\n" || char === "\r" || char === "\t";
 
 /** What may stand directly after a number or a word. The end of the text too. */
-const isBoundary = (char: string): boolean =>
+export const isBoundary = (char: string): boolean =>
   char === "" ||
   isSpace(char) ||
   char === HARD_SPACE ||
@@ -85,6 +85,22 @@ const isBoundary = (char: string): boolean =>
   char === "'" ||
   char === "/" ||
   char === "#";
+
+export const startsComment = (text: string, at: number): boolean =>
+  text.charAt(at) === "#" || text.startsWith("//", at) || text.startsWith("/*", at);
+
+/** The end of the comment that starts here, or null when nothing ends it. */
+export const endOfComment = (text: string, start: number): number | null => {
+  if (text.startsWith("/*", start)) {
+    const mark = text.indexOf("*/", start + 2);
+    return mark === -1 ? null : mark + 2;
+  }
+  let at = start;
+  while (at < text.length && text.charAt(at) !== "\n" && text.charAt(at) !== "\r") {
+    at += 1;
+  }
+  return at;
+};
 
 /** Gives the next assumption, in the order of the text, or null after the last. */
 export type AssumptionSource = () => AssumedPart | null;
@@ -140,8 +156,8 @@ export const createSourceReader = (
 
   /**
    * The end of a text in curly quotes or backticks. The first of its own quotes
-   * must close it, on the same line, with a space, structure or the end behind
-   * it. In any other case the end is not certain.
+   * must close it, on the same line, with a space, structure, a comment or the end
+   * behind it. In any other case the end is not certain.
    */
   const endOfMarkedText = (start: number, closing: string): number | null => {
     const opening = text.charAt(start);
@@ -157,23 +173,11 @@ export const createSourceReader = (
         after === HARD_SPACE ||
         isStructureChar(after) ||
         after === ";" ||
-        after === "=";
+        after === "=" ||
+        startsComment(text, at + 1);
       return char === closing && isEnd ? at + 1 : null;
     }
     return null;
-  };
-
-  /** The end of a comment, or null when nothing ends it. */
-  const endOfComment = (start: number): number | null => {
-    if (text.startsWith("/*", start)) {
-      const mark = text.indexOf("*/", start + 2);
-      return mark === -1 ? null : mark + 2;
-    }
-    let at = start;
-    while (at < text.length && text.charAt(at) !== "\n" && text.charAt(at) !== "\r") {
-      at += 1;
-    }
-    return at;
   };
 
   const endOfBroken = (start: number): number => {
@@ -220,8 +224,8 @@ export const createSourceReader = (
       const end = endOfMarkedText(start, closing);
       return piece("string", start, end, endOfBroken(start));
     }
-    if (char === "#" || text.startsWith("//", start) || text.startsWith("/*", start)) {
-      return piece("comment", start, endOfComment(start));
+    if (startsComment(text, start)) {
+      return piece("comment", start, endOfComment(text, start));
     }
     if (char === "-" || (char >= "0" && char <= "9")) {
       return piece("number", start, endOfNumber(start), endOfBroken(start));
@@ -349,7 +353,12 @@ export const createOriginalReader = (
     if (jsonNumberOf(source) !== null) return { ...piece, kind: "loose-number" };
 
     let after = piece.endOffset;
-    while (isSpace(text.charAt(after)) || text.charAt(after) === HARD_SPACE) after += 1;
+    for (;;) {
+      if (isSpace(text.charAt(after)) || text.charAt(after) === HARD_SPACE) after += 1;
+      else if (startsComment(text, after))
+        after = endOfComment(text, after) ?? text.length;
+      else break;
+    }
     const hasColon = text.charAt(after) === ":" || text.charAt(after) === "=";
     return hasColon && isName(source) ? { ...piece, kind: "bare-name" } : piece;
   };

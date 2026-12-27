@@ -12,7 +12,7 @@ import type { Fix, ScanRuleId } from "./grammar";
 import type { Lexeme, LexemeList } from "./lexemes";
 import { toJsonNumber } from "./looseForms";
 import type { PlainStop } from "./meanings";
-import { findFirstFix, findMeanings, scanPlain } from "./meanings";
+import { findFirstFix, findMeanings, isClosed, scanPlain } from "./meanings";
 import { readLexemes } from "./scan";
 import { readText } from "./textChanges";
 import type { RepairToken } from "./tokenizer";
@@ -206,14 +206,19 @@ const localRepairs = (input: string, lexemes: LexemeList): LocalRepairs => {
 
 /**
  * Says whether a supported rule may apply, without building any candidate. It
- * answers yes for every input that the full search can repair.
+ * answers yes for every input that the full search can repair. A repair that adds a
+ * closer or a whole container only counts with `canAddClosers`.
  */
-export const findRepairRule = (input: string): SyntaxRepairRuleId | null => {
+export const findRepairRule = (
+  input: string,
+  canAddClosers = true,
+): SyntaxRepairRuleId | null => {
   const lexemes = readLexemes(input, iterateRepairTokens(input));
   if (lexemes === null) return null;
-  if (isUnstructuredPair(lexemes)) return "missing-colon";
+  if (isUnstructuredPair(lexemes)) return canAddClosers ? "missing-colon" : null;
 
   const scan = scanPlain(input, lexemes);
+  if (!canAddClosers && !(scan.isFollowed && isClosed(scan.state))) return null;
   if (!scan.isFollowed) {
     if (isAdjacentLastValue(lexemes, scan)) return "missing-comma";
     return isLoneName(lexemes, scan) ? "single-quote-delimiters" : null;

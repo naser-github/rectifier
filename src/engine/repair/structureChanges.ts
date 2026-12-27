@@ -9,13 +9,14 @@
 import type {
   FormChangeKind,
   OuterChangeKind,
+  RepairAssumptionKind,
   StructureChangeKind,
   SyntaxEdit,
   SyntaxEditKind,
   TextChangeKind,
 } from "../../domain/repair";
 import { isScalar } from "./editChecks";
-import type { SourcePiece } from "./sourceReader";
+import type { AssumptionSource, SourcePiece } from "./sourceReader";
 import { createOriginalReader } from "./sourceReader";
 
 type ExpectedEdit = Pick<SyntaxEdit, "endOffset" | "replacement" | "startOffset">;
@@ -34,8 +35,8 @@ interface Outline {
 
 const LAST_PIECES = 4;
 
-const readOutline = (text: string): Outline => {
-  const readPiece = createOriginalReader(text);
+const readOutline = (text: string, readAssumption?: AssumptionSource): Outline => {
+  const readPiece = createOriginalReader(text, readAssumption);
   const last: SourcePiece[] = [];
   let first: SourcePiece | undefined;
   let count = 0;
@@ -135,7 +136,7 @@ const EXPECTED_EDITS: Readonly<
 
 /** They change no structure, so they may stand beside a structure change. */
 const COMPANIONS: ReadonlySet<SyntaxEditKind> = new Set<
-  FormChangeKind | OuterChangeKind | TextChangeKind
+  FormChangeKind | OuterChangeKind | RepairAssumptionKind | TextChangeKind
 >([
   "byte-order-mark",
   "code-fence",
@@ -144,6 +145,7 @@ const COMPANIONS: ReadonlySet<SyntaxEditKind> = new Set<
   "non-breaking-space",
   "number-form",
   "other-quote-delimiters",
+  "python-word",
   "single-quote-delimiters",
   "unescaped-double-quote",
   "unquoted-name",
@@ -165,12 +167,13 @@ export const isStructureEdit = ({ kinds }: SyntaxEdit): boolean =>
 export const hasOnlyListedStructure = (
   originalText: string,
   edits: readonly SyntaxEdit[],
+  readAssumption?: AssumptionSource,
 ): boolean => {
   const structureEdits = edits.filter(isStructureEdit);
   const kind = structureEdits[0]?.kinds[0];
   if (!isStructureChangeKind(kind)) return true;
 
-  const expected = EXPECTED_EDITS[kind](readOutline(originalText));
+  const expected = EXPECTED_EDITS[kind](readOutline(originalText, readAssumption));
 
   return (
     expected !== null &&

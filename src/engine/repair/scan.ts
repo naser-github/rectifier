@@ -12,6 +12,7 @@ import {
   isBareName,
   isNumberForm,
   NON_BREAKING_SPACE,
+  PYTHON_WORDS,
 } from "./looseForms";
 import { isLineBreak, isQuoteMark } from "./textBounds";
 import { mayBeSeveralTexts, readText } from "./textChanges";
@@ -118,6 +119,7 @@ export function readLexemes(
         !last.isString &&
         last.problem !== undefined &&
         last.problem !== "number-form" &&
+        last.problem !== "python-word" &&
         !isWordOpen;
       if (kind !== null && !isPartOfWord) {
         const { endOffset, startOffset } = token;
@@ -300,7 +302,6 @@ const isRunOver = (input: string, content: string, end: number | null): boolean 
   );
 };
 
-const PYTHON_WORDS = new Set(["True", "False", "None"]);
 const MISSING_WORDS = new Set(["undefined", "NaN", "Infinity", "-Infinity"]);
 
 const wordProblem = (kind: "invalid" | "unknown", source: string): LexemeProblem => {

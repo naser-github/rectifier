@@ -10,8 +10,10 @@ import type {
 } from "../../domain/repair";
 import { isStrictJson } from "../json/strictJson";
 import { applySyntaxEdits } from "./applyCandidate";
+import type { LikelyReading } from "./likelyReadings";
 import { findLikelyReadings } from "./likelyReadings";
 import { findRepairLimitBreach, MAX_REPAIR_CHANGES } from "./limits";
+import { findCodeFence } from "./looseForms";
 import type { SyntaxRepairCandidate } from "./rules";
 import { findRepairRule, searchSyntaxRepairs } from "./rules";
 
@@ -22,52 +24,70 @@ export interface LikelyRepair extends Pick<
   readonly assumptions: readonly RepairAssumption[];
 }
 
+/** The input as the reading assumes it, or null when that cannot be repaired. */
+const applyReading = (input: string, { edits }: LikelyReading): string | null => {
+  if (edits.length > MAX_REPAIR_CHANGES) return null;
+  const assumedText = applySyntaxEdits(input, edits);
+  // Without the comment around them, lines of Markdown would look like a fence.
+  const isNewFence =
+    findCodeFence(input).openStart < 0 && findCodeFence(assumedText).openStart >= 0;
+  return isNewFence ? null : assumedText;
+};
+
+/** A comment may hide a closer, so none is added beside one. */
+const canAddClosers = ({ assumptions }: LikelyReading): boolean =>
+  !assumptions.some(({ kind }) => kind === "comment");
+
+const addsCloser = ({ replacement }: SyntaxEdit): boolean =>
+  replacement.includes("}") || replacement.includes("]");
+
 /**
  * One entry for each meaning. Null is a meaning that cannot be offered. It still
  * counts, because no other meaning is the only one then.
  */
 export const searchLikelyRepairs = (input: string): readonly (LikelyRepair | null)[] =>
-  findLikelyReadings(input).flatMap(
-    ({ assumptions, edits, label }): readonly (LikelyRepair | null)[] => {
-      if (edits.length > MAX_REPAIR_CHANGES) return [null];
-      const assumedText = applySyntaxEdits(input, edits);
-      if (isStrictJson(assumedText)) return [{ assumptions, edits, summary: label }];
-      if (findRepairLimitBreach(assumedText) !== null) return [null];
+  findLikelyReadings(input).flatMap((reading): readonly (LikelyRepair | null)[] => {
+    const { assumptions, edits, label } = reading;
+    const assumedText = applyReading(input, reading);
+    if (assumedText === null) return [null];
+    if (isStrictJson(assumedText)) return [{ assumptions, edits, summary: label }];
+    if (findRepairLimitBreach(assumedText) !== null) return [null];
 
-      const search = searchSyntaxRepairs(assumedText, undefined, {
-        input,
-        offsetOf: (offset) => toOriginalOffset(edits, offset),
-      });
-      if (search.kind !== "found") return search.kind === "none" ? [] : [null];
+    const search = searchSyntaxRepairs(assumedText, undefined, {
+      input,
+      offsetOf: (offset) => toOriginalOffset(edits, offset),
+    });
+    if (search.kind !== "found") return search.kind === "none" ? [] : [null];
 
-      const move = createMover(search.candidates[0]?.edits ?? []);
-      return search.candidates.map((repair) => {
-        const joined = joinEdits(edits, repair.edits, move);
-        return joined === null || joined.length > MAX_REPAIR_CHANGES
-          ? null
-          : {
-              assumptions,
-              edits: joined,
-              summary:
-                search.candidates.length > 1 ? `${label}. ${repair.summary}` : label,
-              ...(repair.warning !== undefined && { warning: repair.warning }),
-            };
-      });
-    },
-  );
+    const mayAddClosers = canAddClosers(reading);
+    const move = createMover(search.candidates[0]?.edits ?? []);
+    return search.candidates.map((repair) => {
+      if (!mayAddClosers && repair.edits.some(addsCloser)) return null;
+      const joined = joinEdits(edits, repair.edits, move);
+      return joined === null || joined.length > MAX_REPAIR_CHANGES
+        ? null
+        : {
+            assumptions,
+            edits: joined,
+            summary:
+              search.candidates.length > 1 ? `${label}. ${repair.summary}` : label,
+            ...(repair.warning !== undefined && { warning: repair.warning }),
+          };
+    });
+  });
 
 /** Says whether a likely rule may apply, without building any candidate. */
 export const findLikelyRule = (input: string): RepairAssumptionKind | null => {
-  const reading = findLikelyReadings(input).find(({ edits }) => {
-    if (edits.length > MAX_REPAIR_CHANGES) return false;
-    const assumedText = applySyntaxEdits(input, edits);
+  const found = findLikelyReadings(input).find((reading) => {
+    const assumedText = applyReading(input, reading);
     return (
-      isStrictJson(assumedText) ||
-      (findRepairLimitBreach(assumedText) === null &&
-        findRepairRule(assumedText) !== null)
+      assumedText !== null &&
+      (isStrictJson(assumedText) ||
+        (findRepairLimitBreach(assumedText) === null &&
+          findRepairRule(assumedText, canAddClosers(reading)) !== null))
     );
   });
-  return reading?.assumptions[0]?.kind ?? null;
+  return found?.assumptions[0]?.kind ?? null;
 };
 
 const toOriginalOffset = (assumed: readonly SyntaxEdit[], offset: number): number => {

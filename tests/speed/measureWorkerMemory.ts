@@ -7,6 +7,7 @@ import {
   createInitialWorkerState,
   handleWorkerRequest,
 } from "../../src/worker/json.worker";
+import { packResponse } from "../../src/lib/packedResponse";
 import { MEMORY_INPUTS, type MemoryInputName } from "../fixtures/memoryInputs";
 
 const highestMemory = (): number => Math.round(process.resourceUsage().maxRSS / 1024);
@@ -27,7 +28,12 @@ const { response } = handleWorkerRequest(state, {
   kind: "analyze-repair",
   revision: 1,
 });
+const { message, transfer } = packResponse(response);
 const outcome =
   response.kind === "repair-analysis-complete" ? response.analysis.kind : response.kind;
 
-console.log(JSON.stringify({ analysis: highestMemory(), outcome, validation }));
+const analysis = highestMemory();
+// The message is still in use here, as when the worker posts it.
+if (message.id !== response.id || transfer.length > 100) throw new Error("message");
+
+console.log(JSON.stringify({ analysis, outcome, validation }));

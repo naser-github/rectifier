@@ -122,6 +122,27 @@ describe("words of other languages", () => {
     expect(certain(`{\n"a": ${word}}`)).toEqual([[message, 2, 6]]);
   });
 
+  it("names a word in the wrong place once", () => {
+    for (const text of ['{"a":1, True}', '["a"True]', "{True}"]) {
+      const words = parseDiagnostics(text).filter(
+        (error) => error.message === "JSON writes this as true.",
+      );
+      expect(words).toHaveLength(1);
+      expect(words[0]).toMatchObject({
+        reliability: "confirmed",
+        repairState: "manual",
+      });
+    }
+  });
+
+  it("names a missing comma beside a word", () => {
+    expect(certain("[True None]")).toEqual([
+      ["JSON writes this as true.", 1, 2],
+      ["Missing comma at line 1.", 1, 7],
+      ["JSON writes this as null.", 1, 7],
+    ]);
+  });
+
   it.each(["TRUE", "Truely", "None@", "undefined\u00a0"])(
     "does not know the word %j",
     (word) => {
