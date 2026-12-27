@@ -94,6 +94,26 @@ export const isSameText = (
   }
 };
 
+/** Whether two strict JSON texts hold the same data in the same structure. */
+export const isSameDocument = (firstText: string, secondText: string): boolean => {
+  const readFirst = createSourceReader(firstText);
+  const readSecond = createSourceReader(secondText);
+
+  for (;;) {
+    const first = readFirst();
+    const second = readSecond();
+    if (first === null || second === null) return first === second;
+    const isSame =
+      first.kind === "string"
+        ? isSameText(firstText, first, secondText, second)
+        : isSameData(
+            fingerprintPiece(firstText, first),
+            fingerprintPiece(secondText, second),
+          );
+    if (!isSame) return false;
+  }
+};
+
 export const createDataFingerprint = (input: string): DataFingerprint => {
   const readPiece = createSourceReader(input);
   const tokens: DataFingerprintToken[] = [];

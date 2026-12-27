@@ -185,6 +185,7 @@ describe("ErrorTray — explanation and repair status", () => {
           }),
           makeDiagnostic({ message: "Not a number.", repairState: "manual" }),
           makeDiagnostic({ message: "Trailing comma.", repairState: "eligible" }),
+          makeDiagnostic({ message: "Python word.", repairState: "likely" }),
         ]}
         onFocusLocation={vi.fn()}
       />,
@@ -194,6 +195,7 @@ describe("ErrorTray — explanation and repair status", () => {
     expect(rows[0]).toHaveAccessibleDescription(/need a comma.*Repair cannot run/i);
     expect(rows[1]).toHaveTextContent("Fix this by hand.");
     expect(rows[2]).toHaveTextContent("Repair may fix this.");
+    expect(rows[3]).toHaveTextContent("Repair can suggest a fix. Check it carefully.");
   });
 });
 

@@ -7,6 +7,8 @@
  * "broken", and no repair may hold or touch a broken piece. `createOriginalReader`
  * also knows the few forms that a repair may write in another way.
  */
+import type { RepairAssumption } from "../../domain/repair";
+
 export type StructureChar = "{" | "}" | "[" | "]" | ":" | ",";
 
 export type SourcePieceKind =
@@ -26,7 +28,18 @@ export type SourcePieceKind =
   /** `.5`, `-.5` or `+1`. Only in an original text. */
   | "loose-number";
 
+/** What a declared assumption makes of its range. */
+export interface AssumedPart {
+  readonly assumption: RepairAssumption;
+  /** The piece that the range stands for. Null when it is only a space. */
+  readonly kind: "literal" | "number" | "string" | null;
+  /** All that a repair must write in place of the range. */
+  readonly written: string;
+}
+
 export interface SourcePiece {
+  /** Only when a declared assumption reads this piece. */
+  readonly assumed?: AssumedPart;
   readonly kind: SourcePieceKind;
   readonly startOffset: number;
   readonly endOffset: number;
@@ -73,8 +86,20 @@ const isBoundary = (char: string): boolean =>
   char === "/" ||
   char === "#";
 
-export const createSourceReader = (text: string): SourceReader => {
+/** Gives the next assumption, in the order of the text, or null after the last. */
+export type AssumptionSource = () => AssumedPart | null;
+
+/**
+ * Where a piece starts at the start of an assumption, the assumption says what
+ * stands there. One that starts anywhere else, as in the middle of a text, is
+ * never read.
+ */
+export const createSourceReader = (
+  text: string,
+  readAssumption: AssumptionSource = () => null,
+): SourceReader => {
   let position = 0;
+  let assumed = readAssumption();
 
   const skipDigits = (from: number): number => {
     let at = from;
@@ -170,6 +195,16 @@ export const createSourceReader = (text: string): SourceReader => {
 
   return () => {
     while (isSpace(text.charAt(position))) position += 1;
+    while (assumed?.assumption.startOffset === position) {
+      const part = assumed;
+      const { endOffset, startOffset } = part.assumption;
+      position = endOffset;
+      assumed = readAssumption();
+      if (part.kind !== null) {
+        return { assumed: part, endOffset, kind: part.kind, startOffset };
+      }
+      while (isSpace(text.charAt(position))) position += 1;
+    }
     if (position >= text.length) return null;
 
     const start = position;
@@ -291,8 +326,11 @@ export const jsonNumberOf = (source: string): string | null => {
  * data. Those are no strict JSON, so an edit must cover each of them, and the
  * caller checks each edit.
  */
-export const createOriginalReader = (text: string): SourceReader => {
-  const readPiece = createSourceReader(text);
+export const createOriginalReader = (
+  text: string,
+  readAssumption?: AssumptionSource,
+): SourceReader => {
+  const readPiece = createSourceReader(text, readAssumption);
   const fenceLines = findFenceLines(text) ?? [];
 
   const isOutside = ({ endOffset, startOffset }: SourcePiece): boolean => {

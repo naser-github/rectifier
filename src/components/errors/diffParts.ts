@@ -8,6 +8,8 @@ import { isLineBreakEnd } from "../../lib/position";
 export interface DiffSegment {
   readonly kind: "text" | "del" | "ins" | "insert-here" | "removed-here";
   readonly text: string;
+  /** It belongs to the place that the user asked for. */
+  readonly isFocused?: true;
 }
 
 export type DiffPart =
@@ -77,12 +79,20 @@ const countBreaks = (text: string, from: number, to: number): number => {
   return count;
 };
 
-const gapLabel = (text: string, from: number, to: number): string => {
+const gapLabel = (
+  text: string,
+  from: number,
+  to: number,
+  hiddenChanges = 0,
+): string => {
   let lines = countBreaks(text, from, to);
   // The last line of the document has no break of its own.
   if (lines > 0 && to === text.length && !isLineBreakEnd(text, to - 1)) lines += 1;
   const [count, unit] = lines > 0 ? [lines, "line"] : [to - from, "character"];
-  return `… ${String(count)} ${unit}${count === 1 ? "" : "s"} unchanged …`;
+  const size = `${String(count)} ${unit}${count === 1 ? "" : "s"}`;
+  return hiddenChanges === 0
+    ? `… ${size} unchanged …`
+    : `… ${size} with ${String(hiddenChanges)} more change${hiddenChanges === 1 ? "" : "s"} …`;
 };
 
 const SHOWN_SPACES: Readonly<Record<string, string>> = {
@@ -91,6 +101,16 @@ const SHOWN_SPACES: Readonly<Record<string, string>> = {
   "\u00a0": "⍽",
   "\ufeff": "[BOM]",
 };
+
+/**
+ * A symbol for one of these says little in a sentence. A map, because the texts
+ * come from the user, and an object also finds `constructor`.
+ */
+export const CHARACTER_NAMES: ReadonlyMap<string, string> = new Map([
+  [" ", "a space"],
+  ["\u00a0", "a non-breaking space"],
+  ["\ufeff", "a byte order mark"],
+]);
 
 /** Makes changed spaces, tabs, line breaks and invisible marks visible. */
 export const showWhitespace = (text: string): string =>
@@ -102,7 +122,14 @@ interface Range {
   readonly edits: SyntaxEdit[];
 }
 
-const buildChange = (input: string, range: Range, limit: number): DiffPart => {
+type IsFocused = (edit: SyntaxEdit) => boolean;
+
+const buildChange = (
+  input: string,
+  range: Range,
+  limit: number,
+  isFocused: IsFocused,
+): DiffPart => {
   const original: DiffSegment[] = [];
   const result: DiffSegment[] = [];
   // Only a single huge change can reach this; context is bounded already.
@@ -122,16 +149,17 @@ const buildChange = (input: string, range: Range, limit: number): DiffPart => {
   let cursor = range.start;
   for (const edit of range.edits) {
     keep(cursor, edit.startOffset);
+    const focus = isFocused(edit) ? ({ isFocused: true } as const) : {};
     if (edit.endOffset > edit.startOffset) {
       const removed = input.slice(edit.startOffset, edit.endOffset);
-      original.push({ kind: "del", text: changed(removed) });
+      original.push({ kind: "del", text: changed(removed), ...focus });
     } else {
-      original.push({ kind: "insert-here", text: "" });
+      original.push({ kind: "insert-here", text: "", ...focus });
     }
     result.push(
       edit.replacement === ""
-        ? { kind: "removed-here", text: "" }
-        : { kind: "ins", text: changed(edit.replacement) },
+        ? { kind: "removed-here", text: "", ...focus }
+        : { kind: "ins", text: changed(edit.replacement), ...focus },
     );
     cursor = edit.endOffset;
   }
@@ -140,18 +168,23 @@ const buildChange = (input: string, range: Range, limit: number): DiffPart => {
   return { kind: "change", original, result };
 };
 
-export const buildDiff = (
+/** The changes from this index on that fit in one pane, with their context. */
+const chooseRanges = (
   input: string,
-  edits: readonly SyntaxEdit[],
-  limits: DiffLimits = PANE_LIMITS,
-): Diff => {
-  const sorted = sortEdits(edits);
+  sorted: readonly SyntaxEdit[],
+  from: number,
+  limits: DiffLimits,
+): { readonly ranges: readonly Range[]; readonly end: number } => {
   const ranges: Range[] = [];
   let cost = 0;
-  let shown = 0;
+  let next = from;
 
-  for (const edit of sorted) {
-    const start = contextStart(input, edit.startOffset, limits);
+  for (let edit = sorted[next]; edit !== undefined; edit = sorted[next]) {
+    const start = Math.max(
+      contextStart(input, edit.startOffset, limits),
+      // Context must not show a hidden change as if it were unchanged.
+      ranges.length === 0 ? (sorted[from - 1]?.endOffset ?? 0) : 0,
+    );
     const end = contextEnd(input, edit.endOffset, limits);
     const last = ranges.at(-1);
     const isMerged = last !== undefined && start <= last.end;
@@ -162,7 +195,7 @@ export const buildDiff = (
     // The first change is always shown.
     if (last !== undefined && cost + added > limits.pane) break;
     cost += added;
-    shown += 1;
+    next += 1;
     if (isMerged) {
       last.end = Math.max(last.end, end);
       last.edits.push(edit);
@@ -171,25 +204,46 @@ export const buildDiff = (
     }
   }
 
-  // Context must not show a hidden change as if it were unchanged.
-  const hidden = sorted[shown];
   const final = ranges.at(-1);
+  const hidden = sorted[next];
   if (hidden !== undefined && final !== undefined) {
     final.end = Math.min(final.end, hidden.startOffset);
+  }
+  return { end: next, ranges };
+};
+
+/**
+ * With `isFocused` the first focused change is always shown. When there is no
+ * room for it behind the first changes, the diff starts there.
+ */
+export const buildDiff = (
+  input: string,
+  edits: readonly SyntaxEdit[],
+  limits: DiffLimits = PANE_LIMITS,
+  isFocused: IsFocused = () => false,
+): Diff => {
+  const sorted = sortEdits(edits);
+  const focus = sorted.findIndex(isFocused);
+  let first = 0;
+  let { end, ranges } = chooseRanges(input, sorted, first, limits);
+  if (focus >= end) {
+    first = focus;
+    ({ end, ranges } = chooseRanges(input, sorted, first, limits));
   }
 
   const parts: DiffPart[] = [];
   let cursor = 0;
   for (const range of ranges) {
-    if (range.start > cursor) {
-      parts.push({ kind: "gap", label: gapLabel(input, cursor, range.start) });
+    const hidden = cursor === 0 ? first : 0;
+    if (range.start > cursor || hidden > 0) {
+      parts.push({ kind: "gap", label: gapLabel(input, cursor, range.start, hidden) });
     }
-    parts.push(buildChange(input, range, Math.floor(limits.pane / 4)));
+    parts.push(buildChange(input, range, Math.floor(limits.pane / 4), isFocused));
     cursor = range.end;
   }
-  if (hidden === undefined && cursor < input.length) {
+  if (end === sorted.length && cursor < input.length) {
     parts.push({ kind: "gap", label: gapLabel(input, cursor, input.length) });
   }
 
-  return { parts, hiddenChanges: sorted.length - shown };
+  return { parts, hiddenChanges: sorted.length - (end - first) };
 };

@@ -130,7 +130,9 @@ function OpenDialog({
             className="size-10 shrink-0"
           />
         </div>
-        <div className="min-h-0 flex-1 overflow-y-auto px-4 py-4">{children}</div>
+        <div data-dialog-body="" className="min-h-0 flex-1 overflow-y-auto px-4 py-4">
+          {children}
+        </div>
         {actions !== undefined && (
           <div className="flex flex-wrap items-center justify-end gap-2 border-t border-line px-4 py-3 [&_button]:min-h-10">
             {actions}

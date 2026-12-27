@@ -21,8 +21,8 @@ import {
   type DiagnosticRepairState,
   type SourcePosition,
 } from "../../domain/diagnostics";
-import { Button } from "../ui/Button";
-import { DisabledReason } from "../ui/DisabledReason";
+import { pageAt } from "../../lib/paging";
+import { PageButtons } from "../ui/PageButtons";
 
 export interface ErrorTrayProps {
   /** Diagnostics to display — caller should pass only confirmed ones, but the
@@ -32,12 +32,11 @@ export interface ErrorTrayProps {
   readonly onFocusLocation: (position: SourcePosition) => void;
 }
 
-const PAGE_SIZE = 100;
-
 // Without the words "Repair JSON": only the action button may carry its name.
 const REPAIR_STATUS: Readonly<Record<DiagnosticRepairState, string | null>> = {
   blocked: "Repair cannot run until the errors marked “Fix this by hand” are fixed.",
   eligible: "Repair may fix this. You review the change first.",
+  likely: "Repair can suggest a fix. Check it carefully.",
   manual: "Fix this by hand.",
   "not-applicable": null,
 };
@@ -54,17 +53,8 @@ export function ErrorTray({
     return null;
   }
 
-  // Only one page is in the document, however many errors there are.
-  const lastPage = Math.ceil(confirmed.length / PAGE_SIZE) - 1;
-  const shownPage = Math.min(page, lastPage);
-  const first = shownPage * PAGE_SIZE;
-  const rows = confirmed.slice(first, first + PAGE_SIZE);
-  const pageButtons = [
-    { label: "First errors", text: "First", target: 0 },
-    { label: "Previous errors", text: "Previous", target: shownPage - 1 },
-    { label: "Next errors", text: "Next", target: shownPage + 1 },
-    { label: "Last errors", text: "Last", target: lastPage },
-  ];
+  const shown = pageAt(confirmed.length, page);
+  const rows = confirmed.slice(shown.start, shown.end);
 
   return (
     <div className="flex flex-col gap-1">
@@ -73,49 +63,21 @@ export function ErrorTray({
           Only the first {MAX_DIAGNOSTICS.toLocaleString("en-US")} errors are listed.
         </p>
       )}
-      {lastPage > 0 && (
-        <nav
-          aria-label="Error pages"
-          className="flex flex-wrap items-center gap-2 text-xs"
-        >
-          <span aria-live="polite">
-            {first + 1}–{first + rows.length} of {confirmed.length}
-          </span>
-          {pageButtons.map(({ label, text, target }) => {
-            const reason =
-              target < shownPage || target === 0
-                ? shownPage === 0
-                  ? "Already on the first page."
-                  : ""
-                : shownPage === lastPage
-                  ? "Already on the last page."
-                  : "";
-            return (
-              <DisabledReason key={label} reason={reason}>
-                <Button
-                  aria-label={label}
-                  className="min-h-10 px-2 py-0.5 text-xs lg:min-h-8"
-                  disabled={reason !== ""}
-                  onClick={() => {
-                    setPage(target);
-                  }}
-                >
-                  {text}
-                </Button>
-              </DisabledReason>
-            );
-          })}
-        </nav>
-      )}
+      <PageButtons
+        count={confirmed.length}
+        item="error"
+        page={shown}
+        onSelect={setPage}
+      />
       <ul
         // A new page starts at its top.
-        key={shownPage}
+        key={shown.index}
         role="list"
         className="flex max-h-40 flex-col gap-1 overflow-y-auto p-1"
         aria-label="Validation errors"
       >
         {rows.map((d, index) => {
-          const rowId = `${listId}-${String(first + index)}`;
+          const rowId = `${listId}-${String(shown.start + index)}`;
           const status = REPAIR_STATUS[d.repairState];
           return (
             <li key={`${d.code}-${String(d.position.offset)}-${String(index)}`}>

@@ -8,18 +8,26 @@
  * kind has one check here that says where it may stand and what it may write.
  * What has no check is rejected.
  *
+ * A likely repair also declares its assumptions. Each has one check in
+ * `assumptionChecks.ts`, which says what must be written in its range. An edit of
+ * such a kind outside a declared range is rejected, and so is an assumption that
+ * changes nothing.
+ *
  * To add a kind: add it to `SyntaxEditKind`, then its check to `editChecks.ts`,
  * or to the closed list in `structureChanges.ts` when it adds a container. Add
  * its forged repairs to `repairVerifier.test.ts`.
  */
 import type {
+  RepairAssumption,
   RepairVerificationResult,
   SyntaxEdit,
   SyntaxEditKind,
 } from "../../domain/repair";
+import { ASSUMPTION_CHECKS } from "./assumptionChecks";
 import type { Place } from "./editChecks";
 import {
   areClearNeighbours,
+  hasKindInside,
   INSERTIONS,
   isFormChange,
   isOuterChange,
@@ -27,7 +35,12 @@ import {
   isTextRewrite,
 } from "./editChecks";
 import { fingerprintPiece, isSameData, isSameText } from "./fingerprint";
-import type { SourcePiece, SourcePieceKind } from "./sourceReader";
+import type {
+  AssumedPart,
+  AssumptionSource,
+  SourcePiece,
+  SourcePieceKind,
+} from "./sourceReader";
 import {
   createOriginalReader,
   createSourceReader,
@@ -36,6 +49,7 @@ import {
 import { hasOnlyListedStructure, isStructureEdit } from "./structureChanges";
 
 type Rejection =
+  | "assumption-does-not-fit"
   | "candidate-is-not-strict-json"
   | "data-fingerprint-changed"
   | "edit-does-not-fit-its-kind"
@@ -46,6 +60,8 @@ type Rejection =
 /** What an accepted repair keeps. */
 type Preservation = "exact-source" | "same-meaning";
 
+const NO_ASSUMPTIONS: readonly RepairAssumption[] = [];
+
 type Verdict = { readonly keeps: Preservation } | { readonly rejection: Rejection };
 
 const reject = (rejection: Rejection): Verdict => ({ rejection });
@@ -54,18 +70,23 @@ export const verifyRepairCandidate = (
   originalText: string,
   repairedText: string,
   edits: readonly SyntaxEdit[],
+  assumptions: readonly RepairAssumption[] = NO_ASSUMPTIONS,
 ): RepairVerificationResult => {
-  const verdict = judge(originalText, repairedText, edits);
+  const verdict = judge(originalText, repairedText, edits, assumptions);
 
-  return "keeps" in verdict
-    ? { dataPreserved: true, preservation: verdict.keeps, result: "verified" }
-    : { dataPreserved: false, reason: verdict.rejection, result: "rejected" };
+  if ("rejection" in verdict) {
+    return { dataPreserved: false, reason: verdict.rejection, result: "rejected" };
+  }
+  return assumptions.length > 0
+    ? { dataPreserved: false, preservation: "with-assumptions", result: "verified" }
+    : { dataPreserved: true, preservation: verdict.keeps, result: "verified" };
 };
 
 const judge = (
   originalText: string,
   repairedText: string,
   edits: readonly SyntaxEdit[],
+  assumptions: readonly RepairAssumption[],
 ): Verdict => {
   if (!isReplay(originalText, repairedText, edits)) {
     return reject("edits-do-not-match-candidate");
@@ -74,7 +95,7 @@ const judge = (
   if (!hasOnlyListedStructure(originalText, edits)) {
     return reject("structure-change-is-not-listed");
   }
-  return comparePieces(originalText, repairedText, edits);
+  return comparePieces(originalText, repairedText, edits, assumptions);
 };
 
 /**
@@ -213,6 +234,9 @@ const createRepairedReader = (originalText: string, repairedText: string) => {
       const kept = take(kind, startOffset + shift, endOffset + shift + growth);
       return kept !== null && isSameText(originalText, piece, repairedText, kept);
     },
+    /** Reads the piece that an assumption stands for. */
+    takeAssumed: (kind: SourcePieceKind, startOffset: number, length: number) =>
+      take(kind, startOffset, startOffset + length) !== null,
     /** Reads the text or number that a bare name or a loose number became. */
     takeForm: ({ kind, startOffset }: SourcePiece, shift: number, length: number) =>
       take(
@@ -233,12 +257,91 @@ const createRepairedReader = (originalText: string, repairedText: string) => {
 const isQuoteKind = (kind: SyntaxEditKind | undefined): boolean =>
   kind === "single-quote-delimiters" || kind === "other-quote-delimiters";
 
+const isOwnEdit = ({ kinds }: SyntaxEdit, { assumption }: AssumedPart): boolean =>
+  kinds.length === 1 && kinds[0] === assumption.kind;
+
+/**
+ * Gives the declared assumptions to the reader, and keeps those that are only a
+ * space, because they are no piece. It ends at the first one that does not fit.
+ */
+const createAssumptions = (
+  originalText: string,
+  assumptions: readonly RepairAssumption[],
+) => {
+  let spaces: AssumedPart[] = [];
+  let spaceIndex = 0;
+  let index = 0;
+  let end = 0;
+  let used = 0;
+
+  const read: AssumptionSource = () => {
+    const assumption = assumptions[index];
+    if (assumption === undefined) return null;
+    const { endOffset, kind, startOffset } = assumption;
+    if (startOffset < end || endOffset <= startOffset) return null;
+    if (endOffset > originalText.length) return null;
+    const part = ASSUMPTION_CHECKS[kind]?.(originalText, { endOffset, startOffset });
+    if (part === null || part === undefined) return null;
+
+    index += 1;
+    end = endOffset;
+    const assumed = { ...part, assumption };
+    if (part.kind === null) spaces.push(assumed);
+    return assumed;
+  };
+
+  return {
+    areAllUsed: () => used === assumptions.length,
+    read,
+    /** Whether this edit is exactly the next assumed space. */
+    takeSpace(edit: SyntaxEdit): boolean {
+      const space = spaces[spaceIndex];
+      if (
+        space === undefined ||
+        !isOwnEdit(edit, space) ||
+        edit.startOffset !== space.assumption.startOffset ||
+        edit.endOffset !== space.assumption.endOffset ||
+        edit.replacement !== space.written
+      ) {
+        return false;
+      }
+      used += 1;
+      spaceIndex += 1;
+      if (spaceIndex === spaces.length) {
+        spaces = [];
+        spaceIndex = 0;
+      }
+      return true;
+    },
+    /** Whether these edits write exactly what the assumption means. */
+    takePiece(part: AssumedPart, inside: readonly SyntaxEdit[]): boolean {
+      const { endOffset, startOffset } = part.assumption;
+      let written = "";
+      let at = startOffset;
+      for (const edit of inside) {
+        written += originalText.slice(at, edit.startOffset) + edit.replacement;
+        at = edit.endOffset;
+      }
+      written += originalText.slice(at, endOffset);
+      used += 1;
+      return (
+        at <= endOffset &&
+        written === part.written &&
+        inside.some((edit) => isOwnEdit(edit, part)) &&
+        inside.every((edit) => hasKindInside(originalText, edit, part.assumption))
+      );
+    },
+  };
+};
+
 const comparePieces = (
   originalText: string,
   repairedText: string,
   edits: readonly SyntaxEdit[],
+  assumptions: readonly RepairAssumption[],
 ): Verdict => {
-  const readOriginal = createOriginalReader(originalText);
+  const assumed = createAssumptions(originalText, assumptions);
+  const readOriginal = createOriginalReader(originalText, assumed.read);
   const repaired = createRepairedReader(originalText, repairedText);
   let editIndex = 0;
   /** How far the repaired text is ahead of the original. */
@@ -278,6 +381,7 @@ const comparePieces = (
     while (edit !== undefined && edit.endOffset <= gapEnd) {
       const offset = edit.startOffset;
       const isAccepted =
+        assumed.takeSpace(edit) ||
         isOuterChange(originalText, edit, previous, piece) ||
         (edit.type === "insert" &&
           (isStructureEdit(edit)
@@ -301,8 +405,10 @@ const comparePieces = (
       return reject("edit-does-not-fit-its-kind");
     }
 
-    const isUnchanged = edit === undefined || edit.startOffset >= piece.endOffset;
-    if (isUnchanged && isCloserDue) {
+    const isUnchanged =
+      piece.assumed === undefined &&
+      (edit === undefined || edit.startOffset >= piece.endOffset);
+    if ((isUnchanged || piece.assumed !== undefined) && isCloserDue) {
       if (piece.kind !== "}" && piece.kind !== "]") {
         return reject("edit-does-not-fit-its-kind");
       }
@@ -315,7 +421,30 @@ const comparePieces = (
       return reject("edit-does-not-fit-its-kind");
     }
 
-    if (edit === undefined || isUnchanged) {
+    if (piece.assumed !== undefined) {
+      const { assumed: part, endOffset } = piece;
+      const inside: SyntaxEdit[] = [];
+      while (
+        edit !== undefined &&
+        (edit.startOffset < endOffset ||
+          // The quote that ends the text. What follows it stands in the next gap.
+          (edit.startOffset === endOffset &&
+            edit.type === "insert" &&
+            isOwnEdit(edit, part)))
+      ) {
+        inside.push(edit);
+        editIndex += 1;
+        edit = edits[editIndex];
+      }
+      const { length } = part.written;
+      if (
+        !assumed.takePiece(part, inside) ||
+        !repaired.takeAssumed(piece.kind, piece.startOffset + shift, length)
+      ) {
+        return reject("assumption-does-not-fit");
+      }
+      shift += length - (endOffset - piece.startOffset);
+    } else if (edit === undefined || isUnchanged) {
       if (!repaired.takeKept(piece, shift)) return reject("data-fingerprint-changed");
     } else if (
       isStructureChar(piece.kind) ||
@@ -374,5 +503,6 @@ const comparePieces = (
     afterNext = readOriginal();
   }
 
+  if (!assumed.areAllUsed()) return reject("assumption-does-not-fit");
   return repaired.isAtEnd() ? { keeps } : reject("data-fingerprint-changed");
 };

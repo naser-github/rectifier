@@ -6,6 +6,7 @@ import type {
   SyntaxEditKind,
   TextChangeKind,
 } from "../../domain/repair";
+import type { ShownText } from "./choiceLabels";
 import { labelChoices } from "./choiceLabels";
 import type { Fix, ScanRuleId } from "./grammar";
 import type { Lexeme, LexemeList } from "./lexemes";
@@ -99,6 +100,8 @@ export const createSyntaxRepairCandidates = (
 export const searchSyntaxRepairs = (
   input: string,
   tokens: Iterable<RepairToken> = iterateRepairTokens(input),
+  /** Only for labels, when the user does not see this input itself. */
+  shown: ShownText = { input, offsetOf: (offset) => offset },
 ): SyntaxRepairSearch => {
   const lexemes = readLexemes(input, tokens);
   if (lexemes === null) return { kind: "none" };
@@ -119,7 +122,7 @@ export const searchSyntaxRepairs = (
 
   const { paths } = meanings;
   const local = localRepairs(input, lexemes);
-  const labels = paths.length > 1 ? labelChoices(input, paths) : [];
+  const labels = paths.length > 1 ? labelChoices(shown, paths) : [];
   const [firstPath = []] = paths;
   const firstEdits = firstPath.map(toEdit);
   // Choices share most of their fixes, and there can be a million.

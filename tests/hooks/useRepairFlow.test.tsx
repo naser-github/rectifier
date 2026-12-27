@@ -19,6 +19,7 @@ import { workspaceReducer } from "../../src/state/workspaceReducer";
 // ---------------------------------------------------------------------------
 
 const safeCandidate: RepairCandidate = {
+  assumptions: [],
   id: "candidate-1",
   summary: "Insert missing comma.",
   edits: [

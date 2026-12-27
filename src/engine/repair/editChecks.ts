@@ -4,7 +4,7 @@
  * the original. An edit that has no check here, and is not in the closed list
  * of `structureChanges.ts`, is rejected.
  */
-import type { SyntaxEdit, SyntaxEditKind } from "../../domain/repair";
+import type { RepairAssumption, SyntaxEdit, SyntaxEditKind } from "../../domain/repair";
 import type { SourcePiece, SourcePieceKind, TextRange } from "./sourceReader";
 import {
   createOriginalReader,
@@ -268,10 +268,10 @@ export const areClearNeighbours = (
   const [isFirstDouble, isSecondDouble] = [previous, piece].map(
     ({ startOffset }) => originalText.charAt(startOffset) === '"',
   );
-  return (
-    isFirstDouble === isSecondDouble ||
-    isOneText(originalText, isFirstDouble ? previous : piece)
-  );
+  if (isFirstDouble === isSecondDouble) return true;
+  // The end of an assumed text is not certain, so mixed quotes prove nothing.
+  if (previous.assumed !== undefined || piece.assumed !== undefined) return false;
+  return isOneText(originalText, isFirstDouble ? previous : piece);
 };
 
 /**
@@ -340,30 +340,51 @@ const QUOTE_KINDS: ReadonlyMap<string, SyntaxEditKind> = new Map([
   ["\u201c", "other-quote-delimiters"],
 ]);
 
-/** One character, or one escape, that a text writes in another way. */
-const isTextChange = (
+/**
+ * The kind of an edit that writes one character, or one escape, of a text in the way
+ * that JSON needs. Null for every other edit.
+ */
+const textChangeKindOf = (
   originalText: string,
   quote: string,
   edit: SyntaxEdit,
-): boolean => {
+): SyntaxEditKind | null => {
   const source = originalText.slice(edit.startOffset, edit.endOffset);
-  switch (edit.kinds[0]) {
-    case "unescaped-double-quote":
-      return quote !== '"' && source === '"' && edit.replacement === '\\"';
-    case "escaped-single-quote":
-      return quote === "'" && source === "\\'" && edit.replacement === "'";
-    case "control-character":
-      return (
-        source.length === 1 &&
-        source < " " &&
-        // A line break is never a safe change.
-        source !== "\n" &&
-        source !== "\r" &&
-        edit.replacement === JSON.stringify(source).slice(1, -1)
-      );
-    default:
-      return false;
+  if (quote !== '"' && source === '"' && edit.replacement === '\\"') {
+    return "unescaped-double-quote";
   }
+  if (quote === "'" && source === "\\'" && edit.replacement === "'") {
+    return "escaped-single-quote";
+  }
+  return source.length === 1 &&
+    source < " " &&
+    // A line break is never a safe change.
+    source !== "\n" &&
+    source !== "\r" &&
+    edit.replacement === JSON.stringify(source).slice(1, -1)
+    ? "control-character"
+    : null;
+};
+
+/**
+ * Whether an edit inside an assumed piece has exactly one kind, and the right one.
+ * What a safe change of a text explains is that change, also here. All else is what
+ * the assumption writes, and its check says whether that is right.
+ */
+export const hasKindInside = (
+  originalText: string,
+  edit: SyntaxEdit,
+  { endOffset, kind, startOffset }: RepairAssumption,
+): boolean => {
+  const quote = originalText.charAt(startOffset);
+  const isQuote =
+    edit.replacement === '"' &&
+    (covers(edit, startOffset, startOffset + 1) ||
+      covers(edit, endOffset - 1, endOffset));
+  const safeKind =
+    (isQuote ? QUOTE_KINDS.get(quote) : undefined) ??
+    textChangeKindOf(originalText, quote, edit);
+  return isOnly(edit, safeKind ?? kind);
 };
 
 /**
@@ -403,6 +424,6 @@ export const isTextRewrite = (
       edit.kinds.length === 1 &&
       edit.startOffset > start &&
       edit.endOffset < end &&
-      isTextChange(originalText, quote, edit),
+      edit.kinds[0] === textChangeKindOf(originalText, quote, edit),
   );
 };

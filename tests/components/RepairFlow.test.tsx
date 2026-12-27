@@ -38,6 +38,7 @@ const render = (ui: React.ReactElement) => renderBare(ui, { wrapper: TooltipProv
 // ---------------------------------------------------------------------------
 
 const safeCandidate: RepairCandidate = {
+  assumptions: [],
   id: "candidate-1",
   summary: "Insert one missing comma between name and value.",
   edits: [

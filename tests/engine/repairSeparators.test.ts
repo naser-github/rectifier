@@ -27,7 +27,7 @@ const validate = (text: string) => {
 const textsOf = (result: RepairAnalysisResult): readonly string[] =>
   result.kind === "manual"
     ? []
-    : (result.kind === "safe" ? [result.candidate] : result.choices).map(
+    : (result.kind === "ambiguous" ? result.choices : [result.candidate]).map(
         (candidate) => candidate.repairedText,
       );
 

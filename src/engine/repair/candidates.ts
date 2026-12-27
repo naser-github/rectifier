@@ -1,5 +1,13 @@
-import type { RepairCandidate } from "../../domain/repair";
+import type {
+  RepairAssumption,
+  RepairCandidate,
+  RepairVerificationResult,
+} from "../../domain/repair";
 import { applySyntaxEdits } from "./applyCandidate";
+import { isSameDocument } from "./fingerprint";
+import { searchLikelyRepairs } from "./likelySearch";
+import { MAX_MEANINGS } from "./meanings";
+import type { SyntaxRepairCandidate } from "./rules";
 import { searchSyntaxRepairs } from "./rules";
 import { verifyRepairCandidate } from "./verifyCandidate";
 
@@ -9,43 +17,88 @@ export interface VerifiedRepairSearch {
   readonly meanings: number | "too-many";
 }
 
+const NO_ASSUMPTIONS: readonly RepairAssumption[] = [];
+
+/**
+ * The safe repairs first, then the likely ones. The likely search always runs: a
+ * safe repair is only safe when no likely rule gives the input another meaning.
+ */
 export const generateVerifiedRepairCandidates = (
   input: string,
 ): VerifiedRepairSearch => {
   const search = searchSyntaxRepairs(input);
 
-  if (search.kind !== "found") {
-    return { candidates: [], meanings: search.kind === "none" ? 0 : "too-many" };
+  if (search.kind === "too-many") {
+    return { candidates: [], meanings: "too-many" };
   }
 
   const candidates: RepairCandidate[] = [];
   const seenRepairedText = new Set<string>();
   let meanings = 0;
 
-  for (const draft of search.candidates) {
-    const repairedText = applySyntaxEdits(input, draft.edits);
-
-    if (seenRepairedText.has(repairedText)) {
-      continue;
-    }
+  const add = (
+    ruleId: string,
+    repairedText: string,
+    { edits, summary, warning }: Omit<SyntaxRepairCandidate, "ruleId">,
+    assumptions: readonly RepairAssumption[],
+  ): void => {
     seenRepairedText.add(repairedText);
     meanings += 1;
 
-    const verification = verifyRepairCandidate(input, repairedText, draft.edits);
-
-    if (verification.result !== "verified") {
-      continue;
-    }
+    const verification: RepairVerificationResult = verifyRepairCandidate(
+      input,
+      repairedText,
+      edits,
+      assumptions,
+    );
+    if (verification.result !== "verified") return;
 
     candidates.push({
-      edits: draft.edits,
-      id: `${draft.ruleId}-${String(meanings)}`,
+      assumptions,
+      edits,
+      id: `${ruleId}-${String(meanings)}`,
       repairedText,
-      summary: draft.summary,
+      summary,
       verification,
-      ...(draft.warning !== undefined && { warning: draft.warning }),
+      ...(warning !== undefined && { warning }),
     });
+  };
+
+  for (const draft of search.kind === "found" ? search.candidates : []) {
+    const repairedText = applySyntaxEdits(input, draft.edits);
+    if (seenRepairedText.has(repairedText)) continue;
+    add(draft.ruleId, repairedText, draft, NO_ASSUMPTIONS);
   }
 
-  return { candidates, meanings };
+  for (const draft of searchLikelyRepairs(input)) {
+    if (draft === null) {
+      meanings += 1;
+      continue;
+    }
+    const repairedText = applySyntaxEdits(input, draft.edits);
+    const isKnown =
+      seenRepairedText.has(repairedText) ||
+      candidates.some((known) => isSameDocument(known.repairedText, repairedText));
+    if (!isKnown) add("likely", repairedText, draft, draft.assumptions);
+  }
+
+  if (meanings > MAX_MEANINGS) return { candidates: [], meanings };
+  // The label of a reading only tells choices apart.
+  return {
+    candidates: meanings === 1 ? candidates.map(describeAlone) : candidates,
+    meanings,
+  };
+};
+
+const describeAlone = (candidate: RepairCandidate): RepairCandidate => {
+  const { length } = candidate.assumptions;
+  return length === 0
+    ? candidate
+    : {
+        ...candidate,
+        summary:
+          length === 1
+            ? "This repair is right only if one assumption is right."
+            : `This repair is right only if all ${length.toLocaleString("en-US")} assumptions are right.`,
+      };
 };

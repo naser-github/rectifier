@@ -37,6 +37,7 @@ const aResult = (overrides?: Partial<ResultDocument>): ResultDocument => ({
 const aRepairAnalysis = (): RepairAnalysisResult => ({
   kind: "safe",
   candidate: {
+    assumptions: [],
     id: "candidate-1",
     summary: "Inserted comma",
     edits: [

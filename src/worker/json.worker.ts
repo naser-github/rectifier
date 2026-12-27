@@ -321,7 +321,7 @@ const resolveEligibility = (
     ? rawDiagnostics
     : rawDiagnostics.map(
         (diagnostic): Diagnostic =>
-          diagnostic.repairState === "eligible"
+          diagnostic.repairState === "eligible" || diagnostic.repairState === "likely"
             ? { ...diagnostic, repairState: "blocked" }
             : diagnostic,
       );

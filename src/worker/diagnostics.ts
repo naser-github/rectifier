@@ -419,7 +419,8 @@ const isStrictJson = (source: string): boolean => {
  * The errors of `source`. Empty for valid JSON. Errors that may only follow from
  * an earlier one are marked `"uncertain-follow-on"`.
  *
- * A repairable error is "eligible" only when every error is repairable;
+ * A repairable error is "eligible", or "likely" when its repair rests on an
+ * assumption, only when every error is repairable;
  * otherwise Repair JSON cannot run and it is "blocked". The engine decides
  * eligibility, and the caller applies it.
  */
@@ -453,7 +454,8 @@ export const checkSource = (source: string): SourceCheck => {
   const isAllRepairable = errors.every((error) => error.isRepairable);
   const repairStateOf = (error: LocatedError): DiagnosticRepairState => {
     if (!error.isRepairable) return "manual";
-    return isAllRepairable ? "eligible" : "blocked";
+    if (!isAllRepairable) return "blocked";
+    return error.isLikely === true ? "likely" : "eligible";
   };
   const positionOf = createPositionFinder(source);
 

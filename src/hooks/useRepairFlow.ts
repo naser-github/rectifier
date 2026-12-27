@@ -6,8 +6,8 @@ import { positionsAt } from "../lib/position";
 import type { WorkerClient } from "./useWorkerClient";
 
 export interface RepairFlowAPI {
-  readonly showSafePreview: boolean;
-  readonly safeCandidate: RepairCandidate | null;
+  /** The only repair, safe or likely, that the user can accept or reject. */
+  readonly previewCandidate: RepairCandidate | null;
   readonly showAmbiguousChoices: boolean;
   readonly ambiguousChoices: readonly RepairCandidate[];
   readonly manualGuidance: string | null;
@@ -118,8 +118,11 @@ export function useRepairFlow(
 
   const analysis = state.repairAnalysis;
 
-  const isSafe =
-    state.repairState === "ready" && analysis !== null && analysis.kind === "safe";
+  const previewCandidate =
+    state.repairState === "ready" &&
+    (analysis?.kind === "safe" || analysis?.kind === "likely")
+      ? analysis.candidate
+      : null;
 
   const isAmbiguous =
     state.repairState === "ready" && analysis !== null && analysis.kind === "ambiguous";
@@ -169,10 +172,10 @@ export function useRepairFlow(
   );
 
   const acceptRepair = useCallback((): void => {
-    if (analysis?.kind === "safe") {
-      validateAndApply(analysis.candidate);
+    if (previewCandidate !== null) {
+      validateAndApply(previewCandidate);
     }
-  }, [analysis, validateAndApply]);
+  }, [previewCandidate, validateAndApply]);
 
   const applyAmbiguousChoice = useCallback(
     (candidate: RepairCandidate): void => {
@@ -209,8 +212,7 @@ export function useRepairFlow(
   );
 
   return {
-    showSafePreview: isSafe,
-    safeCandidate: isSafe ? analysis.candidate : null,
+    previewCandidate,
     showAmbiguousChoices: isAmbiguous,
     ambiguousChoices: isAmbiguous ? analysis.choices : [],
     showManualGuidance: isManual,

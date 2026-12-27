@@ -130,6 +130,24 @@ describe("RepairDiff marks", () => {
     ]);
   });
 
+  it.each(["__proto__", "constructor", "toString"])(
+    "lists the changed text %s like any other",
+    (word) => {
+      const input = `{${word}:1}`;
+      render(
+        <RepairDiff
+          input={input}
+          edits={[edit(1, 1 + word.length, ""), edit(input.length, input.length, word)]}
+        />,
+      );
+
+      expect(screen.getAllByRole("listitem").map((item) => item.textContent)).toEqual([
+        `Removed ${word} at line 1, column 2`,
+        `Added ${word} at line 1, column ${String(input.length + 1)}`,
+      ]);
+    },
+  );
+
   it("lists the changes in words and by position", () => {
     render(
       <RepairDiff

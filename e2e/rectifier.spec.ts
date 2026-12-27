@@ -439,6 +439,7 @@ test("4,000 errors: the editor takes typing and the last error is reachable", as
   await page.keyboard.press("Enter");
   const last = tray.getByRole("button", { name: /Line 4000,/ });
   await expect(last).toBeAttached();
+  await expect(tray.getByRole("button", { name: "Last errors" })).toBeFocused();
   console.log(`last page shown in ${String(Date.now() - paged)} ms`);
   await last.focus();
   await page.keyboard.press("Enter");

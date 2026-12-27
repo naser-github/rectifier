@@ -1,5 +1,7 @@
 import type { RepairAnalysisResult, RepairEligibility } from "../../domain/repair";
+import { isStrictJson } from "../json/strictJson";
 import { generateVerifiedRepairCandidates } from "./candidates";
+import { findLikelyRule } from "./likelySearch";
 import { findRepairLimitBreach } from "./limits";
 import { findRepairRule } from "./rules";
 
@@ -39,7 +41,7 @@ export const analyzeJsonRepair = (input: string): RepairAnalysisResult => {
   const [first] = candidates;
 
   if (meanings === 1 && first !== undefined) {
-    return { candidate: first, kind: "safe" };
+    return { candidate: first, kind: first.assumptions.length > 0 ? "likely" : "safe" };
   }
 
   // One verified choice out of several meanings is still not offered as safe.
@@ -47,8 +49,9 @@ export const analyzeJsonRepair = (input: string): RepairAnalysisResult => {
     return {
       choices: candidates,
       kind: "ambiguous",
-      manualGuidance:
-        "More than one syntax-only repair preserves the same data tokens. Choose the intended structure or edit manually.",
+      manualGuidance: candidates.some(({ assumptions }) => assumptions.length > 0)
+        ? "More than one repair is possible, and not every one is certain to preserve the same data. Choose the intended meaning or edit manually."
+        : "More than one syntax-only repair preserves the same data tokens. Choose the intended structure or edit manually.",
     };
   }
 
@@ -74,7 +77,10 @@ export const classifyRepairEligibility = ({
     return { diagnosticCode, isEligible: false, reason: "valid-json" };
   }
 
-  const ruleId = findRepairLimitBreach(input) === null ? findRepairRule(input) : null;
+  const ruleId =
+    findRepairLimitBreach(input) === null
+      ? (findRepairRule(input) ?? findLikelyRule(input))
+      : null;
 
   if (ruleId === null) {
     return {
@@ -87,13 +93,4 @@ export const classifyRepairEligibility = ({
   }
 
   return { diagnosticCode, isEligible: true, ruleId };
-};
-
-const isStrictJson = (input: string): boolean => {
-  try {
-    JSON.parse(input);
-    return true;
-  } catch {
-    return false;
-  }
 };

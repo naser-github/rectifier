@@ -43,7 +43,7 @@ describe("domain contracts", () => {
     expect(eligibility.isEligible).toBe(true);
   });
 
-  it("models safe, ambiguous, and manual repair analysis outcomes", () => {
+  it("models safe, likely, ambiguous, and manual repair analysis outcomes", () => {
     const edit = {
       endOffset: 19,
       replacement: ",",
@@ -54,6 +54,7 @@ describe("domain contracts", () => {
 
     const safe = {
       candidate: {
+        assumptions: [],
         edits: [edit],
         id: "candidate-1",
         repairedText: '{"a":1,"b":2}',
@@ -67,9 +68,23 @@ describe("domain contracts", () => {
       kind: "safe",
     } satisfies RepairAnalysisResult;
 
+    const likely = {
+      candidate: {
+        ...safe.candidate,
+        assumptions: [{ endOffset: 4, kind: "python-word", startOffset: 0 }],
+        verification: {
+          dataPreserved: false,
+          preservation: "with-assumptions",
+          result: "verified",
+        },
+      },
+      kind: "likely",
+    } satisfies RepairAnalysisResult;
+
     const ambiguous = {
       choices: [
         {
+          assumptions: [],
           edits: [edit],
           id: "choice-1",
           repairedText: '{"a":[1,2]}',
@@ -91,8 +106,9 @@ describe("domain contracts", () => {
       reason: "unsupported-syntax",
     } satisfies RepairAnalysisResult;
 
-    expect([safe.kind, ambiguous.kind, manual.kind]).toEqual([
+    expect([safe.kind, likely.kind, ambiguous.kind, manual.kind]).toEqual([
       "safe",
+      "likely",
       "ambiguous",
       "manual",
     ]);

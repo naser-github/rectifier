@@ -5,6 +5,7 @@
 import { describe, expect, it } from "vitest";
 
 import type {
+  RepairAssumptionKind,
   RepairCandidate,
   SyntaxEdit,
   SyntaxEditKind,
@@ -38,7 +39,21 @@ const ALL_KINDS = Object.keys({
   "unquoted-name": true,
   "wrong-colon": true,
   "wrong-comma": true,
-} satisfies Record<SyntaxEditKind, true>) as readonly SyntaxEditKind[];
+} satisfies Record<
+  Exclude<SyntaxEditKind, RepairAssumptionKind>,
+  true
+>) as readonly SyntaxEditKind[];
+
+/** Rejected alone without a declared assumption, so they need no combinations. */
+const ASSUMPTION_KINDS = Object.keys({
+  comment: true,
+  "documents-to-array": true,
+  "line-break-in-text": true,
+  "missing-line-quote": true,
+  "missing-name-quote": true,
+  "missing-outer-braces": true,
+  "python-word": true,
+} satisfies Record<RepairAssumptionKind, true>) as readonly RepairAssumptionKind[];
 
 type Splice = readonly [start: number, end: number, replacement: string];
 
@@ -669,6 +684,16 @@ describe("forged repairs", () => {
     // Up to 300,000 claims for one repair.
     30_000,
   );
+
+  it.each(FORGED)(
+    "rejects %s: %s to %s, as an assumption that nobody declared",
+    (_name, original, _repaired, splices) => {
+      for (const kind of ASSUMPTION_KINDS) {
+        const edits = splices.map((splice) => toEdit(splice, [kind]));
+        expect(verify(original, edits).result, kind).toBe("rejected");
+      }
+    },
+  );
 });
 
 type NamedSplice = readonly [...Splice, kind: SyntaxEditKind];
@@ -957,7 +982,7 @@ describe("forged changes of a text", () => {
 const candidatesOf = (input: string): readonly RepairCandidate[] => {
   const result = analyzeJsonRepair(input);
   if (result.kind === "manual") throw new Error(`${input} is manual`);
-  return result.kind === "safe" ? [result.candidate] : result.choices;
+  return result.kind === "ambiguous" ? result.choices : [result.candidate];
 };
 
 describe("a genuine repair", () => {

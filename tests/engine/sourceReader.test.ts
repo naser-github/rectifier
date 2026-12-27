@@ -283,6 +283,7 @@ describe("the independence of the verifier", () => {
   it("shares no code with the search", () => {
     expect([...filesUsedBy("verifyCandidate")].sort()).toEqual([
       "../../domain/repair",
+      "./assumptionChecks",
       "./editChecks",
       "./fingerprint",
       "./sourceReader",

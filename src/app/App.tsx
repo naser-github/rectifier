@@ -325,10 +325,10 @@ function RectifierApp({ workerClient }: { readonly workerClient: WorkerClient })
                 onChange={handleFileSelected}
               />
 
-              {repairFlow.showSafePreview && repairFlow.safeCandidate && (
+              {repairFlow.previewCandidate && (
                 <RepairPreviewDialog
                   input={controller.state.input}
-                  candidate={repairFlow.safeCandidate}
+                  candidate={repairFlow.previewCandidate}
                   open={true}
                   onAccept={repairFlow.acceptRepair}
                   onReject={handleReject}

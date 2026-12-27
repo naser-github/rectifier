@@ -4,13 +4,19 @@ import type { Fix } from "./grammar";
 // A run of closers can be as long as the input is deep.
 const MAX_SHOWN_CLOSERS = 6;
 
+/** The text that the user sees, and the place there of an offset in the input. */
+export interface ShownText {
+  readonly input: string;
+  readonly offsetOf: (offset: number) => number;
+}
+
 /**
  * One short label for each choice. Every choice adds the same number of closers,
  * so each has at least one place that another choice does not have. Naming one
  * such place for each other choice is enough to tell them apart.
  */
 export const labelChoices = (
-  input: string,
+  { input, offsetOf }: ShownText,
   choices: readonly (readonly Fix[])[],
 ): readonly string[] => {
   const shown = choices.map((own, index) => {
@@ -23,16 +29,15 @@ export const labelChoices = (
   });
   const positionOf = findPositions(
     input,
-    shown.flat().map((fix) => fix.startOffset),
+    shown.flat().map((fix) => offsetOf(fix.startOffset)),
   );
 
   return shown.map((fixes) =>
     fixes
       .map(({ replacement, startOffset }) => {
+        const offset = offsetOf(startOffset);
         const place =
-          startOffset === input.length
-            ? "at the end"
-            : `at ${positionOf.get(startOffset) ?? ""}`;
+          offset === input.length ? "at the end" : `at ${positionOf.get(offset) ?? ""}`;
         return `Add ${shorten(replacement)} ${place}.`;
       })
       .join(" "),

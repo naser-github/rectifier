@@ -1,9 +1,17 @@
-import { useId, useMemo, useState, type ReactNode } from "react";
-import type { RepairCandidate } from "../../domain/repair";
+import {
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
+import type { RepairAssumption, RepairCandidate } from "../../domain/repair";
 import { cn } from "../../lib/cn";
 import { Button } from "../ui/Button";
 import { Dialog } from "../ui/Dialog";
 import { DisabledReason } from "../ui/DisabledReason";
+import { AssumptionBox } from "./AssumptionBox";
 import { CutFileWarning } from "./CutFileWarning";
 import { buildDiff, type DiffLimits } from "./diffParts";
 import { RepairDiff, Segment } from "./RepairDiff";
@@ -77,7 +85,24 @@ function ChoiceForm({
   onClose,
 }: RepairChoiceDialogProps): ReactNode {
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  /** The assumption that the comparison of its choice shows. */
+  const [shown, setShown] = useState<{
+    readonly assumption: RepairAssumption;
+    readonly choiceId: string;
+  }>();
+  /** The radio that was just selected, and where it stood on the screen. */
+  const pressed = useRef<{ readonly radio: Element; readonly top: number }>(undefined);
   const baseId = useId();
+
+  // The comparison of the choice before it closes, which may stand above.
+  useLayoutEffect(() => {
+    if (pressed.current === undefined) return;
+    const { radio, top } = pressed.current;
+    const body = radio.closest("[data-dialog-body]");
+    if (body) body.scrollTop += radio.getBoundingClientRect().top - top;
+    pressed.current = undefined;
+  }, [selectedId]);
+
   const selected = choices.find((choice) => choice.id === selectedId);
 
   return (
@@ -116,16 +141,21 @@ function ChoiceForm({
       <div role="radiogroup" aria-label="Repair choices" className="space-y-2">
         {choices.map((choice, index) => {
           const isSelected = choice.id === selectedId;
+          const isLikely = choice.assumptions.length > 0;
+          const shownHere = shown?.choiceId === choice.id ? shown : undefined;
+          const hasComparison = isSelected || shownHere !== undefined;
+          const hasExcerpt = selected === undefined && !hasComparison;
+          const hasWarning = choice.warning === "cut-file";
           const excerptId = `${baseId}-excerpt-${String(index)}`;
+          const headingId = `${baseId}-assumptions-${String(index)}`;
           const warningId = `${baseId}-warning-${String(index)}`;
-          // The selected choice has its warning above the comparison.
-          const hasWarning = choice.warning === "cut-file" && !isSelected;
           const describedBy = [
-            hasWarning ? warningId : "",
-            selected === undefined ? excerptId : "",
+            hasWarning && warningId,
+            isLikely && headingId,
+            hasExcerpt && excerptId,
           ]
-            .join(" ")
-            .trim();
+            .filter(Boolean)
+            .join(" ");
 
           return (
             <div
@@ -140,8 +170,13 @@ function ChoiceForm({
                   type="radio"
                   name={`${baseId}-choice`}
                   checked={isSelected}
-                  onChange={() => {
+                  onChange={({ currentTarget }) => {
+                    pressed.current = {
+                      radio: currentTarget,
+                      top: currentTarget.getBoundingClientRect().top,
+                    };
                     setSelectedId(choice.id);
+                    setShown(shownHere);
                   }}
                   aria-describedby={describedBy || undefined}
                   className="size-4 shrink-0 accent-red-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-accent"
@@ -153,20 +188,31 @@ function ChoiceForm({
                   <CutFileWarning />
                 </div>
               )}
-              {selected === undefined && (
-                <Excerpt input={input} choice={choice} id={excerptId} />
+              {isLikely && (
+                <AssumptionBox
+                  candidate={choice}
+                  headingId={headingId}
+                  input={input}
+                  shown={shownHere?.assumption}
+                  // Looking at an assumption selects nothing.
+                  onShow={(assumption) => {
+                    setShown({ assumption, choiceId: choice.id });
+                  }}
+                />
+              )}
+              {hasExcerpt && <Excerpt input={input} choice={choice} id={excerptId} />}
+              {hasComparison && (
+                <RepairDiff
+                  input={input}
+                  edits={choice.edits}
+                  isLikely={isLikely}
+                  shown={shownHere}
+                />
               )}
             </div>
           );
         })}
       </div>
-
-      {selected !== undefined && (
-        <div className="mt-3 space-y-3">
-          {selected.warning === "cut-file" && <CutFileWarning />}
-          <RepairDiff input={input} edits={selected.edits} />
-        </div>
-      )}
 
       {manualGuidance && (
         <p className="mt-4 text-xs leading-relaxed text-muted">{manualGuidance}</p>

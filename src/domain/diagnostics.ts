@@ -5,10 +5,12 @@ export type DiagnosticReliability = "confirmed" | "uncertain-follow-on";
 /**
  * "blocked": a repair rule fits this error, but other errors in the document
  * need a manual fix before Repair JSON can run.
+ * "likely": only a repair that rests on an assumption fits this error.
  */
 export type DiagnosticRepairState =
   | "blocked"
   | "eligible"
+  | "likely"
   | "manual"
   | "not-applicable";
 

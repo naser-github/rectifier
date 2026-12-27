@@ -73,7 +73,12 @@ export type LocatedError = ShownRange & {
   /** False when the error may only follow from an earlier one. */
   readonly isCertain: boolean;
 } & (
-    | { readonly isRepairable: true; readonly problem: RepairableProblem }
+    | {
+        readonly isRepairable: true;
+        /** Only a likely repair takes it. */
+        readonly isLikely?: true;
+        readonly problem: RepairableProblem;
+      }
     | { readonly isRepairable: false; readonly problem: ManualProblem }
   );
 

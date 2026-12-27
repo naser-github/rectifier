@@ -31,8 +31,30 @@ export type SyntaxEditKind =
   | "wrong-comma"
   | FormChangeKind
   | OuterChangeKind
+  | RepairAssumptionKind
   | StructureChangeKind
   | TextChangeKind;
+
+/**
+ * What a likely repair can assume: the likely rules of PRD 8.5. A change of such
+ * a kind is accepted only with a declared assumption of the same kind, and only
+ * when the verifier has a check for it.
+ */
+export type RepairAssumptionKind =
+  /** A comment is no data, so a space can take its place. */
+  | "comment"
+  /** Several documents belong in one list. */
+  | "documents-to-array"
+  /** A line break inside a text belongs to it. */
+  | "line-break-in-text"
+  /** A text ends at the end of its line. */
+  | "missing-line-quote"
+  /** A property name ends in front of its colon. */
+  | "missing-name-quote"
+  /** Properties without braces belong to one object. */
+  | "missing-outer-braces"
+  /** `True` means `true`. */
+  | "python-word";
 
 /** Another way to write one name or number. */
 export type FormChangeKind =
@@ -85,6 +107,17 @@ export interface SyntaxEdit {
   readonly type: SyntaxEditType;
 }
 
+/**
+ * One place where a likely repair reads unclear input in one way. What it writes
+ * there is in the edits of the candidate, so the two can never disagree.
+ */
+export interface RepairAssumption {
+  readonly kind: RepairAssumptionKind;
+  /** The range of the original that it reads. */
+  readonly startOffset: number;
+  readonly endOffset: number;
+}
+
 export type RepairVerificationResult =
   | {
       readonly dataPreserved: true;
@@ -108,6 +141,8 @@ export type RepairVerificationResult =
     };
 
 export interface RepairCandidate {
+  /** In the order of the text. Empty for a safe repair, and only for that. */
+  readonly assumptions: readonly RepairAssumption[];
   readonly edits: readonly SyntaxEdit[];
   readonly id: string;
   readonly repairedText: string;
@@ -121,6 +156,11 @@ export type RepairAnalysisResult =
   | {
       readonly candidate: RepairCandidate;
       readonly kind: "safe";
+    }
+  | {
+      /** The only repair, but it rests on assumptions. */
+      readonly candidate: RepairCandidate;
+      readonly kind: "likely";
     }
   | {
       readonly choices: readonly RepairCandidate[];
