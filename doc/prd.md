@@ -12,7 +12,8 @@ It helps users:
 - Find JSON syntax errors.
 - Understand where and why JSON is broken.
 - Safely repair clear syntax mistakes.
-- Choose between safe repair options when the intended syntax is ambiguous.
+- Review a likely repair, with every assumption named.
+- Choose between repair options when the intended syntax is ambiguous.
 - Beautify or minify valid JSON.
 - Convert valid JSON to YAML, XML, or CSV.
 - Inspect JSON using code, tree, or object views.
@@ -58,20 +59,33 @@ Rectifier is designed for:
 - There is no separate **Validate JSON** button.
 - Validation must not block typing.
 
-### 4.3 Safe Repair
+### 4.3 Safe and Likely Repair
 
-- Rectifier may automatically propose a repair only when one safe meaning exists.
-- Rectifier must show the proposed syntax changes before applying them.
+- User data is the meaning of each key and value: the decoded text of a string,
+  the exact digits of a number, `true`, `false`, `null`, the type of each value,
+  and their order. The way data is written is not data, so `'a'` and `"a"` hold
+  the same data.
+- A **safe repair** needs no assumption. Rectifier calls a repair safe only when
+  one safe meaning exists and no likely rule gives another meaning.
+- A **likely repair** rests on named assumptions, such as "the text ends at the
+  end of the line". One assumption makes the whole repair likely. Rectifier must
+  never call it safe.
+- Rectifier may automatically propose a repair only when it is the only one,
+  safe or likely.
+- Rectifier must show the proposed changes, and every assumption, before applying
+  them.
 - The user must accept or reject the repair.
-- Rectifier must not add, remove, replace, reorder, or guess user data.
+- Rectifier must not add, remove, replace, or reorder user data, and must not
+  guess it silently. In a likely repair, only a named assumption may decide how
+  unclear input is read.
 
 ### 4.4 User-Guided Ambiguous Repair
 
 - Rectifier must never automatically choose between multiple valid meanings.
-- When Rectifier can generate multiple deterministic syntax-only solutions, it
-  may show those solutions as choices.
-- Each choice must preserve the original data tokens and clearly show how the
-  resulting JSON structure differs.
+- When Rectifier can generate multiple deterministic solutions, it may show those
+  solutions as choices.
+- Each choice must preserve the user's data, apart from the assumptions that it
+  names, and clearly show how the resulting JSON differs.
 - The user must select a choice and review its preview before applying it.
 - Rectifier must always provide an **Edit manually** option.
 - When reliable choices cannot be generated, Rectifier must only highlight the
@@ -153,7 +167,7 @@ The following prototype behaviors must not be copied:
 - Disabled explanations must work for keyboard focus, not only mouse hover.
 - Production validation must show all reliably located errors. The prototype's
   simple validation behavior is only a demonstration.
-- Production repair must follow all safe-repair rules in this PRD. The
+- Production repair must follow all repair rules in this PRD. The
   prototype demonstrates only a small repair example.
 - The prototype does not show the complete guided ambiguous-choice screen.
   Production must implement it from the Repair Dialog and Ambiguous Repair
@@ -290,8 +304,10 @@ The following prototype behaviors must not be copied:
 
 - Safe repair opens a centered review dialog.
 - The dialog shows original input and proposed result side by side.
-- Changed syntax characters are highlighted in red.
+- Changed characters are highlighted in red.
 - The user can accept or reject the repair.
+- Likely repair uses the same dialog with its own title, its own accept button,
+  and a box that lists every assumption. Section 8.6 defines them.
 - Ambiguous repair uses the same visual style but shows selectable choices and
   an **Edit manually** action.
 
@@ -404,11 +420,17 @@ Each reliable syntax error must show:
 - Line and column when known.
 - A highlighted error line or range in the input editor.
 - A short explanation of what is wrong.
-- Whether a safe repair or guided choice is available.
+- Whether a safe repair, a likely repair, or a guided choice is available.
 
 The repair status is text on each error. It says that Repair may fix the
-error, that Repair cannot run until other errors are fixed by hand, or that
-this error must be fixed by hand.
+error, that Repair can only suggest a likely fix, that Repair cannot run until
+other errors are fixed by hand, or that this error must be fixed by hand. The
+text for a likely fix is
+`Repair can suggest a fix. Check it carefully.`
+
+When follow-on errors are hidden, the error tray also says
+`More errors may appear after you fix this one.` The error count stays the
+number of certain errors.
 
 The error list has a limited height, shows 100 errors at a time with controls for
 the other pages, and lists at most the first 10,000 errors, which it says.
@@ -436,7 +458,7 @@ Examples:
 
 - **Repair JSON** appears at the end of the action dock.
 - It is available only when invalid JSON matches a supported repair rule that
-  may produce a safe or ambiguous repair path.
+  may produce a safe, likely, or ambiguous repair path.
 - The visible repair flow does not start automatically.
 - After invalid JSON is confirmed, automatic validation may classify whether a
   supported repair rule may apply only to decide whether **Repair JSON** is
@@ -445,15 +467,15 @@ Examples:
   or apply a candidate and must not create a result.
 - The visible repair flow begins only after the user clicks **Repair JSON**.
 - It must never directly change the original input.
-- Repair analysis and safe repair support input up to 10 MB.
+- Repair analysis, safe repair, and likely repair support input up to 10 MB.
 
 ### 8.2 Single Safe Repair
 
-When one clear repair exists:
+When one safe repair exists:
 
 1. The user clicks **Repair JSON**.
 2. Rectifier shows a before-and-after preview.
-3. Every changed syntax character is highlighted.
+3. Every changed character is highlighted.
 4. Rectifier explains the repair in simple language.
 5. The user accepts or rejects the repair.
 6. After acceptance, Rectifier validates the complete repaired JSON.
@@ -461,18 +483,20 @@ When one clear repair exists:
 
 A repair that adds closing brackets or braces at the end of the input shows a
 warning before the user accepts it: the file may have been cut off, and the
-last value may be incomplete. Rectifier never closes an unfinished string.
+last value may be incomplete. Rectifier never closes text that is unfinished at
+the end of the input, such as `{"a":1,"b":"hel`, because text may be lost.
 
 When a missing closing bracket or brace could belong in more than one place,
 the repair is not single: Rectifier shows each place as a choice, or manual
 guidance when there are more than four.
 
 A repair may combine several fixes only when exactly one meaning exists. The
-user still previews and accepts it.
+user still previews and accepts it. When one of the fixes is likely, the whole
+repair is likely and follows section 8.6.
 
 ### 8.3 Ambiguous Repair Choices
 
-When multiple supported syntax-only interpretations exist:
+When multiple supported interpretations exist, safe or likely:
 
 1. Rectifier focuses and highlights the ambiguous location.
 2. Rectifier explains that it cannot safely choose the intended meaning.
@@ -481,17 +505,29 @@ When multiple supported syntax-only interpretations exist:
    - A short label.
    - The resulting JSON structure.
    - A before-and-after preview.
-   - The exact syntax characters that will change.
+   - The exact characters that will change.
+   - Every assumption, when the choice is likely, in the box of section 8.6.
 5. The user selects one option or chooses **Edit manually**.
 6. Rectifier applies a selected option only after confirmation.
 7. Rectifier validates the complete result before showing success.
 
-Rectifier must not show a choice if that choice requires guessed or invented
-data.
+No choice is selected in advance. A label says what the choice means, for example
+`Read " 2" as text`. Rectifier says that a choice preserves the same data only
+when that is true.
+
+Examples:
+
+- `{"a: " 1,<line break>"b":2}`: the property name can be `a: ` or `a`.
+- `["a,<line break>" 2,<line break>3]`: the list can start with one text that
+  holds a line break, or with two texts that lost their quotes.
+
+Rectifier must not show a choice if that choice requires invented data or an
+assumption that it does not name.
 
 ### 8.4 Unsupported Repair
 
-When Rectifier cannot create a safe repair or reliable choices:
+When Rectifier cannot create a safe repair, a likely repair, or reliable
+choices:
 
 - It highlights the problem.
 - It explains why automatic repair is unavailable.
@@ -505,8 +541,9 @@ When Rectifier cannot create a safe repair or reliable choices:
 Repair JSON has two limits, so that analysis stays bounded in memory and time:
 
 - Nesting of at most 100,000 open brackets and braces.
-- At most 1,000,000 changes. A change is one missing or extra comma, one missing
-  colon, one stray character or one single-quoted string.
+- At most 1,000,000 changes. Every kind of change counts, for example one missing
+  or extra comma, one missing colon, one stray character, one rewritten string,
+  or one removed comment.
 
 Past a limit, **Repair JSON** is unavailable and the user is asked to edit the
 input manually. The error list shows the first errors, or says that the input
@@ -515,24 +552,105 @@ affected by these limits.
 
 ### 8.5 Supported Repair Rules
 
-Supported repairs may include:
+#### Safe Rules
+
+Safe repairs may include:
 
 - Adding a missing comma between complete values or properties.
-- Removing a trailing comma.
+- Removing a trailing comma, and an extra comma after a property of an object.
 - Adding a missing colon when the key and value are clear.
-- Adding or correcting an unambiguous closing bracket or brace.
-- Replacing single-quote delimiters with double-quote delimiters when the
-  enclosed key or value remains unchanged.
-- Correcting other syntax characters only when data tokens remain unchanged.
+- Replacing `=` or `=>` with a colon after a property name: `{"a"=1}`.
+- Replacing `;` with a comma between two complete properties or items:
+  `{"a":1;"b":2}`.
+- Adding a missing closing bracket or brace when only one place is possible:
+  `{"a":[1,2}`.
+- Replacing single quotes, matching curly quotes, or backticks around a key or
+  value with double quotes, and escaping its text where JSON needs it. The
+  decoded text stays the same: `{'a':'say "hi"'}`, `{“a”:“b”}`. A quote inside
+  that stands beside a structure character stays manual, because `['a","b']` may
+  be two texts.
+- Replacing a raw tab or another control character inside closed text with its
+  escape. Line breaks are a likely repair.
+- Adding double quotes around a bare property name: `{name:"John"}`. The name
+  starts with a letter, `_`, or `$`, holds only letters, digits, `_`, `$`, and
+  `-`, and has its colon or `=`. A name that can also be a value, such as `null`
+  or `True`, stays manual.
+- Writing `.5` as `0.5`, `-.5` as `-0.5`, and `+1` as `1`, with every digit kept.
+  No other number changes. This is never combined with a missing comma beside
+  the number.
+- Removing a byte order mark, one final `;`, or a Markdown code fence around the
+  JSON, and replacing a non-breaking space outside text with a space. A
+  non-breaking space between two values or next to a comma stays manual.
+- Correcting other syntax characters only when the user's data remains
+  unchanged.
 
-Examples:
+#### Likely Rules
+
+Likely repairs may include:
+
+- Writing `True`, `False`, and `None` as `true`, `false`, and `null` in the place
+  of a value.
+- Replacing a `//`, `/* */`, or `#` comment outside text with a space. The preview
+  shows every removed comment in full, also a comment that holds a property, such
+  as `/* "b":2 */`. This is never combined with a missing closing bracket or
+  brace.
+- Adding a missing closing quote after a property name, or at the end of a line
+  when more content follows: `{"name: "John"}`.
+- Replacing a line break inside closed text with its escape.
+- Putting complete objects or arrays that each start on a new line into one
+  list.
+- Adding the missing outer braces: `"a":1,"b":2`.
+
+#### Always Manual
+
+These inputs always require manual editing, because data may be missing or the
+intended meaning is unclear:
+
+| Input                                     | Example                           |
+| ----------------------------------------- | --------------------------------- |
+| Words that JSON does not have             | `undefined`, `NaN`, `TRUE`, `...` |
+| Text without any quotes as a value        | `{"a":John}`                      |
+| A missing item in a list                  | `[1,,2]`, `[,1]`                  |
+| Numbers that are unclear                  | `5.`, `01`, `0x1F`, `1,000`       |
+| A changed number beside a missing comma   | `[1 +2]`, `["x" +1]`              |
+| Unknown escapes                           | `"\q"`                            |
+| Quotes inside text                        | `"say "hi" now"`                  |
+| A missing opening quote                   | `{"a": x"}`, `{name": 1}`         |
+| Code around the JSON                      | `cb({...})`, `const x = {...}`    |
+| Code as a value                           | `ObjectId("...")`, `"x" + "y"`    |
+| One closer too many, or of the wrong kind | `{"a":1}}`, `[1,2}`               |
+| Unfinished text at the end of the input   | `{"a":1,"b":"hel`                 |
+| A cut file that ends with a comma         | `{"a":1,`                         |
+| A comment together with a missing closer  | `{"a":1 // note, "b":2}`          |
+
+#### Examples
 
 - `{"name":"John" "active":true}` may receive a missing-comma proposal.
 - `{'name':'jhon'}` may receive a quote-delimiter proposal.
 - `"name" "John"` may show guided choices such as an object property or an
-  array of two strings because both choices preserve the original data tokens.
+  array of two strings because both choices preserve the user's data.
+- `{"name: "John"}` may receive a likely proposal that assumes that the property
+  name ends before the colon.
 - `{'jhon'}` must require manual editing because the intended structure is
   unclear.
+
+### 8.6 Likely Repair Preview
+
+When one repair exists and it needs an assumption, the steps of section 8.2 apply
+with these differences:
+
+- The title is `Review likely repair`. The accept button is
+  `Accept likely repair`. **Reject** stays the same.
+- A box above the comparison says `Rectifier had to assume something.` and lists
+  every single assumption. A count alone is not enough.
+- Each assumption shows its line, its column, its full text, and the value before
+  and after. Spaces at the end have visible marks.
+- Selecting an assumption shows its place in the comparison.
+- The box shows 100 assumptions at a time with the page controls of the error
+  list.
+- The dialog never says that the repair is safe, and the difference from a safe
+  repair is not shown by color alone.
+- The dialog works with the keyboard and at 320 px width.
 
 ## 9. Formatting Requirements
 
@@ -809,7 +927,10 @@ Rectifier v1 is accepted when:
 - Reliable syntax errors are clearly explained and highlighted.
 - The first error is focused with a red caret when the editor does not have
   focus. While the user types, errors are marked and the caret does not move.
-- Clear repairs show a preview and require user acceptance.
+- Safe repairs show a preview and require user acceptance.
+- Likely repairs are never called safe. Their preview names every assumption, and
+  the user must accept it.
+- An input that section 8.5 lists as always manual is never repaired.
 - Ambiguous repair choices are never selected automatically.
 - Users can choose a reliable repair option or edit manually.
 - `{'jhon'}` requires manual editing and is never automatically repaired.
@@ -825,7 +946,7 @@ Rectifier v1 is accepted when:
 - Copy and Download work after a result exists.
 - Every disabled action explains why it is disabled.
 - Core processing remains usable for supported 10 MB input.
-- Safe repair remains usable for supported 10 MB input.
+- Safe and likely repair remain usable for supported 10 MB input.
 - The product works on desktop and mobile layouts.
 - Core features continue working when browser storage is unavailable.
 - All user data stays inside the browser.

@@ -74,6 +74,8 @@ End the reminder by asking whether to start the epic. Wait for clear user
 approval. Do not treat an earlier planning approval as approval to start an
 epic.
 
+Section 14.1 has an exception for the repair-rules work.
+
 ## 3. Required Workflow Selection
 
 Before a Worker starts, the Project Orchestrator must name the task's required
@@ -113,8 +115,12 @@ The strict repair engine:
 
 - Must not import React, DOM APIs, CodeMirror, or Web Worker APIs.
 - Must never mutate the original input.
-- Must return explicit safe, ambiguous, or manual results.
-- Must never invent, remove, reorder, or change user data.
+- Must return explicit safe, likely, ambiguous, or manual results.
+- Must never invent, remove, reorder, or change user data. `doc/brd.md` 7.6
+  defines user data: the meaning of keys and values, not the way they are
+  written.
+- Must name every assumption of a likely repair, and must never return a repair
+  with an assumption as safe.
 - Must own `classifyRepairEligibility()`.
 - Eligibility classification may report only whether a supported repair rule
   may apply.
@@ -342,6 +348,11 @@ Every repair rule requires:
 - A data-preservation test.
 - An ambiguous or manual case when relevant.
 
+Every likely repair rule also requires:
+
+- A test proving the result is likely, never safe, and names every assumption.
+- A test proving a candidate with an undeclared assumption is rejected.
+
 Repair eligibility requires:
 
 - A supported-rule classification test.
@@ -427,6 +438,22 @@ invoice does not expose a required value.
 A task is not complete until its task execution report is complete and its epic
 execution report is updated. An epic is not complete until its epic execution
 report is complete. Follow `doc/execution-reports/README.md`.
+
+### 14.1 Exception for the Repair-Rules Work
+
+This exception covers only the work in `docs/features/repair-rules/PLAN.md`. It
+replaces the reporting rules of sections 1, 2, 2.1, and 14 for that work:
+
+- Write one execution report per phase:
+  `doc/execution-reports/repair-rules/phase-[number].md`.
+- Give every agent run one row: role, model, reasoning level, result, and usage,
+  or `Unavailable`.
+- Do not write task reports, epic reports, token estimates, or price
+  calculations.
+- The epic start reminder of section 2.1 is not needed. The user approved the
+  plan and all its phases on 2026-12-27.
+
+Never guess actual usage. All required reviews and verification still apply.
 
 ## 15. Required Verification
 

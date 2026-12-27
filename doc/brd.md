@@ -27,6 +27,8 @@ Rectifier will provide these tools in one simple place.
 - Help non-technical users work with JSON.
 - Keep all JSON processing inside the user's browser.
 - Repair clear JSON syntax errors without changing the user's data.
+- Suggest a likely repair when the fix needs an assumption, and name every
+  assumption to the user.
 - Work well on desktop and mobile devices.
 
 ## 4. Target Users
@@ -58,6 +60,7 @@ Rectifier will support:
 - JSON beautification
 - JSON minification
 - Safe JSON syntax repair
+- Likely JSON repair that the user checks and accepts
 - JSON conversion to CSV, XML, and YAML
 - Code, tree, and object views
 - Editing, copying, and downloading results
@@ -116,25 +119,72 @@ Rectifier will support:
 
 - Users can click **Repair JSON** to repair invalid JSON.
 - Repair JSON will only repair invalid JSON.
-- Rectifier may automatically propose a repair only when there is one clear,
-  safe syntax repair.
+- The user's data is the meaning of each key and value:
+  - The decoded text of a string.
+  - The exact digits of a number.
+  - `true`, `false`, and `null`.
+  - The type of each value.
+  - The order of the keys and values.
+- The way data is written is not data. For example, `'a'` and `"a"` hold the
+  same data.
+- The result of a repair analysis is a safe repair, a likely repair, a choice
+  between several repairs, or manual editing.
+- Rectifier may automatically propose a repair only when it finds one repair,
+  safe or likely.
+
+Safe repair:
+
+- A repair is safe only when it has one clear meaning, needs no assumption, and
+  no likely repair gives the input another meaning.
 - Safe repairs may insert or remove valid JSON syntax characters such as `"`,
   `,`, `:`, `{`, `}`, `[`, and `]`.
 - Safe repairs may replace invalid delimiter characters with valid JSON
-  delimiters only when the enclosed key or value stays exactly the same.
+  delimiters, and may rewrite how a key or value is written, only when the
+  user's data stays the same.
+- Safe repairs may remove or replace characters outside keys and values that hold
+  no data, such as a byte order mark or a Markdown code fence.
+- The only numbers that a repair may rewrite are `.5`, which becomes `0.5`, and
+  `+1`, which becomes `1`. The same holds for `-.5` and for numbers with more
+  digits. Every digit stays. Rectifier must not combine a rewritten number with
+  a missing comma beside it, because `[1 +2]` may be a sum.
+
+Likely repair:
+
+- A likely repair rests on one or more named assumptions, such as "the text ends
+  at the end of the line". One assumption makes the whole repair likely.
+- Rectifier must never call a likely repair safe.
+- The preview must name every assumption, and the user must accept the repair.
+- A likely repair may also contain safe fixes. It must not change anything else
+  that its assumptions do not name.
+- Removing a comment is a likely repair, because it deletes words that the user
+  wrote. The preview must show every removed comment in full. Rectifier must not
+  combine it with a missing closing bracket or brace, because the comment may
+  hide a property.
+- A line break inside text is a likely repair, because the text may have lost
+  its quotes. When both readings work, the user chooses.
+
+Limits of every repair:
+
 - A repair must preserve every key, value, number, text character, boolean,
-  null value, data type, and their original order.
-- A repair must not add, remove, replace, reorder, or guess user data.
+  null value, data type, and their original order. In a likely repair, only a
+  named assumption may decide how unclear input is read.
+- A repair must not add, remove, replace, or reorder user data. It must not
+  guess user data silently: every assumption is named.
 - Rectifier must refuse a proposed repair when it cannot verify that the user's
-  data remains unchanged.
+  data remains unchanged, apart from the named assumptions.
 - Rectifier must not automatically select a repair when multiple valid meanings
   are possible.
-- When Rectifier can generate reliable syntax-only choices without inventing
-  data, it may show those choices and let the user select the intended result.
+- When Rectifier can generate reliable choices without inventing data, it may
+  show those choices and let the user select the intended result. A choice that
+  needs an assumption must name it.
+- Unfinished text at the end of the input requires manual editing, because text
+  may be lost.
+- Input whose intended value or structure stays unclear requires manual editing.
+  The PRD lists these cases.
 - When Rectifier cannot generate reliable choices, it will highlight the error,
   explain the problem, and ask the user to edit it manually.
-- Rectifier will show a preview of every proposed syntax change before the user
-  accepts it.
+- Rectifier will show a preview of every proposed change before the user accepts
+  it.
 - Users can accept or reject the proposed repair.
 - The original JSON will stay unchanged in the left panel.
 - The repaired JSON will appear in the right panel after the user accepts the
@@ -142,12 +192,14 @@ Rectifier will support:
 - The repaired JSON will be editable.
 - Rectifier will validate the complete repaired JSON before showing it as a
   successful repair.
-- Rectifier will support safe repair for input up to 10 MB.
+- Rectifier will support safe and likely repair for input up to 10 MB.
 - For example, Rectifier may safely add the missing comma between two complete
   object properties.
 - For example, Rectifier may replace the single-quote delimiters in
   `{'name': 'jhon'}` with valid JSON double-quote delimiters because the key and
   value stay unchanged.
+- For example, Rectifier may propose a likely repair for `{"name: "John"}`. It
+  assumes that the property name ends before the colon.
 - For example, Rectifier must not propose a repair for `{'jhon'}` because the
   intended JSON value or structure is unclear.
 
@@ -249,11 +301,13 @@ Main actions will include:
 - Uncertain follow-on errors must not be shown as confirmed errors.
 - Repair JSON only runs after the user clicks the button.
 - Repair JSON only repairs invalid JSON.
-- Rectifier may automatically propose only clear syntax repairs with one safe
-  meaning.
+- Rectifier may automatically propose only a safe repair with one clear meaning,
+  or a likely repair that names every assumption.
+- A likely repair must never be called safe.
 - Rectifier may show reliable choices for ambiguous syntax, but it must never
   select a choice automatically.
-- Repair JSON must never change or guess the user's data.
+- Repair JSON must never change the user's data, as section 7.6 defines it, and
+  must never guess it silently.
 - Unclear repairs require user selection from reliable choices or manual user
   editing.
 - Users must preview and accept or reject proposed repairs.
@@ -274,7 +328,10 @@ The following items are not part of this BRD:
 - Cloud synchronization or collaborative editing
 - Automatic selection of an ambiguous repair
 - Free-text repair instructions
-- Changes to keys, values, data types, or data order during repair
+- Changes to the meaning of keys or values, to data types, or to data order
+  during repair, apart from how a likely repair reads unclear input under its
+  named assumptions
+- Repairs that need an assumption which Rectifier does not name
 
 ## 11. Success Criteria
 
@@ -286,11 +343,14 @@ Rectifier will be successful when:
 - Users can understand where invalid JSON is broken.
 - Users receive simple messages for all reliably located syntax errors.
 - Users can safely repair clear JSON syntax errors.
-- Users can process and safely repair supported JSON input up to 10 MB without
-  the interface becoming unusable.
-- Unclear errors are highlighted without Rectifier guessing the intended data.
+- Users see every assumption of a likely repair before they accept it.
+- Users can process and repair supported JSON input up to 10 MB without the
+  interface becoming unusable.
+- Unclear errors are highlighted without Rectifier silently guessing the intended
+  data.
 - Ambiguous repair choices require an explicit user selection.
-- Repair JSON never changes or guesses keys, values, data types, or data order.
+- Repair JSON never changes the meaning of keys or values, data types, or data
+  order, and never makes an assumption without naming it.
 - The original JSON remains unchanged while the repaired result is shown
   separately.
 - Users can beautify and minify valid JSON.

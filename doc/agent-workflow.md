@@ -21,7 +21,8 @@ file under `doc/implementation/`. Coding standards are defined in `AGENTS.md`.
 Agent model, reasoning, context, tool, retry, and fallback rules are defined in
 `doc/agent-model-routing.md`.
 Execution report ownership, cost terms, templates, and calculation rules are
-defined in `doc/execution-reports/README.md`.
+defined in `doc/execution-reports/README.md`. Section 8.1 has a reporting
+exception for the repair-rules work.
 
 ## 2. Core Workflow
 
@@ -177,24 +178,30 @@ Add a Repair Safety Reviewer for any task that changes:
 - Repair-related domain contracts.
 - Repair worker messages.
 - Candidate verification.
-- Repair preview or ambiguous-choice behavior.
+- Repair preview, likely-repair, or ambiguous-choice behavior.
 
 The Repair Safety Reviewer checks:
 
 - Original input remains unchanged.
-- No user data is invented, removed, reordered, or changed.
+- No user data is invented, removed, reordered, or changed. `doc/brd.md` 7.6
+  defines user data.
+- A likely repair names every assumption, changes nothing else apart from safe
+  fixes, and is never returned or shown as safe.
 - Repair eligibility classification never generates, verifies, selects, or
   exposes a repair candidate.
 - Full candidate generation and verification begin only after the user clicks
   Repair JSON.
 - Eligibility false positives continue to manual guidance without applying a
   repair.
-- Candidate semantic and exact-source data-token fingerprints match.
-- Syntax edits do not overlap protected key or value content.
+- Every unchanged key and value keeps its exact source.
+- Every changed key or value belongs to a supported repair rule and keeps the
+  same decoded data, apart from the named assumptions.
+- Every edit belongs to a supported repair rule. No other character changes.
 - Complete repaired JSON is strictly valid.
 - Ambiguous choices are never automatically selected.
 - Unsafe input returns manual guidance.
-- Safe, refusal, ambiguous, and data-preservation tests exist.
+- Safe, likely, refusal, ambiguous, and data-preservation tests exist where they
+  apply.
 
 A Repair Safety Reviewer rejection blocks the task.
 
@@ -575,6 +582,22 @@ not be guessed or divided between tasks.
 Detailed calculation and provider-neutral rules live in
 `doc/execution-reports/README.md`.
 
+### 8.1 Exception for the Repair-Rules Work
+
+This exception covers only the work in `docs/features/repair-rules/PLAN.md`. It
+replaces every rule of this workflow about task reports, epic reports, usage
+estimates, retry reserves, and cost, and the epic start reminder in section 3.1:
+
+- The Orchestrator writes one execution report per phase:
+  `doc/execution-reports/repair-rules/phase-[number].md`.
+- Every agent run gets one row: role, model, reasoning level, result, and usage,
+  or `Unavailable`.
+- No task reports, epic reports, token estimates, or price calculations are
+  written.
+
+Actual usage must never be guessed. All required reviews and verification still
+apply.
+
 ## 9. Task Acceptance
 
 The Project Orchestrator accepts a task only after:
@@ -667,7 +690,8 @@ Stop the task and notify the Orchestrator when:
 - The selected model tier is below the minimum required by
   `doc/agent-model-routing.md`.
 - The approved prototype conflicts with a safety rule.
-- A repair cannot be proven data-preserving.
+- A repair cannot be proven data-preserving, apart from the assumptions that a
+  likely repair names.
 - A required dependency or browser API is unsuitable.
 - The task requires editing files owned by another active Worker.
 - Verification fails outside the task's owned area.
