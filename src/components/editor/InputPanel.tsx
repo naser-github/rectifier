@@ -1,4 +1,4 @@
-import { Upload, X } from "lucide-react";
+import { Trash2, Upload } from "lucide-react";
 import type { ReactNode } from "react";
 import type { Diagnostic, SourcePosition } from "../../domain/diagnostics";
 import type { ValidationState } from "../../domain/workspace";
@@ -57,7 +57,7 @@ export function InputPanel({
             onClick={onUpload}
           />
           <IconButton
-            icon={<X size={15} />}
+            icon={<Trash2 size={15} />}
             label="Clear input"
             tooltip="Clear input"
             tooltipSide="bottom"

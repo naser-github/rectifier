@@ -66,13 +66,13 @@ const summarize = ({
     return {
       badge: "\u2026",
       title: "Checking JSON",
-      detail: "Validation runs automatically.",
+      detail: "Actions turn on when the check ends.",
     };
   }
   return {
     badge: "\u2713",
     title: "JSON is valid",
-    detail: "Validation runs automatically.",
+    detail: "Formatting, conversion, schema checking and result views are available.",
   };
 };
 

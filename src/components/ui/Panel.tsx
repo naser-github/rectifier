@@ -19,7 +19,7 @@ export function Panel({
   return (
     <div
       className={cn(
-        "flex flex-col overflow-hidden rounded-sm border border-line bg-paper",
+        "flex flex-col overflow-hidden rounded-[8px] border border-line bg-paper",
         className,
       )}
     >
@@ -27,11 +27,7 @@ export function Panel({
         <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 border-b border-line px-3 py-1.5">
           {(title ?? status) && (
             <div>
-              {title && (
-                <span className="text-xs font-medium uppercase tracking-wider text-muted">
-                  {title}
-                </span>
-              )}
+              {title && <span className="text-[13px] font-extrabold">{title}</span>}
               {status && (
                 <p className="mt-0.5 text-[11px] font-semibold text-muted">{status}</p>
               )}

@@ -1,5 +1,11 @@
 import { useEffect, useRef, useState, type ReactNode, type Ref } from "react";
-import { ArrowLeftRight, Hammer, Shrink, WandSparkles } from "lucide-react";
+import {
+  ArrowLeftRight,
+  ChevronRight,
+  Hammer,
+  Shrink,
+  WandSparkles,
+} from "lucide-react";
 import { DisabledReason } from "../ui/DisabledReason";
 import { cn } from "../../lib/cn";
 import { getActionEligibility, type ActionId } from "../../state/actionEligibility";
@@ -115,6 +121,9 @@ export function ActionDock({
                 >
                   <Icon size={16} aria-hidden="true" />
                   {label}
+                  {id === "convert" && (
+                    <ChevronRight size={14} aria-hidden="true" className="ml-auto" />
+                  )}
                 </button>
               </DisabledReason>
             );
@@ -170,10 +179,10 @@ export function ActionDock({
                 disabled={!enabled}
                 onClick={onRepair}
                 className={cn(
-                  "flex min-h-11 w-full items-center gap-2 rounded-[6px] border px-3 text-xs font-extrabold transition-colors lg:justify-center lg:gap-1.5 lg:px-1",
+                  "flex min-h-11 w-full items-center gap-2 rounded-[6px] border px-3 text-xs font-extrabold transition-colors lg:min-h-[54px] lg:justify-center lg:gap-1.5 lg:px-1",
                   enabled
                     ? "border-red-accent bg-red-accent text-white hover:brightness-110"
-                    : "pointer-events-none border-line bg-white opacity-50",
+                    : "pointer-events-none border-red-accent bg-red-accent text-white opacity-40",
                 )}
               >
                 <Hammer size={16} aria-hidden="true" />

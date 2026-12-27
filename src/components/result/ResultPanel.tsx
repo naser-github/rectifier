@@ -1,4 +1,4 @@
-import { Copy, Download } from "lucide-react";
+import { Code, Copy, Download } from "lucide-react";
 import { useCallback, useEffect, useState, type ReactNode, type Ref } from "react";
 import type { ResultDocument } from "../../domain/result";
 import type { TreeRow } from "../../domain/tree";
@@ -228,7 +228,10 @@ export function ResultPanel({
         </div>
       ) : (
         <div className="grid min-h-0 flex-1 place-items-center bg-white/50 p-6 text-center">
-          <div>
+          <div className="flex flex-col items-center">
+            <span className="mb-3 grid size-11 place-items-center rounded-full border border-line">
+              <Code size={18} aria-hidden="true" />
+            </span>
             <p className="text-sm font-extrabold">No result yet</p>
             <p className="mt-2 max-w-64 text-xs leading-5 text-muted">
               Use an action to create formatted or repaired JSON.
