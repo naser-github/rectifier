@@ -23,10 +23,10 @@ export function IconButton({
     <button
       aria-label={label}
       className={cn(
-        "inline-flex size-10 items-center justify-center rounded-sm text-muted transition-colors lg:size-8",
-        "hover:bg-black/5 hover:text-black active:bg-black/10",
+        "inline-flex size-10 items-center justify-center rounded-sm border border-line bg-white text-muted transition-colors lg:size-8",
+        "hover:bg-paper hover:text-black active:bg-black/10",
         "focus-visible:outline-2 focus-visible:outline-red-accent focus-visible:outline-offset-2",
-        "disabled:pointer-events-none disabled:opacity-40",
+        "disabled:pointer-events-none disabled:opacity-50",
         className,
       )}
       disabled={disabled}

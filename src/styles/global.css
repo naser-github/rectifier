@@ -14,14 +14,14 @@
   --color-red: #ea4242;
   --color-paper: #f6f4f1;
   --color-white: #ffffff;
-  --color-line: #a09d98;
+  --color-line: #6f6b65;
   --color-muted: #706d68;
   /* The same colours as channels, so that Tailwind can add an opacity. */
   --rgb-black: 0 0 0;
   --rgb-red: 234 66 66;
   --rgb-paper: 246 244 241;
   --rgb-white: 255 255 255;
-  --rgb-line: 160 157 152;
+  --rgb-line: 111 107 101;
   --rgb-muted: 112 109 104;
   font-family: Prompt, "Trebuchet MS", system-ui, sans-serif;
   color: var(--color-black);

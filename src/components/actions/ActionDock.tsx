@@ -110,7 +110,7 @@ export function ActionDock({
                     "flex min-h-11 w-full items-center gap-2 rounded-[6px] border px-3 text-xs font-extrabold transition-colors",
                     enabled
                       ? "border-line bg-white hover:bg-paper"
-                      : "pointer-events-none border-line bg-white opacity-40",
+                      : "pointer-events-none border-line bg-white opacity-50",
                   )}
                 >
                   <Icon size={16} aria-hidden="true" />
@@ -173,7 +173,7 @@ export function ActionDock({
                   "flex min-h-11 w-full items-center gap-2 rounded-[6px] border px-3 text-xs font-extrabold transition-colors lg:justify-center lg:gap-1.5 lg:px-1",
                   enabled
                     ? "border-red-accent bg-red-accent text-white hover:brightness-110"
-                    : "pointer-events-none border-line bg-white opacity-40",
+                    : "pointer-events-none border-line bg-white opacity-50",
                 )}
               >
                 <Hammer size={16} aria-hidden="true" />

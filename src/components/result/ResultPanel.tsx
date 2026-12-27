@@ -164,11 +164,11 @@ export function ResultPanel({
                       setViewMode(mode);
                     }}
                     className={cn(
-                      "min-h-10 min-w-10 rounded-sm px-2 text-[11px] font-extrabold uppercase transition-colors lg:min-h-8",
+                      "min-h-10 min-w-10 rounded-sm border px-2 text-[11px] font-extrabold uppercase transition-colors lg:min-h-8",
                       isShown
-                        ? "bg-black text-white"
-                        : "text-muted hover:bg-black/5 hover:text-black",
-                      reason !== "" && "pointer-events-none opacity-40",
+                        ? "border-black bg-black text-white"
+                        : "border-line bg-white text-muted hover:bg-paper hover:text-black",
+                      reason !== "" && "pointer-events-none opacity-50",
                     )}
                     aria-label={`${mode} view`}
                   >
