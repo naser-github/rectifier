@@ -3,8 +3,9 @@
  * pass as the repair, so an error is only called repairable when a repair rule
  * really takes it. It builds no candidate.
  */
+import type { Lexeme, LexemeList, LexemeProblem } from "./lexemes";
 import { isAdjacentLastValue, isUnstructuredPair } from "./rules";
-import type { Fix, FixList, Lexeme, LexemeProblem, State } from "./scan";
+import type { Fix, FixList, State } from "./scan";
 import { createScan, isTouchingValue, readLexemes } from "./scan";
 import { isQuoteMark } from "./textBounds";
 import { iterateRepairTokens } from "./tokenizer";
@@ -100,15 +101,16 @@ const repairableError = (
   problem,
 });
 
-/** Lists the broken values from `start` on, once the walk has ended. */
+/** Lists the broken values from `start` up to `end`, once the walk has ended. */
 const reportBrokenValues = (
-  lexemes: readonly Lexeme[],
+  lexemes: LexemeList,
   start: number,
   isCertain: boolean,
   errors: LocatedError[],
+  end = lexemes.length,
 ): void => {
-  for (let index = start; index < lexemes.length; index += 1) {
-    const lexeme = lexemes[index];
+  for (let index = start; index < end; index += 1) {
+    const lexeme = lexemes.get(index);
     if (lexeme === undefined) break;
     const isSeparator = lexeme.kind === "=" || lexeme.kind === ";";
     const problem = lexeme.problem ?? (isSeparator ? "bad-character" : undefined);
@@ -121,19 +123,15 @@ const reportBrokenValues = (
   }
 };
 
-const reportPair = (lexemes: readonly Lexeme[], errors: LocatedError[]): number => {
-  reportBrokenValues(lexemes.slice(0, 1), 0, true, errors);
-  errors.push(repairableError("adjacent-values", lexemes[1]?.startOffset ?? 0));
+const reportPair = (lexemes: LexemeList, errors: LocatedError[]): number => {
+  reportBrokenValues(lexemes, 0, true, errors, 1);
+  errors.push(repairableError("adjacent-values", lexemes.get(1)?.startOffset ?? 0));
   reportBrokenValues(lexemes, 1, true, errors);
   return Number.POSITIVE_INFINITY;
 };
 
 /** Returns the offset where the structure breaks, or Infinity. */
-const walk = (
-  input: string,
-  lexemes: readonly Lexeme[],
-  errors: LocatedError[],
-): number => {
+const walk = (input: string, lexemes: LexemeList, errors: LocatedError[]): number => {
   const scan = createScan(input, lexemes);
   let state: State = scan.start;
   let hasManual = false;
@@ -161,8 +159,8 @@ const walk = (
     }
 
     for (const [position, fix] of added.entries()) {
-      const lexeme = lexemes[index];
-      const previous = lexemes[index - 1];
+      const lexeme = lexemes.get(index);
+      const previous = lexemes.get(index - 1);
       if (fix.ruleId === "trailing-comma") {
         repairable("trailing-comma", fix.startOffset);
       } else if (fix.ruleId === "single-quote-delimiters") {
@@ -198,7 +196,7 @@ const walk = (
   };
 
   for (let index = 0; index < lexemes.length; index += 1) {
-    const lexeme = lexemes[index];
+    const lexeme = lexemes.get(index);
     if (lexeme === undefined) break;
     const { problem, startOffset } = lexeme;
 
@@ -224,7 +222,7 @@ const walk = (
     const { expect, stack } = state;
     const isValueExpected = expect === "value" || expect === "first-item";
     const isKeyExpected = expect === "key" || expect === "first-key";
-    const nextKind = lexemes[index + 1]?.kind;
+    const nextKind = lexemes.kindAt(index + 1);
 
     if (lexeme.kind === "=" && expect === "colon") {
       manual("wrong-colon", startOffset);
@@ -279,7 +277,7 @@ const walk = (
       index,
       breakProblem(state),
       startOffset,
-      expect === "colon" ? nameRange(lexemes[index - 1]) : undefined,
+      expect === "colon" ? nameRange(lexemes.get(index - 1)) : undefined,
     );
   }
 
@@ -287,7 +285,7 @@ const walk = (
     manual(
       breakProblem(state),
       input.length,
-      state.expect === "colon" ? nameRange(lexemes.at(-1)) : undefined,
+      state.expect === "colon" ? nameRange(lexemes.get(lexemes.length - 1)) : undefined,
     );
     return input.length;
   }
@@ -330,19 +328,15 @@ const isNamePlace = ({ expect, stack }: State): boolean =>
   (expect === "after-value" && stack.opener === "{");
 
 /** A word in the place of a property name, with its colon. */
-const isUnquotedName = (
-  lexemes: readonly Lexeme[],
-  index: number,
-  state: State,
-): boolean => {
-  const lexeme = lexemes[index];
-  const separator = lexemes[index + 1]?.kind;
+const isUnquotedName = (lexemes: LexemeList, index: number, state: State): boolean => {
+  const lexeme = lexemes.get(index);
+  const separator = lexemes.kindAt(index + 1);
   return (
     isNamePlace(state) &&
     lexeme?.kind === "value" &&
     !lexeme.isString &&
     !lexeme.isEndUnknown &&
-    !isTouchingValue(lexemes[index - 1], lexeme.startOffset) &&
+    !isTouchingValue(lexemes.get(index - 1), lexeme.startOffset) &&
     (separator === ":" || separator === "=")
   );
 };
@@ -353,20 +347,20 @@ const isUnquotedName = (
  */
 const missingNameQuote = (
   input: string,
-  lexemes: readonly Lexeme[],
+  lexemes: LexemeList,
   index: number,
   state: State,
 ): { readonly problem: ManualProblem; readonly shown: ShownRange } | null => {
-  const key = lexemes[index];
+  const key = lexemes.get(index);
   if (
     !isNamePlace(state) ||
     key?.kind !== "value" ||
     !key.isString ||
     key.isEndUnknown ||
     // Then its opening quote may be the closing one of that value.
-    isTouchingValue(lexemes[index - 1], key.startOffset) ||
-    lexemes[index + 1]?.kind !== "value" ||
-    !isTouchingValue(key, lexemes[index + 1]?.startOffset ?? -1)
+    isTouchingValue(lexemes.get(index - 1), key.startOffset) ||
+    lexemes.kindAt(index + 1) !== "value" ||
+    !isTouchingValue(key, lexemes.get(index + 1)?.startOffset ?? -1)
   ) {
     return null;
   }

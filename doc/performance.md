@@ -43,6 +43,50 @@
 | --- | --- | --- |
 | 10 MB valid | 142,758,736 B used JS heap | Recorded |
 
+### Memory of validation and repair analysis at 10 MB
+
+Measured 2026-12-27 with Node 26.11.1 on Linux. "Before" keeps one object for each
+value and character. "After" is step 4a of the repair rules, which packs them into
+nine bytes each (`src/engine/repair/lexemes.ts`).
+
+The scan data of a 10 MB list of zeros with one error: 753 MiB before, 90 MiB
+after. The limit is 120 MiB, with array buffers counted.
+
+Highest memory of a process that validates the input and then analyses the
+repair, as the worker does. It includes Node itself and the input. The median of
+five runs, with the range:
+
+| Input | Errors | Result | Before | After | Limit |
+| --- | --- | --- | --- | --- | --- |
+| Many values: 5.2 million zeros | 1 | safe | 1,086 MiB (1,075 to 1,334) | 524 MiB (512 to 525) | 576 MiB |
+| Many changes: 1 million missing commas | 1,000,000 | safe | 477 MiB (477 to 478) | 414 MiB (410 to 419) | 455 MiB |
+| Four choices: one `]` with four possible places | 1 | ambiguous | 622 MiB (620 to 624) | 575 MiB (557 to 578) | 632 MiB |
+| One long text | 1 | safe | 149 MiB (149 to 150) | 149 MiB (149 to 150) | 163 MiB |
+
+These runs use `--predictable --predictable-gc-schedule`. The first flag removes
+the background threads, the second fixes how the heap grows. Without the flags the
+garbage collector may wait longer, which is closer to real use, but the value
+then also shows when it ran. Ranges of five runs without the flags:
+
+| Input | Before | After |
+| --- | --- | --- |
+| Many values | 2,120 to 2,712 MiB | 580 to 597 MiB |
+| Many changes | 638 to 654 MiB | 538 to 688 MiB |
+| Four choices | 1,052 to 1,681 MiB | 669 to 685 MiB |
+| One long text | 142 to 143 MiB | 142 to 143 MiB |
+
+- A later step may not pass the "After" value of the first table by more than 10%.
+  That is the limit in the table, and `tests/speed/workerMemory.speed.test.ts`
+  checks it.
+- With one object for each lexeme, as before, "many values" and "many changes"
+  pass their limits and the test fails. "Four choices" would stay just below its
+  limit.
+- The test runs the four inputs side by side, which takes about 20 s. The values were
+  then the same or up to 4% lower: 512, 404 to 406, 553 to 569 and 149 to 150 MiB.
+- The limits were measured with Node 26 only. The `Dockerfile` uses Node 22, which
+  may need its own values. Chrome was not measured either.
+- The time did not change by more than the normal difference between runs.
+
 ### Beautify of 10 MB
 
 Fixture: compact array of small objects (`generateSmallObjectArray`), input
@@ -116,6 +160,9 @@ Measured with highlighting forced on: caret moved to the end, then six keys.
 ```bash
 # Speed tests only
 npm test -- --run --project speed
+
+# Only the memory of the worker at 10 MB
+npm test -- --run --project speed tests/speed/workerMemory.speed.test.ts
 
 # Production build
 npm run build

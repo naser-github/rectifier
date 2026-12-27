@@ -8,6 +8,8 @@
  * value. The scan follows each such place as well, so that a repair is only
  * called safe when a single meaning is left.
  */
+import type { Lexeme, LexemeKind, LexemeList, LexemeProblem } from "./lexemes";
+import { createLexemeStore } from "./lexemes";
 import { CODE_FENCE, isLineBreak, isQuoteMark } from "./textBounds";
 import type { RepairToken } from "./tokenizer";
 
@@ -17,36 +19,6 @@ export type SyntaxRepairRuleId =
   | "missing-comma"
   | "single-quote-delimiters"
   | "trailing-comma";
-
-/** "=" and ";" are only read for diagnostics. No fix takes them. */
-export type LexemeKind = "{" | "}" | "[" | "]" | ":" | "," | "=" | ";" | "value";
-
-export interface Lexeme {
-  readonly kind: LexemeKind;
-  readonly startOffset: number;
-  readonly endOffset: number;
-  readonly isString: boolean;
-  readonly isSingleQuoted: boolean;
-  /** Only set when reading for diagnostics, which goes past broken values. */
-  readonly problem?: LexemeProblem;
-  /** The end of this value is a guess, so nothing after it is certain. */
-  readonly isEndUnknown?: true;
-}
-
-export type LexemeProblem =
-  | "bad-character"
-  | "bad-number"
-  | "bad-string"
-  | "bad-word"
-  /** A curly quote or a backtick. */
-  | "other-quote"
-  /** A string that runs into the next lines, where its quote is likely missing. */
-  | "missing-line-quote"
-  /** undefined, NaN or Infinity. */
-  | "no-such-word"
-  /** True, False or None. */
-  | "python-word"
-  | "unclosed-string";
 
 export interface Fix {
   readonly ruleId: SyntaxRepairRuleId;
@@ -104,22 +76,23 @@ const present = <T>(value: T | null | undefined): T => {
 export function readLexemes(
   input: string,
   tokens: Iterable<RepairToken>,
-): readonly Lexeme[] | null;
+): LexemeList | null;
 export function readLexemes(
   input: string,
   tokens: Iterable<RepairToken>,
   keepsProblems: true,
-): readonly Lexeme[];
+): LexemeList;
 export function readLexemes(
   input: string,
   tokens: Iterable<RepairToken>,
   keepsProblems = false,
-): readonly Lexeme[] | null {
-  const lexemes: Lexeme[] = [];
+): LexemeList | null {
+  const lexemes = createLexemeStore(input.length);
+  const lastLexeme = () => lexemes.get(lexemes.length - 1);
 
   /** Scalars that touch a broken one, such as "@bad", are one broken value. */
   const addScalar = (start: number, end: number, problem: LexemeProblem | null) => {
-    const last = lexemes.at(-1);
+    const last = lastLexeme();
     if (
       keepsProblems &&
       last?.kind === "value" &&
@@ -127,18 +100,18 @@ export function readLexemes(
       last.endOffset === start &&
       (problem !== null || last.problem !== undefined)
     ) {
-      lexemes[lexemes.length - 1] = {
+      lexemes.replaceLast({
         ...last,
         endOffset: end,
         problem: joinedProblem(last.problem, problem),
-      };
+      });
       return;
     }
 
-    lexemes.push({
+    lexemes.add({
       ...valueLexeme(start, end, false, false),
-      ...(problem !== null && { problem }),
-      ...(problem === "other-quote" && { isEndUnknown: true }),
+      isEndUnknown: problem === "other-quote",
+      problem: problem ?? undefined,
     });
   };
 
@@ -153,11 +126,11 @@ export function readLexemes(
       }
       const problem = isBroken ? wordProblem(token.kind, token.source) : null;
       if (problem === "other-quote" && token.source.length > 1) {
-        lexemes.push({
+        lexemes.add({
           ...valueLexeme(token.startOffset, token.endOffset, true, false),
-          problem,
           // “a": "b” may be two texts with mixed quotes.
-          ...(token.source.includes('"') && { isEndUnknown: true }),
+          isEndUnknown: token.source.includes('"'),
+          problem,
         });
       } else {
         addScalar(token.startOffset, token.endOffset, problem);
@@ -166,11 +139,13 @@ export function readLexemes(
     }
 
     if (token.source !== '"' && token.source !== "'") {
-      lexemes.push({
+      lexemes.add({
         endOffset: token.endOffset,
+        isEndUnknown: false,
         isSingleQuoted: false,
         isString: false,
         kind: (token.source === "=>" ? "=" : token.source) as LexemeKind,
+        problem: undefined,
         startOffset: token.startOffset,
       });
       continue;
@@ -190,15 +165,15 @@ export function readLexemes(
       input[token.startOffset] === "'",
     );
     if (isSound) {
-      lexemes.push(lexeme);
+      lexemes.add(lexeme);
     } else if (
       // A quote that touches the value before it may be a closing one itself.
-      !isTouchingValue(lexemes.at(-1), lexeme.startOffset) &&
+      !isTouchingValue(lastLexeme(), lexeme.startOffset) &&
       isRunOver(input, content.source, isClosed ? lexeme.endOffset : null)
     ) {
-      lexemes.push({ ...lexeme, isEndUnknown: true, problem: "missing-line-quote" });
+      lexemes.add({ ...lexeme, isEndUnknown: true, problem: "missing-line-quote" });
     } else {
-      lexemes.push({ ...lexeme, problem: isClosed ? "bad-string" : "unclosed-string" });
+      lexemes.add({ ...lexeme, problem: isClosed ? "bad-string" : "unclosed-string" });
     }
     // The closing quote says nothing more.
     if (isClosed) rest.next();
@@ -264,9 +239,11 @@ const valueLexeme = (
   isSingleQuoted: boolean,
 ): Lexeme => ({
   endOffset,
+  isEndUnknown: false,
   isSingleQuoted,
   isString,
   kind: "value",
+  problem: undefined,
   startOffset,
 });
 
@@ -303,17 +280,17 @@ export interface State {
   readonly paths: readonly Path[];
 }
 
-export const scanRepairs = (input: string, lexemes: readonly Lexeme[]): ScanResult =>
+export const scanRepairs = (input: string, lexemes: LexemeList): ScanResult =>
   createScan(input, lexemes).meanings();
 
 /**
  * Only the pass without branches, for eligibility: the first fix it needs, or
  * null when no fix is needed or the grammar cannot be followed.
  */
-export const findFirstFix = (input: string, lexemes: readonly Lexeme[]): Fix | null =>
+export const findFirstFix = (input: string, lexemes: LexemeList): Fix | null =>
   createScan(input, lexemes).firstFix();
 
-export const createScan = (input: string, lexemes: readonly Lexeme[]) => {
+export const createScan = (input: string, lexemes: LexemeList) => {
   let ids = 0;
   const root: Stack = {
     children: new Map(),
@@ -351,8 +328,8 @@ export const createScan = (input: string, lexemes: readonly Lexeme[]) => {
 
   /** Reads one lexeme. Null when this state cannot take it. */
   const step = (state: State, index: number): State | null => {
-    const lexeme = present(lexemes[index]);
-    const previous = lexemes[index - 1];
+    const lexeme = present(lexemes.get(index));
+    const previous = lexemes.get(index - 1);
     const { stack, expect } = state;
     const { kind } = lexeme;
     const isValueStart = kind === "value" || kind === "{" || kind === "[";
@@ -425,7 +402,7 @@ export const createScan = (input: string, lexemes: readonly Lexeme[]) => {
         if (!isValueStart) return null;
         // In an object only a key with its colon proves where a comma belongs.
         // In an array nothing proves it for two touching values.
-        const isKey = lexeme.isString && lexemes[index + 1]?.kind === ":";
+        const isKey = lexeme.isString && lexemes.kindAt(index + 1) === ":";
         if (isObject ? !isKey : isGlued) return null;
         const comma = withFixes(state, insert("missing-comma", ","));
         return step({ ...comma, expect: isObject ? "key" : "value" }, index);
@@ -435,8 +412,8 @@ export const createScan = (input: string, lexemes: readonly Lexeme[]) => {
 
   /** A comma, present or missing, with a later value behind it. */
   const isSeparator = (state: State, index: number): boolean => {
-    const kind = lexemes[index]?.kind;
-    const next = lexemes[index + 1]?.kind;
+    const kind = lexemes.kindAt(index);
+    const next = lexemes.kindAt(index + 1);
 
     return (
       state.expect === "after-value" &&
@@ -452,7 +429,7 @@ export const createScan = (input: string, lexemes: readonly Lexeme[]) => {
     const found = [state];
     if (maxClosed === 0 || !isSeparator(state, index)) return found;
 
-    const offset = present(lexemes[index - 1]).endOffset;
+    const offset = present(lexemes.get(index - 1)).endOffset;
     let { stack } = state;
     let closers = "";
     while (closers.length < maxClosed && stack.depth > 1) {

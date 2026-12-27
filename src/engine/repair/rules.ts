@@ -1,6 +1,7 @@
 /** Turns the fixes of one token pass into unverified repair candidates. */
 import type { SyntaxEdit } from "../../domain/repair";
-import type { Fix, Lexeme, SyntaxRepairRuleId } from "./scan";
+import type { Lexeme, LexemeList } from "./lexemes";
+import type { Fix, SyntaxRepairRuleId } from "./scan";
 import { findFirstFix, quoteFixes, readLexemes, scanRepairs } from "./scan";
 import type { RepairToken } from "./tokenizer";
 import { iterateRepairTokens } from "./tokenizer";
@@ -79,9 +80,10 @@ export const findRepairRule = (input: string): SyntaxRepairRuleId | null => {
   if (first !== null) return first.ruleId;
   if (isAdjacentLastValue(lexemes)) return "missing-comma";
 
-  return lexemes.some((lexeme) => lexeme.isSingleQuoted)
-    ? "single-quote-delimiters"
-    : null;
+  for (let index = 0; index < lexemes.length; index += 1) {
+    if (lexemes.get(index)?.isSingleQuoted) return "single-quote-delimiters";
+  }
+  return null;
 };
 
 const found = (candidates: readonly SyntaxRepairCandidate[]): SyntaxRepairSearch => ({
@@ -90,10 +92,11 @@ const found = (candidates: readonly SyntaxRepairCandidate[]): SyntaxRepairSearch
 });
 
 /** Exactly a string and one more scalar, with no structure around them. */
-export const isUnstructuredPair = (lexemes: readonly Lexeme[]): boolean => {
-  const [first, second] = lexemes;
+export const isUnstructuredPair = (lexemes: LexemeList): boolean => {
+  if (lexemes.length !== 2) return false;
+  const first = lexemes.get(0);
+  const second = lexemes.get(1);
   return (
-    lexemes.length === 2 &&
     first?.kind === "value" &&
     first.isString &&
     second?.kind === "value" &&
@@ -101,10 +104,8 @@ export const isUnstructuredPair = (lexemes: readonly Lexeme[]): boolean => {
   );
 };
 
-const pairCandidates = (
-  lexemes: readonly Lexeme[],
-): readonly SyntaxRepairCandidate[] => {
-  const [first, second] = lexemes as readonly [Lexeme, Lexeme];
+const pairCandidates = (lexemes: LexemeList): readonly SyntaxRepairCandidate[] => {
+  const [first, second] = lastLexemes(lexemes, 2) as [Lexeme, Lexeme];
   const wrap = (
     opener: string,
     separator: SyntaxEdit,
@@ -141,11 +142,19 @@ const pairCandidates = (
   ];
 };
 
+const lastLexemes = (
+  lexemes: LexemeList,
+  count: number,
+): readonly (Lexeme | undefined)[] =>
+  Array.from({ length: count }, (_, index) =>
+    lexemes.get(lexemes.length - count + index),
+  );
+
 /** An object that ends with `: value value}`. */
-export const isAdjacentLastValue = (lexemes: readonly Lexeme[]): boolean => {
-  const [colon, first, second, closer] = lexemes.slice(-4);
+export const isAdjacentLastValue = (lexemes: LexemeList): boolean => {
+  const [colon, first, second, closer] = lastLexemes(lexemes, 4);
   return (
-    lexemes[0]?.kind === "{" &&
+    lexemes.kindAt(0) === "{" &&
     colon?.kind === ":" &&
     first?.kind === "value" &&
     second?.kind === "value" &&
@@ -155,15 +164,19 @@ export const isAdjacentLastValue = (lexemes: readonly Lexeme[]): boolean => {
 };
 
 const adjacentValueCandidates = (
-  lexemes: readonly Lexeme[],
+  lexemes: LexemeList,
 ): readonly SyntaxRepairCandidate[] => {
-  const [, first, second, closer] = lexemes.slice(-4) as [
+  const [, first, second, closer] = lastLexemes(lexemes, 4) as [
     Lexeme,
     Lexeme,
     Lexeme,
     Lexeme,
   ];
-  const quotes = lexemes.flatMap(quoteFixes).map(toEdit);
+  const quotes: SyntaxEdit[] = [];
+  for (let index = 0; index < lexemes.length; index += 1) {
+    const lexeme = lexemes.get(index);
+    if (lexeme?.isSingleQuoted) quotes.push(...quoteFixes(lexeme).map(toEdit));
+  }
   const candidate = (
     edits: readonly SyntaxEdit[],
     summary: string,
