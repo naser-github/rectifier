@@ -32,22 +32,40 @@ describe("a missing closing quote after a property name", () => {
     ['{"name: "John"}', "name", 1, 2],
     ['{\n  "name: "John",\n  "x": 1\n}', "name", 2, 3],
     ['{"a":1,"name: "John"}', "name", 1, 8],
-    ["{'name: 'John'}", "name", 1, 2],
     ['{"age: "5"}', "age", 1, 2],
     ['{"name: ""}', "name", 1, 2],
     // A closing quote of another kind is not part of the name.
     [`{'a":'b'}`, "a", 1, 2],
     ['{"a\\": "b"}', "a", 1, 2],
     ['{"a”: "b"}', "a", 1, 2],
-    // The missing comma in front of it does not hide it.
-    ['{\n"a":1\n"name: "John"}', "name", 3, 1],
   ])("names the property in %j", (text, name, line, column) => {
     expect(certain(text)).toEqual([[after(name), line, column]]);
   });
 
-  it("points at line 2, column 3 of the user's example", () => {
-    expect(certain(userExample)).toEqual([[after("name"), 2, 3]]);
-    expect(uncertainOffsets(userExample).length).toBeGreaterThan(0);
+  it("names the errors beside it as well", () => {
+    const single = "Single quotes are not valid JSON string delimiters.";
+    expect(certain("{'name: 'John'}")).toEqual([
+      [single, 1, 2],
+      [after("name"), 1, 2],
+      [single, 1, 9],
+    ]);
+    expect(certain('{\n"a":1\n"name: "John"}')).toEqual([
+      ["Missing comma at line 3.", 3, 1],
+      [after("name"), 3, 1],
+    ]);
+  });
+
+  it("names every missing quote and comma of the user's example", () => {
+    expect(certain(userExample)).toEqual([
+      [after("name"), 2, 3],
+      ["Missing comma at line 4.", 4, 3],
+      [LINE_QUOTE, 6, 14],
+      ["Missing comma at line 8.", 8, 3],
+      [LINE_QUOTE, 9, 5],
+      ["Missing comma at line 10.", 10, 5],
+      [LINE_QUOTE, 10, 5],
+    ]);
+    expect(uncertainOffsets(userExample)).toEqual([]);
   });
 
   it("does not claim it where the quote touches the value before it", () => {
@@ -68,14 +86,28 @@ describe("text that runs over the end of its line", () => {
     ['{\n  "a": "x,\n  "b": 1\n}', 2, 8],
     ['{\n  "a": "x\n}', 2, 8],
     ['{\r\n  "a": "x,\r\n  "b": 1\r\n}', 2, 8],
-    ['[\n  "editor\n  "viewer\n]', 2, 3],
     ['[{"a":"x},\n{"b":1}]', 1, 7],
     ['{"a: 1,\n"b": 2}', 1, 2],
-    ["['x,\n'y']", 1, 2],
     // A comment sign inside the text does not start a comment.
     ['{"a":"x, // note\n"b":1}', 1, 6],
   ])("points at the opening quote in %j", (text, line, column) => {
     expect(certain(text).at(-1)).toEqual([LINE_QUOTE, line, column]);
+  });
+
+  it("names every such line, with the comma between them", () => {
+    expect(certain('[\n  "editor\n  "viewer\n]')).toEqual([
+      [LINE_QUOTE, 2, 3],
+      ["Missing comma at line 3.", 3, 3],
+      [LINE_QUOTE, 3, 3],
+    ]);
+  });
+
+  it("names the single quotes beside it", () => {
+    expect(certain("['x,\n'y']")).toEqual([
+      ["Single quotes are not valid JSON string delimiters.", 1, 2],
+      [LINE_QUOTE, 1, 2],
+      ["Single quotes are not valid JSON string delimiters.", 2, 1],
+    ]);
   });
 
   it.each([
@@ -408,6 +440,7 @@ describe("text that needs other quotes or an escape", () => {
     "It holds a raw tab or another control character. JSON writes a tab as \\t.";
   const TWO_TEXTS =
     "It holds a quote next to a separator, a bracket or another quote, so it may be two texts.";
+  const LINE_BREAK = "It holds a line break. JSON writes one as \\n.";
   const ESCAPE = "It holds a raw line break, or an escape that JSON does not know.";
 
   it.each([
@@ -447,9 +480,10 @@ describe("text that needs other quotes or an escape", () => {
     ["['a”,“b']", TWO_TEXTS],
     [`['a' "b“,'c"]`, TWO_TEXTS],
     [`["b“,'c" 'a']`, TWO_TEXTS],
-    [`['say "hi"\n']`, ESCAPE],
+    [`['say "hi"\n']`, LINE_BREAK],
     [`['say "hi" \\q']`, ESCAPE],
-    ['["x\ny"]', ESCAPE],
+    ['["x\ny"]', LINE_BREAK],
+    ['["x\\q\ny"]', ESCAPE],
     ['["x\ty"]', TAB],
   ])("names the real cause in %j", (text, explanation) => {
     expect(

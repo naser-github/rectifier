@@ -24,10 +24,11 @@ import { readText } from "./textChanges";
 
 export const MAX_REPAIR_DEPTH = 100_000;
 /**
- * A change is one fix, one comment, one string in other quotes, one character in a
- * string that needs an escape, one name, number or word in another form, or one mark or
- * non-breaking space around the values. However the input is read, it needs as many
- * fixes: one for each place between two values, and the same number of closers.
+ * A change is one fix, one comment, one string in other quotes, one character or line
+ * break in a string that needs an escape, one closing quote, one name, number or word
+ * in another form, or one mark or non-breaking space around the values. However the
+ * input is read, it needs as many fixes: one for each place between two values, and the
+ * same number of closers.
  */
 export const MAX_REPAIR_CHANGES = 1_000_000;
 
@@ -51,11 +52,19 @@ const STRUCTURE = "{}[]:,\"'/";
 const isNameBetween = (input: string, start: number, end: number): boolean =>
   start >= 0 && isBareName(input.slice(start, end));
 
-export const findRepairLimitBreach = (input: string): RepairLimitBreach | null => {
+/**
+ * `changesBefore` is what a likely reading has changed already to get this input. The
+ * closing quotes that a text lacks are only known there. In the original each of them
+ * makes a text run on, which counts as a line break or a missing comma.
+ */
+export const findRepairLimitBreach = (
+  input: string,
+  changesBefore = 0,
+): RepairLimitBreach | null => {
   /** The open containers: 1 for an object, 0 for a list. */
   const open: (0 | 1)[] = [];
   let openObjects = 0;
-  let changes = 0;
+  let changes = changesBefore;
   let errorPrefixEnd = -1;
   let last: Last = "other";
   let offset = 0;
@@ -84,9 +93,15 @@ export const findRepairLimitBreach = (input: string): RepairLimitBreach | null =
   };
   const text = (end: number): void => {
     let found = 0;
-    const state = readText(input, offset, end, () => {
-      found += 1;
-    });
+    const state = readText(
+      input,
+      offset,
+      end,
+      () => {
+        found += 1;
+      },
+      "with-line-breaks",
+    );
     // A broken text is not repaired, so nothing in it is a change.
     if (state !== "sound" && state !== "with-controls") return;
     for (; found > 0; found -= 1) change();

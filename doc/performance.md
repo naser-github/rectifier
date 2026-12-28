@@ -148,6 +148,41 @@ input with comments. While other tests loaded the machine it measured 217 ms.
 Over the budget: 900,000 `None,` and then `[1,2,3`, which gives choices, took one page
 task of 284 ms in Chrome (limit 250 ms).
 
+### Missing quotes and line breaks at 10 MB
+
+Measured 2026-12-28 with step 10 of the repair rules, load average 2 to 3. The
+worker times are one run in Node 26, without the browser. The longest task is from
+the click on Repair JSON until the dialog is open, in installed Chrome (headless,
+production build).
+
+| Input | Size | Outcome | Validation | Analysis | Longest task |
+| --- | --- | --- | --- | --- | --- |
+| 990,000 texts without a closing quote | 8.5 MB | likely | 3,411 ms | 2,948 ms | 206 ms |
+| 870,000 names without a closing quote | 10.0 MB | likely | 2,994 ms | 2,768 ms | 100 ms |
+| 999,000 line breaks in one text | 8.6 MB | likely | 1,390 ms | 1,943 ms | 166 to 264 ms |
+| 999,000 texts with a line break | 8.6 MB | likely | 3,403 ms | 3,456 ms | 163 ms |
+| One missing quote in front of 480,000 properties | 10.3 MB | likely | 2,349 ms | 2,038 ms | Not measured |
+| `["a,<line break>" 2` and 5 million zeros | 9.5 MB | ambiguous | **4,932 to 6,363 ms** | 4,641 to 5,257 ms | Not measured |
+| `["a,<line break>` and 5 million zeros without commas | 9.5 MB | manual | 640 ms | 719 ms | No dialog |
+
+- The analysis stays within its budget of 10 s.
+- One text with 999,000 line breaks passed the page budget of 250 ms in two of four
+  runs (264 ms).
+- **Over budget:** validation of the input with two readings took 4.9 to 6.4 s in five
+  runs (limit 5 s, 3.4 to 3.5 s before step 10). Each reading has to be read once for
+  the button, and the first one again for the error list. The search for readings runs
+  once for both; when it ran twice, the same input took 8.2 s.
+- **Over budget:** a text with a colon in it and two readings, in a list that lacks its
+  closing bracket, in front of 5 million zeros. Validation took 8.8 to 9.3 s and the
+  analysis 5.4 to 6.6 s in five runs, on a machine that was slower at that time: the
+  same input without the colon took 7.0 to 7.9 s. The button also has to know whether
+  the list may have ended behind that text.
+- The longest tasks were measured before that change, which only touches the worker and
+  one line of text on the page.
+- With the flags of the memory test the highest memory was 548 MiB for one likely
+  repair (999,000 texts with a line break). A choice with 900,000 texts without a
+  closing quote took 691 MiB.
+
 ### Beautify of 10 MB
 
 Fixture: compact array of small objects (`generateSmallObjectArray`), input

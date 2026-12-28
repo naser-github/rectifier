@@ -8,7 +8,7 @@ import { isSameDocument } from "./fingerprint";
 import { searchLikelyRepairs } from "./likelySearch";
 import { MAX_MEANINGS } from "./meanings";
 import type { SyntaxRepairCandidate } from "./rules";
-import { searchSyntaxRepairs } from "./rules";
+import { outlineRepair, searchSyntaxRepairs } from "./rules";
 import { verifyRepairCandidate } from "./verifyCandidate";
 
 export interface VerifiedRepairSearch {
@@ -70,11 +70,15 @@ export const generateVerifiedRepairCandidates = (
     add(draft.ruleId, repairedText, draft, NO_ASSUMPTIONS);
   }
 
-  for (const draft of searchLikelyRepairs(input)) {
-    if (draft === null) {
-      meanings += 1;
-      continue;
-    }
+  const likely = searchLikelyRepairs(input);
+  // A meaning that cannot be offered would be missing among the choices.
+  const isBlocked =
+    likely.includes(null) ||
+    (likely.length > 0 && search.kind === "none" && outlineRepair(input) !== null);
+  if (isBlocked) return { candidates: [], meanings: meanings + likely.length };
+
+  for (const draft of likely) {
+    if (draft === null) continue;
     const repairedText = applySyntaxEdits(input, draft.edits);
     const isKnown =
       seenRepairedText.has(repairedText) ||

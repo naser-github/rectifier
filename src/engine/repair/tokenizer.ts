@@ -231,20 +231,23 @@ const decodeStringSource = (source: string): string => {
   }
 };
 
-const readWordToken = (
-  input: string,
-  offset: number,
-  order: number,
-): RepairDataToken => {
-  // A whole run is one word, so "01" or "truefalse" never splits into data.
+/** A whole run is one word, so "01" or "truefalse" never splits into data. */
+export const endOfWord = (input: string, offset: number): number => {
   WORD_PATTERN.lastIndex = offset;
   let wordEnd = offset;
 
   while (WORD_PATTERN.test(input)) {
     wordEnd = WORD_PATTERN.lastIndex;
   }
+  return wordEnd;
+};
 
-  const word = input.slice(offset, wordEnd);
+const readWordToken = (
+  input: string,
+  offset: number,
+  order: number,
+): RepairDataToken => {
+  const word = input.slice(offset, endOfWord(input, offset));
 
   if (word === "") {
     const char = String.fromCodePoint(input.codePointAt(offset) ?? 0);

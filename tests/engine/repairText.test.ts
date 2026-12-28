@@ -180,10 +180,6 @@ describe("text that stays manual", () => {
     `["\\u12\t4"]`,
     `["\\\t"]`,
     // Line breaks
-    '{"a":"x\ny"}',
-    "['x\ny']",
-    "['x\r\n\"y\"']",
-    '["x\t\ny"]',
     "[“x\ny”]",
     // Text without its end
     `['a"b`,

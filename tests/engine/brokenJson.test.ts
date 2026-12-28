@@ -34,7 +34,7 @@ describe("the 60 broken JSON cases", () => {
       safe: count("safe"),
       likely: count("likely"),
       manual: count("manual"),
-    }).toEqual({ safe: 24, likely: 4, manual: 32 });
+    }).toEqual({ safe: 24, likely: 10, manual: 26 });
   });
 
   it.each(brokenJsonCases)("$id. $name", (row) => {

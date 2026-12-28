@@ -93,6 +93,10 @@ describe("almost a million assumptions", () => {
     ["comments", `[${"1234/*x*/,".repeat(999_000)}1]`],
     ["comments on their lines", `[${"1234 //x\n,".repeat(940_000)}1]`],
     ["words", `[${"None,     ".repeat(999_000)}1]`],
+    ["texts without a quote", `[\n${'"abcdef,\n'.repeat(990_000)}1]`],
+    ["names without a quote", `{${'"ab: "cdef",'.repeat(870_000)}"a":1}`],
+    ["line breaks in one text", `["${"abcdefgh\n".repeat(999_000)}"]`],
+    ["texts with a line break", `[${'"ab\ncde",'.repeat(999_000)}1]`],
   ])(
     "are repaired within the limit: %s",
     (_name, input) => {

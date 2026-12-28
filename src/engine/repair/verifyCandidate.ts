@@ -57,7 +57,8 @@ type Rejection =
   | "edit-does-not-fit-its-kind"
   | "edits-do-not-match-candidate"
   | "structure-change-is-not-listed"
-  | "syntax-edit-overlaps-protected-data";
+  | "syntax-edit-overlaps-protected-data"
+  | "text-may-hold-a-property";
 
 /** What an accepted repair keeps. */
 type Preservation = "exact-source" | "same-meaning";
@@ -177,17 +178,31 @@ const createRepairedReader = (originalText: string, repairedText: string) => {
   const open: ("{" | "[")[] = [];
   /** What separates the items of each open container so far. */
   const separators: Separators[] = [];
+  /** Whether an edit wrote the opener of each open container. */
+  const isAdded: boolean[] = [];
+  /** The depths of the open lists that need both brackets from the original. */
+  const needing = new Set<number>();
+  let hasNeededBrackets = true;
+  /** Whether only a comma stands between here and an object that an edit closed. */
+  let isBehindAddedBrace = false;
 
   const take = (
     kind: SourcePieceKind,
     startOffset: number,
     endOffset: number,
+    isWritten = false,
   ): SourcePiece | null => {
+    if (kind !== ",") isBehindAddedBrace = isWritten && kind === "}";
     if (kind === "{" || kind === "[") {
       open.push(kind);
       separators.push(NO_SEPARATOR);
+      isAdded.push(isWritten);
     }
     if (kind === "}" || kind === "]") {
+      const isOpenerAdded = isAdded.pop();
+      if (needing.delete(open.length) && (isWritten || isOpenerAdded !== false)) {
+        hasNeededBrackets = false;
+      }
       open.pop();
       separators.pop();
     }
@@ -201,7 +216,16 @@ const createRepairedReader = (originalText: string, repairedText: string) => {
 
   return {
     container: () => open.at(-1),
+    hasNeededBrackets: () => hasNeededBrackets,
     isAtEnd: () => readPiece() === null,
+    /**
+     * The open list must have an opener and a closer that no edit wrote. What stands
+     * behind an object without its closer may belong to that object.
+     */
+    needsOwnBrackets: () => {
+      needing.add(open.length);
+      if (isBehindAddedBrace) hasNeededBrackets = false;
+    },
     /**
      * Notes how the original separates the items of the open container. False for
      * a list that has both: in `[1,5;2,5]` the commas may belong to numbers.
@@ -258,7 +282,7 @@ const createRepairedReader = (originalText: string, repairedText: string) => {
       Array.from(text).every(
         (char, index) =>
           isStructureChar(char) &&
-          take(char, startOffset + index, startOffset + index + 1) !== null,
+          take(char, startOffset + index, startOffset + index + 1, true) !== null,
       ),
   };
 };
@@ -341,6 +365,51 @@ const createAssumptions = (
       );
     },
   };
+};
+
+/**
+ * Whether the pieces behind a text without its closing quote are what its assumption
+ * needs. A text at the end of the input may be cut, so its end is never assumed. A
+ * comment behind it says nothing.
+ */
+const hasItsNeighbours = (
+  { assumption }: AssumedPart,
+  next: SourcePiece | null,
+  afterNext: SourcePiece | null,
+): boolean => {
+  switch (assumption.kind) {
+    case "missing-line-quote":
+      return next !== null;
+    case "missing-name-quote":
+      return next?.kind === ":" && afterNext?.kind === "string";
+    default:
+      return true;
+  }
+};
+
+const PROPERTY_SIGNS = ":=\uff1a\uff1d";
+
+/**
+ * Whether an assumed text could be a whole property, as in `"age: 5`. There the quote
+ * may be missing in front of the colon as well.
+ */
+const mayHoldProperty = ({ assumption, written }: AssumedPart): boolean => {
+  if (
+    assumption.kind !== "missing-line-quote" &&
+    assumption.kind !== "line-break-in-text"
+  ) {
+    return false;
+  }
+  // As it is read, so that an escaped colon is one too.
+  const read = String(JSON.parse(written));
+  return Array.from(PROPERTY_SIGNS).some((sign) => read.includes(sign));
+};
+
+/** Whether a colon is the last character in front of here that is not a space. */
+const isBehindColon = (text: string, offset: number): boolean => {
+  let at = offset - 1;
+  while (at >= 0 && /\s/u.test(text.charAt(at))) at -= 1;
+  return text.charAt(at) === ":";
 };
 
 const comparePieces = (
@@ -432,6 +501,9 @@ const comparePieces = (
 
     if (piece.assumed !== undefined) {
       const { assumed: part, endOffset } = piece;
+      if (!hasItsNeighbours(part, next, afterNext)) {
+        return reject("assumption-does-not-fit");
+      }
       const inside: SyntaxEdit[] = [];
       while (
         edit !== undefined &&
@@ -446,6 +518,20 @@ const comparePieces = (
         edit = edits[editIndex];
       }
       const { length } = part.written;
+      if (mayHoldProperty(part)) {
+        // The only places where it is surely a value. Whether a list has both of its
+        // brackets is known at its end.
+        const container = repaired.container();
+        const isWholeInput = previous === null && next === null;
+        const isValueOfName =
+          container === "{" &&
+          previous?.kind === ":" &&
+          isBehindColon(repairedText, piece.startOffset + shift);
+        if (container === "[") repaired.needsOwnBrackets();
+        else if (!isValueOfName && !(container === undefined && isWholeInput)) {
+          return reject("text-may-hold-a-property");
+        }
+      }
       if (
         !assumed.takePiece(part, inside) ||
         !repaired.takeAssumed(piece.kind, piece.startOffset + shift, length)
@@ -513,5 +599,6 @@ const comparePieces = (
   }
 
   if (!assumed.areAllUsed()) return reject("assumption-does-not-fit");
+  if (!repaired.hasNeededBrackets()) return reject("text-may-hold-a-property");
   return repaired.isAtEnd() ? { keeps } : reject("data-fingerprint-changed");
 };

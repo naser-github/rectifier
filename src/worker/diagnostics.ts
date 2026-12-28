@@ -4,9 +4,14 @@ import {
   type DiagnosticRepairState,
 } from "../domain/diagnostics";
 import { readJson, type JsonReadFailure } from "../engine/json/reader";
-import { findRepairLimitBreach, type RepairLimitBreach } from "../engine/repair/limits";
+import type { RepairLimitBreach } from "../engine/repair/limits";
+import {
+  createRepairOutlook,
+  type RepairOutlook,
+} from "../engine/repair/repairOutlook";
 import { PYTHON_WORDS } from "../engine/repair/looseForms";
 import {
+  locateErrorsOverLimit,
   locateJsonErrors,
   type LocatedError,
   type ManualProblem,
@@ -127,6 +132,11 @@ const ERROR_TEXTS: Readonly<Record<ManualProblem | RepairableProblem, ErrorText>
     "property-name-expected",
     "Expected a property name.",
     "Inside an object, each property starts with a name in double quotes.",
+  ),
+  "line-break-in-text": text(
+    "invalid-string",
+    "This string is not valid JSON.",
+    "It holds a line break. JSON writes one as \\n.",
   ),
   "missing-colon": text(
     "missing-colon",
@@ -418,11 +428,19 @@ const isStrictJson = (source: string): boolean => {
  * otherwise Repair JSON cannot run and it is "blocked". The engine decides
  * eligibility, and the caller applies it.
  */
-export const checkSource = (source: string): SourceCheck => {
+export const checkSource = (
+  source: string,
+  /** Of the same source, when others need it as well. */
+  outlook: RepairOutlook = createRepairOutlook(source),
+): SourceCheck => {
   // Before the reader, which builds the whole tree up to the first error.
-  const breach = findRepairLimitBreach(source);
+  const breach = outlook.breach();
   if (breach !== null && !isStrictJson(source)) {
-    return checkOverLimit(source, breach);
+    // A missing quote can turn the rest of the input into a million errors.
+    const errors = locateErrorsOverLimit(source, outlook);
+    return errors === null
+      ? checkOverLimit(source, breach)
+      : listErrors(source, errors);
   }
 
   const read = readJson(source);
@@ -431,7 +449,7 @@ export const checkSource = (source: string): SourceCheck => {
     return { diagnostics: [], hasUncertainErrors: false };
   }
 
-  let errors = locateJsonErrors(source);
+  let errors = locateJsonErrors(source, outlook);
   // The reader is the authority on validity: never report a refused text as
   // valid.
   if (!errors.some((error) => error.isCertain)) {
@@ -445,6 +463,10 @@ export const checkSource = (source: string): SourceCheck => {
     ];
   }
 
+  return listErrors(source, errors);
+};
+
+const listErrors = (source: string, errors: readonly LocatedError[]): SourceCheck => {
   const isAllRepairable = errors.every((error) => error.isRepairable);
   const repairStateOf = (error: LocatedError): DiagnosticRepairState => {
     if (!error.isRepairable) return "manual";

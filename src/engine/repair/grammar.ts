@@ -57,6 +57,8 @@ export interface Stack {
   readonly objects: number;
   /** Always "none" for an object, where each property proves its separator. */
   readonly separators: Separators;
+  /** A list with an unclear text, which only the brackets of the input make an item. */
+  readonly hasUnclearText: boolean;
   readonly children: Map<string, Stack>;
 }
 
@@ -133,6 +135,7 @@ export const createGrammar = (input: string, lexemes: LexemeList) => {
   const root: Stack = {
     children: new Map(),
     depth: 0,
+    hasUnclearText: false,
     objects: 0,
     opener: null,
     outerList: null,
@@ -141,13 +144,19 @@ export const createGrammar = (input: string, lexemes: LexemeList) => {
     separators: "none",
   };
 
-  const childOf = (parent: Stack, opener: Opener, separators: Separators): Stack => {
-    const key = opener + separators;
+  const childOf = (
+    parent: Stack,
+    opener: Opener,
+    separators: Separators,
+    hasUnclearText = false,
+  ): Stack => {
+    const key = opener + separators + (hasUnclearText ? "!" : "");
     let child = parent.children.get(key);
     if (child === undefined) {
       child = {
         children: new Map(),
         depth: parent.depth + 1,
+        hasUnclearText,
         objects: parent.objects + (opener === "{" ? 1 : 0),
         opener,
         outerList: parent.opener === "[" ? parent : parent.outerList,
@@ -244,6 +253,14 @@ export const createGrammar = (input: string, lexemes: LexemeList) => {
     );
   };
 
+  /** A list that lacks its closer may have ended in front of its unclear text. */
+  const withoutUnclearLists = (state: State, target: Stack): State => {
+    for (let open = state.stack; open !== target; open = present(open.parent)) {
+      if (open.hasUnclearText) return inDoubt(state);
+    }
+    return state;
+  };
+
   /** Adds the closers of all containers inside `target`, behind the last lexeme. */
   const closeTo = (
     state: State,
@@ -254,12 +271,12 @@ export const createGrammar = (input: string, lexemes: LexemeList) => {
     const { stack } = state;
     const objects = stack.objects - target.objects;
     const closed: State = {
-      ...state,
+      ...withoutUnclearLists(state, target),
       addedBraces: state.addedBraces + objects,
       addedBrackets: state.addedBrackets + stack.depth - target.depth - objects,
       stack: target,
     };
-    return state.paths === "many"
+    return closed.paths === "many"
       ? closed
       : withFix(
           closed,
@@ -286,9 +303,31 @@ export const createGrammar = (input: string, lexemes: LexemeList) => {
     const next = goTo(
       state,
       "value",
-      before === after ? stack : childOf(present(stack.parent), "[", after),
+      before === after
+        ? stack
+        : childOf(present(stack.parent), "[", after, stack.hasUnclearText),
     );
     return after === "both" ? inDoubt(next, "two-separators") : next;
+  };
+
+  /**
+   * Takes a text that may hold a whole property, such as `"age: 5`. It is surely a value
+   * only behind the colon of a name, as an item of a list, or alone in the input. The
+   * list must have both of its own brackets, which is known when it is closed.
+   */
+  const takeUnclearText = (state: State, previous: Lexeme | undefined): State => {
+    const { stack } = state;
+    const taken = goTo(state, "after-value");
+    if (stack.opener === "{" && previous?.kind === ":") return taken;
+    if (stack.opener === "[") {
+      return stack.hasUnclearText
+        ? taken
+        : {
+            ...taken,
+            stack: childOf(present(stack.parent), "[", stack.separators, true),
+          };
+    }
+    return lexemes.length === 1 ? taken : inDoubt(taken);
   };
 
   /** Reads one lexeme. Null when this state cannot take it. */
@@ -301,6 +340,8 @@ export const createGrammar = (input: string, lexemes: LexemeList) => {
       case "value":
       case "first-item":
         if (kind === "value") {
+          if (lexeme.problem === "unclear-text")
+            return takeUnclearText(state, previous);
           const taken = goTo(state, "after-value");
           return lexeme.problem === "unquoted-name"
             ? inDoubt(taken, "misplaced-name")
@@ -322,7 +363,11 @@ export const createGrammar = (input: string, lexemes: LexemeList) => {
 
       case "first-key":
       case "key":
-        if (kind === "value") return isName(lexeme) ? goTo(state, "colon") : null;
+        if (kind === "value") {
+          if (!isName(lexeme)) return null;
+          const named = goTo(state, "colon");
+          return lexeme.problem === "unclear-text" ? inDoubt(named) : named;
+        }
         if (expect === "first-key") return kind === "}" ? close(state) : null;
         if (previous?.kind !== ",") return null;
         if (kind === ",") return withFix(state, replace("extra-comma", lexeme, ""));
@@ -407,7 +452,7 @@ export const createGrammar = (input: string, lexemes: LexemeList) => {
   const finish = (state: State): State =>
     state.stack === root
       ? state
-      : withFix(state, {
+      : withFix(withoutUnclearLists(state, root), {
           endOffset: input.length,
           replacement: closersOf(state.stack, root),
           ruleId: "missing-closing-delimiter",

@@ -525,7 +525,8 @@ Examples:
   holds a line break, or with two texts that lost their quotes.
 
 Rectifier must not show a choice if that choice requires invented data or an
-assumption that it does not name.
+assumption that it does not name. When a possible meaning cannot be shown, or there
+are more than four, Rectifier shows no choice and asks for a manual fix.
 
 ### 8.4 Unsupported Repair
 
@@ -602,12 +603,43 @@ Likely repairs may include:
   shows every removed comment in full, also a comment that holds a property, such
   as `/* "b":2 */`. This is never combined with a missing closing bracket or
   brace.
-- Adding a missing closing quote after a property name, or at the end of a line
-  when more content follows: `{"name: "John"}`.
-- Replacing a line break inside closed text with its escape.
+- Adding a missing closing quote after a property name: `{"name: "John"}`. The
+  name ends in front of the last colon, and the value starts directly after that
+  colon. Spaces before the colon are not part of the name.
+- Adding a missing closing quote at the end of a line when more content follows.
+  The line holds no other quote, bracket, or brace after the opening quote, and no
+  comma except one at its end. That comma and any spaces at the end are not part of
+  the text. A line that ends with a semicolon is manual, because the semicolon can
+  stand in the text or behind it.
+- Replacing a line break inside text in double or single quotes with its escape.
 - Putting complete objects or arrays that each start on a new line into one
   list.
 - Adding the missing outer braces: `"a":1,"b":2`.
+
+A text whose end is assumed, or that holds a line break, may be a whole property when
+it has a colon or an equals sign in it, such as `"age: 5`. A full-width sign and an
+escape such as `\u003a` count as well. Such a text is only repaired where it can be
+nothing but a value:
+
+- Directly after the colon of a property name: `{"url":"http://a.b<line break>}`.
+- As an item of a list that has both of its own brackets in the input:
+  `["a: 1<line break>"b: 2<line break>]`.
+- As the whole input, where there is nothing else that it could belong to:
+  `"a: 1<line break>b"`.
+
+Everywhere else the input is manual. Examples are a property name, a text directly
+after another value (`"name": "John"<line break>"age: 5`), a text after an added colon
+or after `=`, and a list that has no closing bracket or that may have ended directly
+after the text.
+
+After the colon of a name without its closing quote, a quote that touches the next
+character is read as an opening quote and nothing else.
+So `{"n: "1<line break>}` has one likely repair, `{"n": "1"}`, and it names both
+assumptions: the closing quote after `n` and the closing quote at the end of the line.
+
+When the input can also be read in a way that no rule allows, no repair is offered:
+in `["Hello, Bob<line break>" 1,<line break>2]` the first text can end on its line,
+although that line holds a comma.
 
 #### Always Manual
 

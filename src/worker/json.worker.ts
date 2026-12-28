@@ -11,6 +11,10 @@ import {
   analyzeJsonRepair,
   classifyRepairEligibility,
 } from "../engine/repair/analyzeJson";
+import {
+  createRepairOutlook,
+  type RepairOutlook,
+} from "../engine/repair/repairOutlook";
 import { packResponse, type PackedResponse } from "../lib/packedResponse";
 import { convertToCsv, convertToXml, convertToYaml, formatJson } from "./converters";
 import { checkSource, parseDiagnostics } from "./diagnostics";
@@ -81,10 +85,13 @@ const handleSetSource = (
   request: Extract<WorkerRequest, { kind: "set-source" }>,
 ): WorkerStep => {
   const { source } = request;
-  const check = checkSource(source.text);
+  // The error list and the button need the same reading, which takes long to find.
+  const outlook = createRepairOutlook(source.text);
+  const check = checkSource(source.text, outlook);
   const { diagnostics, eligibility } = resolveEligibility(
     check.diagnostics,
     source.text,
+    outlook,
   );
 
   return {
@@ -305,6 +312,7 @@ const handleValidateSchema = (
 const resolveEligibility = (
   rawDiagnostics: readonly Diagnostic[],
   text: string,
+  outlook: RepairOutlook,
 ): {
   readonly diagnostics: readonly Diagnostic[];
   readonly eligibility: RepairEligibility;
@@ -315,6 +323,7 @@ const resolveEligibility = (
   const eligibility = classifyRepairEligibility({
     diagnosticCode: topConfirmed?.code ?? "json.missing-comma",
     input: text,
+    outlook,
   });
 
   // The engine has the last word: without eligibility nothing is repairable.

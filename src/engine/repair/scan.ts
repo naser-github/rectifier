@@ -26,6 +26,10 @@ export const present = <T>(value: T | null | undefined): T => {
   return value;
 };
 
+/** Where the texts start that may hold a whole property, in the order of the input. */
+export type UnclearTexts = ArrayLike<number>;
+const NO_UNCLEAR_TEXTS: UnclearTexts = [];
+
 /**
  * Groups quotes and content into one value. Returns null when a token is
  * malformed: no fix may work around it. With `keepsProblems` a malformed token
@@ -34,6 +38,8 @@ export const present = <T>(value: T | null | undefined): T => {
 export function readLexemes(
   input: string,
   tokens: Iterable<RepairToken>,
+  keepsProblems?: false,
+  unclearTexts?: UnclearTexts,
 ): LexemeList | null;
 export function readLexemes(
   input: string,
@@ -44,6 +50,7 @@ export function readLexemes(
   input: string,
   tokens: Iterable<RepairToken>,
   keepsProblems = false,
+  unclearTexts: UnclearTexts = NO_UNCLEAR_TEXTS,
 ): LexemeList | null {
   const lexemes = createLexemeStore(input.length);
   const lastLexeme = () => lexemes.get(lexemes.length - 1);
@@ -74,6 +81,12 @@ export function readLexemes(
   };
 
   const { outerParts } = lexemes;
+  let unclearIndex = 0;
+  const isUnclearText = (startOffset: number): boolean => {
+    if (unclearTexts[unclearIndex] !== startOffset) return false;
+    unclearIndex += 1;
+    return true;
+  };
   /** How many of the outer parts have been compared with what follows them. */
   let checkedParts = 0;
   /** The last lexeme is a word, and only a colon behind it can make it a name. */
@@ -179,10 +192,9 @@ export function readLexemes(
         lexemes.replaceLast({ ...unclear, problem: "inner-quote" });
       }
       const controls = state === "with-controls" ? "control-character" : undefined;
-      lexemes.add({
-        ...lexeme,
-        problem: unclear === lexeme ? "inner-quote" : controls,
-      });
+      // An assumed text has no control characters left.
+      const own = isUnclearText(lexeme.startOffset) ? "unclear-text" : controls;
+      lexemes.add({ ...lexeme, problem: unclear === lexeme ? "inner-quote" : own });
     } else if (isMarked) {
       lexemes.add({
         ...lexeme,
@@ -260,7 +272,13 @@ const unclearNeighbour = (
   if (isDouble(previous) === isDouble(next)) return null;
   const text = isDouble(next) ? next : previous;
   // A broken text already has its own problem.
-  if (text.problem !== undefined && text.problem !== "control-character") return null;
+  if (
+    text.problem !== undefined &&
+    text.problem !== "control-character" &&
+    text.problem !== "unclear-text"
+  ) {
+    return null;
+  }
   return mayBeSeveralTexts(input, text.startOffset, text.endOffset) ? text : null;
 };
 

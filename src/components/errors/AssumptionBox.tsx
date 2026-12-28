@@ -15,10 +15,11 @@ import { CHARACTER_NAMES } from "./diffParts";
 const ASSUMPTION_TEXTS: Readonly<Record<RepairAssumptionKind, string>> = {
   comment: "This comment is not data. It is removed.",
   "documents-to-array": "These documents belong in one list.",
-  "line-break-in-text": "This line break belongs to the text.",
+  "line-break-in-text": "Every line break in this text belongs to it.",
   "missing-line-quote":
     "This text ends at the end of its line. A comma or spaces after it are not part of it.",
-  "missing-name-quote": "This property name ends before the colon.",
+  "missing-name-quote":
+    "This property name ends before the colon. Spaces before the colon are not part of it.",
   "missing-outer-braces": "These properties belong to one object.",
   "python-word": "This word means the JSON value below.",
 };

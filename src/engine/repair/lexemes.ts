@@ -28,6 +28,11 @@ export type LexemeProblem =
   | "number-form"
   /** True, False or None. */
   | "python-word"
+  /**
+   * A text whose end is assumed, with a colon or equals sign in it. It may be a whole
+   * property, so it is in doubt wherever a property could stand.
+   */
+  | "unclear-text"
   | "unclosed-string"
   /** With its colon behind it. A repair takes it in the place of a name only. */
   | "unquoted-name";
@@ -93,6 +98,7 @@ const CONTENTS: readonly {
   { kind: "value", problem: "unclosed-string" },
   { kind: "value", problem: "number-form" },
   { kind: "value", problem: "unquoted-name" },
+  { kind: "value", problem: "unclear-text" },
 ];
 const CONTENT_BITS = 0b0001_1111;
 const STRING_BIT = 0b0010_0000;

@@ -12,7 +12,15 @@ import type { Fix, ScanRuleId } from "./grammar";
 import type { Lexeme, LexemeList } from "./lexemes";
 import { toJsonNumber } from "./looseForms";
 import type { PlainStop } from "./meanings";
-import { findFirstFix, findMeanings, isClosed, scanPlain } from "./meanings";
+import {
+  canBeGuessed,
+  findFirstFix,
+  findMeanings,
+  hasDoubtfulMeaning,
+  isClosed,
+  scanPlain,
+} from "./meanings";
+import type { UnclearTexts } from "./scan";
 import { readLexemes } from "./scan";
 import { readText } from "./textChanges";
 import type { RepairToken } from "./tokenizer";
@@ -102,11 +110,13 @@ export const searchSyntaxRepairs = (
   tokens: Iterable<RepairToken> = iterateRepairTokens(input),
   /** Only for labels, when the user does not see this input itself. */
   shown: ShownText = { input, offsetOf: (offset) => offset },
+  unclearTexts?: UnclearTexts,
 ): SyntaxRepairSearch => {
-  const lexemes = readLexemes(input, tokens);
+  const lexemes = readLexemes(input, tokens, false, unclearTexts);
   if (lexemes === null) return { kind: "none" };
 
   if (isUnstructuredPair(lexemes)) {
+    if (hasUnclearText(lexemes, 2)) return { kind: "none" };
     return found(pairCandidates(lexemes, localRepairs(input, lexemes)));
   }
 
@@ -195,7 +205,10 @@ const localRepairs = (input: string, lexemes: LexemeList): LocalRepairs => {
     }
     const hasOtherQuotes = rule !== "control-character";
     if (hasOtherQuotes) add(rule, startOffset, startOffset + 1, '"');
-    readText(input, startOffset, endOffset, add);
+    readText(input, startOffset, endOffset, (kind, start, end, replacement) => {
+      // A safe repair takes no text with a line break.
+      if (kind !== "line-break-in-text") add(kind, start, end, replacement);
+    });
     if (hasOtherQuotes) add(rule, endOffset - 1, endOffset, '"');
   }
   for (const { endOffset, kind, startOffset } of lexemes.outerParts) {
@@ -205,29 +218,73 @@ const localRepairs = (input: string, lexemes: LexemeList): LocalRepairs => {
 };
 
 /**
- * Says whether a supported rule may apply, without building any candidate. It
- * answers yes for every input that the full search can repair. A repair that adds a
- * closer or a whole container only counts with `canAddClosers`.
+ * Whether every token of the input is one that a safe repair takes. Past the limit of
+ * changes no more is known, so then no other reading is the only one.
  */
-export const findRepairRule = (
-  input: string,
-  canAddClosers = true,
-): SyntaxRepairRuleId | null => {
-  const lexemes = readLexemes(input, iterateRepairTokens(input));
-  if (lexemes === null) return null;
-  if (isUnstructuredPair(lexemes)) return canAddClosers ? "missing-colon" : null;
+export const canReadAsItIs = (input: string): boolean =>
+  readLexemes(input, iterateRepairTokens(input)) !== null;
 
-  const scan = scanPlain(input, lexemes);
-  if (!canAddClosers && !(scan.isFollowed && isClosed(scan.state))) return null;
-  if (!scan.isFollowed) {
-    if (isAdjacentLastValue(lexemes, scan)) return "missing-comma";
-    return isLoneName(lexemes, scan) ? "single-quote-delimiters" : null;
+/** What the grammar can make of an input, without building any candidate. */
+export type RepairOutline =
+  | {
+      readonly kind: "repairable";
+      /** The first rule in the text, or null when it needs none. */
+      readonly ruleId: SyntaxRepairRuleId | null;
+      /** The repair adds a closer or a whole container. */
+      readonly addsClosers: boolean;
+    }
+  /** It has a meaning, but only with a guess, so no repair offers it. */
+  | { readonly kind: "in-doubt" };
+
+/**
+ * Says whether a supported rule may apply. It is repairable for every input that the
+ * full search can repair. Null when the input has no meaning at all.
+ */
+export const outlineRepair = (
+  input: string,
+  unclearTexts?: UnclearTexts,
+): RepairOutline | null => {
+  const lexemes = readLexemes(input, iterateRepairTokens(input), false, unclearTexts);
+  if (lexemes === null) return null;
+  if (isUnstructuredPair(lexemes)) {
+    return hasUnclearText(lexemes, 2)
+      ? { kind: "in-doubt" }
+      : { addsClosers: true, kind: "repairable", ruleId: "missing-colon" };
   }
 
-  // The rule that comes first in the text, but one around the values at once.
+  const scan = scanPlain(input, lexemes);
+  if (!scan.isFollowed) {
+    const ruleId = isAdjacentLastValue(lexemes, scan)
+      ? "missing-comma"
+      : isLoneName(lexemes, scan)
+        ? "single-quote-delimiters"
+        : null;
+    if (ruleId !== null) return { addsClosers: true, kind: "repairable", ruleId };
+    return canBeGuessed(input, lexemes) ? { kind: "in-doubt" } : null;
+  }
+  // A list may have ended behind an unclear text, which only the branches show.
+  if (
+    unclearTexts !== undefined &&
+    unclearTexts.length > 0 &&
+    hasDoubtfulMeaning(input, lexemes, scan.state)
+  ) {
+    return { kind: "in-doubt" };
+  }
+  return {
+    addsClosers: !isClosed(scan.state),
+    kind: "repairable",
+    ruleId: firstRule(input, lexemes, findFirstFix(scan.state)),
+  };
+};
+
+/** The rule that comes first in the text, but one around the values at once. */
+const firstRule = (
+  input: string,
+  lexemes: LexemeList,
+  fix: Fix | null,
+): SyntaxRepairRuleId | null => {
   const [outerPart] = lexemes.outerParts;
   if (outerPart !== undefined) return outerPart.kind;
-  const fix = findFirstFix(scan.state);
   for (let index = 0; index < lexemes.length; index += 1) {
     const lexeme = lexemes.get(index);
     if (lexeme === undefined || (fix && fix.startOffset <= lexeme.startOffset)) break;
@@ -313,6 +370,10 @@ const pairCandidates = (
   ];
 };
 
+/** Among the last ones. Two values without a structure prove nothing about it. */
+const hasUnclearText = (lexemes: LexemeList, count: number): boolean =>
+  lastLexemes(lexemes, count).some((lexeme) => lexeme?.problem === "unclear-text");
+
 const lastLexemes = (
   lexemes: LexemeList,
   count: number,
@@ -341,6 +402,7 @@ export const isAdjacentLastValue = (
     // `1 +2` may be a sum.
     first.problem !== "number-form" &&
     second.problem !== "number-form" &&
+    !hasUnclearText(lexemes, 3) &&
     closer?.kind === "}" &&
     first.endOffset < second.startOffset
   );

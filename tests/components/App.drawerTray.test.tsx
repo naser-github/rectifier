@@ -4,7 +4,6 @@ import { act, fireEvent, screen, waitFor, within } from "@testing-library/react"
 import { describe, expect, it, vi } from "vitest";
 
 import { MAX_DIAGNOSTICS } from "../../src/domain/diagnostics";
-import { brokenJsonCases } from "../fixtures/broken-json-cases";
 import {
   click,
   editorView,
@@ -207,7 +206,7 @@ describe("status tray", () => {
   it("says that more errors may follow only when some are hidden", async () => {
     const { container } = await renderApp();
 
-    await upload(container, brokenJsonCases.find((row) => row.id === 60)?.input ?? "");
+    await upload(container, "[1} @");
     await waitFor(() => {
       expect(tray()).toHaveTextContent(MORE_ERRORS);
     });

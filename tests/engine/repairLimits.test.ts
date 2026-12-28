@@ -140,10 +140,23 @@ describe("repair limits", () => {
   it("does not count what stands in a text that no repair takes", () => {
     const tabs = "\t".repeat(MAX_REPAIR_CHANGES + 1);
 
-    expect(findRepairLimitBreach(`["${tabs}\n"]`)).toBeNull();
+    expect(findRepairLimitBreach(`["${tabs}\\q"]`)).toBeNull();
     expect(findRepairLimitBreach(`["${tabs}`)).toBeNull();
     expect(findRepairLimitBreach(`[‘${tabs}’s’]`)).toBeNull();
   });
+
+  it("counts line breaks in a closed text, and the changes made before", () => {
+    const breaks = (count: number): string => `["${"\n".repeat(count)}"]`;
+
+    expect(findRepairLimitBreach(breaks(MAX_REPAIR_CHANGES))).toBeNull();
+    expect(findRepairLimitBreach(breaks(MAX_REPAIR_CHANGES + 1))?.limit).toBe(
+      "changes",
+    );
+    expect(findRepairLimitBreach("[1;1;1]", MAX_REPAIR_CHANGES - 2)).toBeNull();
+    expect(findRepairLimitBreach("[1;1;1]", MAX_REPAIR_CHANGES - 1)?.limit).toBe(
+      "changes",
+    );
+  }, 30_000);
 
   it.each([
     ["wrong commas", "1;"],

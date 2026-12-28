@@ -319,6 +319,13 @@ test.
 | the same file: explicit unknown tokens such as a non-breaking space | 7 | as a list item they stay manual |
 | `tests/worker/errorsExplained.test.ts`: `{"a":1 "b":2,,}` | 6 | both errors become repairable |
 | the same file: `{"a":1 "b":2} // note` | 9 | becomes likely |
+| `tests/engine/repairText.test.ts`: four texts with a line break | 10 | become likely, checked in `likelyTexts.test.ts` |
+| `tests/engine/repairLimits.test.ts`: a closed text with a line break | 10 | its changes count now; an unknown escape takes its place |
+| `tests/worker/namedErrors.test.ts`: the user's example, `{'name: 'John'}`, a missing comma before such a name, `['x,<line break>'y']`, a list with two such lines | 10 | every error is listed, not only the first |
+| the same file: the explanation of two texts with a line break | 10 | names only the line break |
+| `tests/worker/errorsExplained.test.ts`: more errors may follow in the user's example | 10 | no, all are listed |
+| `tests/components/App.drawerTray.test.tsx`, `e2e/schema-tray.spec.ts`: the note about more errors | 10 | another input, `[1} @` |
+| `e2e/schema-tray.spec.ts`: the button for the user's example | 10 | enabled |
 | repair objects in `contracts`, `useRepairFlow`, `RepairFlow` and `workspaceReducer` tests | 4b, 8 | new fields only |
 | edit objects in `repair`, `repairComparison` and `RepairDiff` tests | 4b | each edit gets its kind |
 | `tests/engine/repair.test.ts`: `exactSourcePreserved: true` | 4b | becomes `exact-source`, just as strict |

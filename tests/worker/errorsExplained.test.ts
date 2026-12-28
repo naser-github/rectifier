@@ -198,7 +198,7 @@ describe("hasUncertainErrors", () => {
     [
       "the user's example",
       brokenJsonCases.find((row) => row.id === 60)?.input ?? "",
-      true,
+      false,
     ],
     ["a broken value behind a broken structure", "[1} @", true],
     ["a trailing comma", '{"a":1,}', false],

@@ -264,6 +264,40 @@ for (const [width, height] of [
       await expect(result).not.toContainText("note");
     });
 
+    test("repairs four missing quotes and three missing commas at once", async ({
+      page,
+    }) => {
+      const lines = [
+        '  "name: "John",',
+        '  "active": true',
+        '  "contact": {',
+        '    "email": "john@example.com',
+        "  }",
+        '  "roles": [',
+        '    "editor',
+        '    "viewer',
+        "  ]",
+      ];
+      await uploadAndRepair(page, `{\n${lines.join("\n")}\n}`);
+
+      const dialog = page.getByRole("dialog", { name: "Review likely repair" });
+      await expect(
+        dialog.getByText("Check all 4 assumptions before you accept."),
+      ).toBeVisible();
+      await expect(
+        dialog.getByRole("button", {
+          name: /^Assumption 1: This property name ends before the colon\..*Line 2, column 3$/u,
+        }),
+      ).toContainText('After: "name"');
+      await expect(
+        dialog.getByRole("button", { name: /^Assumption 4: This text ends/u }),
+      ).toContainText('After: "viewer"');
+
+      await dialog.getByRole("button", { name: "Accept likely repair" }).click();
+      const result = page.getByRole("region", { name: "Result view" });
+      await expect(result).toContainText('"email": "john@example.com"');
+    });
+
     test("shows a place in a choice, which selects nothing", async ({ page }) => {
       await openRepair(page, INPUT, CHOICES);
 

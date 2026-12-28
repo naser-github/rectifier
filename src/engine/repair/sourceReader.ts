@@ -102,6 +102,18 @@ export const endOfComment = (text: string, start: number): number | null => {
   return at;
 };
 
+/** The end of the text in straight quotes that starts here, or null without one. */
+export const endOfText = (text: string, start: number): number | null => {
+  const quote = text.charAt(start);
+  for (let at = start + 1; at < text.length; at += 1) {
+    const char = text.charAt(at);
+    if (char === quote) return at + 1;
+    // The character after a backslash never ends the text.
+    if (char === "\\") at += 1;
+  }
+  return null;
+};
+
 /** Gives the next assumption, in the order of the text, or null after the last. */
 export type AssumptionSource = () => AssumedPart | null;
 
@@ -141,17 +153,6 @@ export const createSourceReader = (
       if (end === exponent) return null;
     }
     return isBoundary(text.charAt(end)) ? end : null;
-  };
-
-  const endOfText = (start: number): number | null => {
-    const quote = text.charAt(start);
-    for (let at = start + 1; at < text.length; at += 1) {
-      const char = text.charAt(at);
-      if (char === quote) return at + 1;
-      // The character after a backslash never ends the text.
-      if (char === "\\") at += 1;
-    }
-    return null;
   };
 
   /**
@@ -218,7 +219,8 @@ export const createSourceReader = (
     if (char === "=") {
       return piece(char, start, start + (text.charAt(start + 1) === ">" ? 2 : 1));
     }
-    if (char === '"' || char === "'") return piece("string", start, endOfText(start));
+    if (char === '"' || char === "'")
+      return piece("string", start, endOfText(text, start));
     const closing = CLOSING_MARKS.get(char);
     if (closing !== undefined) {
       const end = endOfMarkedText(start, closing);

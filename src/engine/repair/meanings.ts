@@ -63,9 +63,23 @@ export const scanPlain = (input: string, lexemes: LexemeList): PlainScan => {
     state = next;
   }
   // An input that ends inside a value, a key or an empty container is not done.
-  return state.expect === "after-value"
-    ? { isFollowed: true, state: finish(state) }
+  const finished = state.expect === "after-value" ? finish(state) : null;
+  return finished?.doubt === null
+    ? { isFollowed: true, state: finished }
     : stopAt(lexemes.length);
+};
+
+/**
+ * Whether the input can be read when a guess is allowed, as in `[1 +2]`. No repair
+ * offers that, but it is a meaning that the input can have.
+ */
+export const canBeGuessed = (input: string, lexemes: LexemeList): boolean => {
+  const { start, step } = createGrammar(input, lexemes);
+  let state: State | null = start;
+  for (let index = 0; index < lexemes.length && state !== null; index += 1) {
+    state = step(state, index);
+  }
+  return state?.expect === "after-value";
 };
 
 export const findFirstFix = ({ paths }: State): Fix | null => {
@@ -92,6 +106,26 @@ export const findMeanings = (
   return states === "too-many"
     ? { kind: "too-many" }
     : toMeanings(states.map(grammar.finish));
+};
+
+/**
+ * Whether a reading that no repair may offer is among all meanings. It follows the
+ * branches as the repair does, but gives no fixes. With too many branches no repair
+ * is offered either. `plain` is without doubt.
+ */
+export const hasDoubtfulMeaning = (
+  input: string,
+  lexemes: LexemeList,
+  plain: State,
+): boolean => {
+  if (isClosed(plain)) return false;
+
+  const grammar = createGrammar(input, lexemes);
+  const states = followAll(grammar, lexemes);
+  return (
+    states === "too-many" ||
+    states.some((state) => grammar.finish(state).doubt !== null)
+  );
 };
 
 const toMeanings = (states: readonly State[]): Meanings => {
@@ -208,7 +242,7 @@ const followAll = (
  */
 const isKnown = (
   states: readonly State[],
-  { opener, parent, separators }: Stack,
+  { hasUnclearText, opener, parent, separators }: Stack,
   separator: Separators,
   isDoubtful: boolean,
 ): boolean =>
@@ -217,6 +251,7 @@ const isKnown = (
       paths === "many" &&
       stack.parent === parent &&
       stack.opener === opener &&
+      stack.hasUnclearText === hasUnclearText &&
       (stack.separators === separators ||
         (separators === "none" && stack.separators === separator)) &&
       expect === "after-value" &&

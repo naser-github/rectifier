@@ -3,11 +3,7 @@
  * assumes, runs the search for safe repairs on that text, and gives all edits with
  * their places in the original.
  */
-import type {
-  RepairAssumption,
-  RepairAssumptionKind,
-  SyntaxEdit,
-} from "../../domain/repair";
+import type { RepairAssumption, SyntaxEdit } from "../../domain/repair";
 import { isStrictJson } from "../json/strictJson";
 import { applySyntaxEdits } from "./applyCandidate";
 import type { LikelyReading } from "./likelyReadings";
@@ -15,7 +11,7 @@ import { findLikelyReadings } from "./likelyReadings";
 import { findRepairLimitBreach, MAX_REPAIR_CHANGES } from "./limits";
 import { findCodeFence } from "./looseForms";
 import type { SyntaxRepairCandidate } from "./rules";
-import { findRepairRule, searchSyntaxRepairs } from "./rules";
+import { outlineRepair, searchSyntaxRepairs } from "./rules";
 
 export interface LikelyRepair extends Pick<
   SyntaxRepairCandidate,
@@ -45,19 +41,37 @@ const addsCloser = ({ replacement }: SyntaxEdit): boolean =>
  * One entry for each meaning. Null is a meaning that cannot be offered. It still
  * counts, because no other meaning is the only one then.
  */
-export const searchLikelyRepairs = (input: string): readonly (LikelyRepair | null)[] =>
-  findLikelyReadings(input).flatMap((reading): readonly (LikelyRepair | null)[] => {
-    const { assumptions, edits, label } = reading;
+export const searchLikelyRepairs = (
+  input: string,
+): readonly (LikelyRepair | null)[] => {
+  const readings = findLikelyReadings(input);
+  if (readings === "too-many") return [null];
+
+  return readings.flatMap((reading): readonly (LikelyRepair | null)[] => {
+    const { assumptions, edits, isRefused, label } = reading;
     const assumedText = applyReading(input, reading);
     if (assumedText === null) return [null];
-    if (isStrictJson(assumedText)) return [{ assumptions, edits, summary: label }];
-    if (findRepairLimitBreach(assumedText) !== null) return [null];
+    const unclearTexts = findUnclearTexts(input, reading);
+    // An unclear text can stand in strict JSON as well.
+    if (unclearTexts.length === 0 && isStrictJson(assumedText)) {
+      return isRefused ? [null] : [{ assumptions, edits, summary: label }];
+    }
+    if (findRepairLimitBreach(assumedText, edits.length) !== null) return [null];
 
-    const search = searchSyntaxRepairs(assumedText, undefined, {
-      input,
-      offsetOf: (offset) => toOriginalOffset(edits, offset),
-    });
-    if (search.kind !== "found") return search.kind === "none" ? [] : [null];
+    const search = isRefused
+      ? null
+      : searchSyntaxRepairs(
+          assumedText,
+          undefined,
+          { input, offsetOf: (offset) => toOriginalOffset(edits, offset) },
+          unclearTexts,
+        );
+    if (search?.kind === "too-many") return [null];
+    if (search?.kind !== "found") {
+      return outlineRepair(assumedText, unclearTexts) === null ? [] : [null];
+    }
+    // Nothing had to be repaired, so it is strict JSON.
+    if (search.candidates.length === 0) return [{ assumptions, edits, summary: label }];
 
     const mayAddClosers = canAddClosers(reading);
     const move = createMover(search.candidates[0]?.edits ?? []);
@@ -75,19 +89,70 @@ export const searchLikelyRepairs = (input: string): readonly (LikelyRepair | nul
           };
     });
   });
+};
 
-/** Says whether a likely rule may apply, without building any candidate. */
-export const findLikelyRule = (input: string): RepairAssumptionKind | null => {
-  const found = findLikelyReadings(input).find((reading) => {
+/** A reading that can be repaired, and the input as it assumes it. */
+export interface AssumedInput {
+  readonly reading: LikelyReading;
+  readonly assumedText: string;
+}
+
+/**
+ * The first reading that a repair may exist for, without building one. "blocked" when
+ * some reading has a meaning that cannot be offered: the analysis then offers none.
+ */
+export const findAssumedInput = (input: string): AssumedInput | "blocked" | null => {
+  const readings = findLikelyReadings(input);
+  if (readings === "too-many") return "blocked";
+
+  let first: AssumedInput | null = null;
+  for (const reading of readings) {
     const assumedText = applyReading(input, reading);
-    return (
-      assumedText !== null &&
-      (isStrictJson(assumedText) ||
-        (findRepairLimitBreach(assumedText) === null &&
-          findRepairRule(assumedText, canAddClosers(reading)) !== null))
-    );
-  });
-  return found?.assumptions[0]?.kind ?? null;
+    if (assumedText === null) return "blocked";
+    const unclearTexts = findUnclearTexts(input, reading);
+    let isOffered = unclearTexts.length === 0 && isStrictJson(assumedText);
+    if (!isOffered) {
+      if (findRepairLimitBreach(assumedText, reading.edits.length) !== null) {
+        return "blocked";
+      }
+      const outline = outlineRepair(assumedText, unclearTexts);
+      if (outline === null) continue;
+      isOffered =
+        outline.kind === "repairable" &&
+        (!outline.addsClosers || canAddClosers(reading));
+    }
+    if (!isOffered || reading.isRefused) return "blocked";
+    first ??= { assumedText, reading };
+  }
+  return first;
+};
+
+/** A colon or an equals sign, also a full-width one, and also as an escape. */
+const DIVIDES_PROPERTY = /[:=：＝]|\\u(?:003[ad]|ff1[ad])/iu;
+
+/**
+ * Where the assumed text has a text that may hold a whole property. In `"age: 5` the
+ * quote may be missing in front of the colon as well. The grammar takes such a text
+ * only where no property can stand. A name that ends in front of its colon is clear.
+ */
+const findUnclearTexts = (
+  input: string,
+  { assumptions, edits }: LikelyReading,
+): readonly number[] => {
+  const starts: number[] = [];
+  let shift = 0;
+  let index = 0;
+  for (const { endOffset, kind, startOffset } of assumptions) {
+    if (kind !== "line-break-in-text" && kind !== "missing-line-quote") continue;
+    if (!DIVIDES_PROPERTY.test(input.slice(startOffset, endOffset))) continue;
+    for (let edit = edits[index]; edit !== undefined; edit = edits[index]) {
+      if (edit.startOffset >= startOffset) break;
+      shift += edit.replacement.length - (edit.endOffset - edit.startOffset);
+      index += 1;
+    }
+    starts.push(startOffset + shift);
+  }
+  return starts;
 };
 
 const toOriginalOffset = (assumed: readonly SyntaxEdit[], offset: number): number => {

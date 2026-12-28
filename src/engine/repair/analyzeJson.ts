@@ -1,13 +1,16 @@
 import type { RepairAnalysisResult, RepairEligibility } from "../../domain/repair";
 import { isStrictJson } from "../json/strictJson";
 import { generateVerifiedRepairCandidates } from "./candidates";
-import { findLikelyRule } from "./likelySearch";
 import { findRepairLimitBreach } from "./limits";
-import { findRepairRule } from "./rules";
+import type { RepairOutlook } from "./repairOutlook";
+import { createRepairOutlook } from "./repairOutlook";
+import { canReadAsItIs } from "./rules";
 
 export interface RepairEligibilityInput {
   readonly diagnosticCode: string;
   readonly input: string;
+  /** Of the same input, when it is known already. */
+  readonly outlook?: RepairOutlook;
 }
 
 // Codes that name a rule. Others can still be repairable, e.g. "[1 2]".
@@ -19,6 +22,13 @@ const RULE_CODES = new Set([
   "json.trailing-comma",
 ]);
 
+const OVER_LIMIT: RepairAnalysisResult = {
+  guidance:
+    "This input has too many errors, or is nested too deeply, for Repair JSON. Edit the JSON manually.",
+  kind: "manual",
+  reason: "unsupported-syntax",
+};
+
 export const analyzeJsonRepair = (input: string): RepairAnalysisResult => {
   if (isStrictJson(input)) {
     return {
@@ -28,14 +38,11 @@ export const analyzeJsonRepair = (input: string): RepairAnalysisResult => {
     };
   }
 
-  if (findRepairLimitBreach(input) !== null) {
-    return {
-      guidance:
-        "This input has too many errors, or is nested too deeply, for Repair JSON. Edit the JSON manually.",
-      kind: "manual",
-      reason: "unsupported-syntax",
-    };
-  }
+  // One text without its closing quote turns all that follows inside out, and then the
+  // input seems to have a million errors. A likely repair may still take it, and that
+  // search has its own limit. When the input can be read as it is, the errors are real.
+  const isOverLimit = findRepairLimitBreach(input) !== null;
+  if (isOverLimit && canReadAsItIs(input)) return OVER_LIMIT;
 
   const { candidates, meanings } = generateVerifiedRepairCandidates(input);
   const [first] = candidates;
@@ -55,6 +62,8 @@ export const analyzeJsonRepair = (input: string): RepairAnalysisResult => {
     };
   }
 
+  if (isOverLimit) return OVER_LIMIT;
+
   return {
     guidance:
       meanings === "too-many"
@@ -72,17 +81,14 @@ export const analyzeJsonRepair = (input: string): RepairAnalysisResult => {
 export const classifyRepairEligibility = ({
   diagnosticCode,
   input,
+  outlook = createRepairOutlook(input),
 }: RepairEligibilityInput): RepairEligibility => {
   if (isStrictJson(input)) {
     return { diagnosticCode, isEligible: false, reason: "valid-json" };
   }
 
-  const ruleId =
-    findRepairLimitBreach(input) === null
-      ? (findRepairRule(input) ?? findLikelyRule(input))
-      : null;
-
-  if (ruleId === null) {
+  const verdict = outlook.verdict();
+  if (verdict.kind === "blocked" || verdict.kind === "none") {
     return {
       diagnosticCode,
       isEligible: false,
@@ -92,5 +98,5 @@ export const classifyRepairEligibility = ({
     };
   }
 
-  return { diagnosticCode, isEligible: true, ruleId };
+  return { diagnosticCode, isEligible: true, ruleId: verdict.ruleId };
 };

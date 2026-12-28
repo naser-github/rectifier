@@ -185,9 +185,9 @@ test("a missing closing quote is named, and Go to error puts the caret there", a
   await expect(tray).toContainText("Line 2, Col 3");
   await expect(
     page.getByRole("button", { name: "Repair JSON", exact: true }),
-  ).toBeDisabled();
+  ).toBeEnabled();
 
-  await tray.getByRole("button", { name: "Go to error" }).click();
+  await tray.getByRole("button", { name: "Go to error" }).first().click();
   await expect(page.locator(".cm-content").first()).toBeFocused();
   await page.keyboard.type("#");
   await expect(page.locator(".cm-line").nth(1)).toHaveText('  #"name: "John",');
@@ -196,7 +196,7 @@ test("a missing closing quote is named, and Go to error puts the caret there", a
 test("the note about more errors is readable at 320px", async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 700 });
   await page.goto("/");
-  await upload(page, "example.json", USER_EXAMPLE);
+  await upload(page, "example.json", "[1} @");
 
   const tray = page.getByRole("region", { name: "Validation status" });
   const note = tray.getByText("More errors may appear after you fix this one.");

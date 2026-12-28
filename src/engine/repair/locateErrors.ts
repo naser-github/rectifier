@@ -6,6 +6,9 @@
 import type { Fix, Path, State } from "./grammar";
 import { createGrammar, isValueStart } from "./grammar";
 import type { Lexeme, LexemeList, LexemeProblem } from "./lexemes";
+import type { AssumedInput } from "./likelySearch";
+import type { RepairOutlook } from "./repairOutlook";
+import { createRepairOutlook } from "./repairOutlook";
 import { isAdjacentLastValue, isUnstructuredPair } from "./rules";
 import { isTouchingValue, readLexemes } from "./scan";
 import { isQuoteMark } from "./textBounds";
@@ -14,7 +17,7 @@ import { iterateRepairTokens } from "./tokenizer";
 /** The problems of a value that no repair takes in any place. */
 type BrokenProblem = Exclude<
   LexemeProblem,
-  "control-character" | "number-form" | "python-word" | "unquoted-name"
+  "control-character" | "number-form" | "python-word" | "unclear-text" | "unquoted-name"
 >;
 
 export type RepairableProblem =
@@ -26,8 +29,14 @@ export type RepairableProblem =
   /** One comma too many behind a property. In a list an item may be lost there. */
   | "extra-comma"
   | "final-semicolon"
+  /** In a closed text, which becomes one text with its line breaks. */
+  | "line-break-in-text"
   | "missing-colon"
   | "missing-comma"
+  /** A text that ends at the end of its line. */
+  | "missing-line-quote"
+  /** A name that ends in front of its colon. */
+  | "missing-name-quote"
   | "non-breaking-space"
   | "number-form"
   /** Curly quotes or backticks around a text that a repair takes. */
@@ -69,6 +78,9 @@ export type ManualProblem =
 /** A repair of these rests on an assumption. */
 const LIKELY_PROBLEMS: ReadonlySet<RepairableProblem> = new Set([
   "comment",
+  "line-break-in-text",
+  "missing-line-quote",
+  "missing-name-quote",
   "python-word",
 ]);
 
@@ -89,10 +101,154 @@ export type LocatedError = ShownRange & {
         readonly isLikely?: true;
         readonly problem: RepairableProblem;
       }
-    | { readonly isRepairable: false; readonly problem: ManualProblem }
+    | {
+        readonly isRepairable: false;
+        /** One with a repair when the input has a meaning that cannot be offered. */
+        readonly problem: ManualProblem | RepairableProblem;
+      }
   );
 
-export const locateJsonErrors = (input: string): readonly LocatedError[] => {
+/** `outlook` is the one of the same input, when it is known already. */
+export const locateJsonErrors = (
+  input: string,
+  outlook: RepairOutlook = createRepairOutlook(input),
+): readonly LocatedError[] => {
+  const verdict = outlook.verdict();
+  if (verdict.kind === "likely" && readsTextAnew(verdict.assumed)) {
+    return listAssumedErrors(input, verdict.assumed);
+  }
+
+  const errors = locateErrorsAsItIs(input);
+  // No error stands in the way of Repair JSON then, but the choice of a meaning does,
+  // and the user can only make it by hand.
+  return verdict.kind === "blocked" && errors.every(({ isRepairable }) => isRepairable)
+    ? errors.map((error): LocatedError => ({ ...error, isRepairable: false }))
+    : errors;
+};
+
+/**
+ * The same for an input with too many errors to look for them in it. Null when no
+ * likely repair ends a text in another place.
+ */
+export const locateErrorsOverLimit = (
+  input: string,
+  outlook: RepairOutlook,
+): readonly LocatedError[] | null => {
+  const verdict = outlook.verdict();
+  return verdict.kind === "likely" && readsTextAnew(verdict.assumed)
+    ? listAssumedErrors(input, verdict.assumed)
+    : null;
+};
+
+/** Whether the reading ends a text in another place, or takes its line breaks. */
+const readsTextAnew = ({ reading: { assumptions } }: AssumedInput): boolean =>
+  assumptions.some(({ kind }) => kind !== "comment" && kind !== "python-word");
+
+/**
+ * Behind a text that ends in another place the input itself cannot be read, but the
+ * assumed one can, so every error is listed.
+ */
+const listAssumedErrors = (
+  input: string,
+  found: AssumedInput,
+): readonly LocatedError[] => {
+  const offsetOf = createOffsetFinder(found);
+  const errors = locateErrorsAsItIs(found.assumedText).map(
+    (error): LocatedError => ({
+      ...error,
+      offset: offsetOf(error.offset),
+      ...(error.shownStart !== undefined && {
+        shownStart: offsetOf(error.shownStart),
+      }),
+      ...(error.shownEnd !== undefined && { shownEnd: offsetOf(error.shownEnd) }),
+    }),
+  );
+  for (const error of assumptionErrors(input, found)) errors.push(error);
+  return errors.sort((first, second) => first.offset - second.offset);
+};
+
+/** What the reading assumes, and the quotes and characters that it changes for that. */
+const assumptionErrors = (
+  input: string,
+  { reading: { assumptions, edits } }: AssumedInput,
+): readonly LocatedError[] => {
+  const errors: LocatedError[] = [];
+  let index = 0;
+  for (const { endOffset, kind, startOffset } of assumptions) {
+    let hasControl = false;
+    for (let edit = edits[index]; edit !== undefined; edit = edits[index]) {
+      if (edit.startOffset > endOffset) break;
+      if (edit.startOffset === endOffset && edit.type !== "insert") break;
+      if (edit.kinds[0] === "control-character") hasControl = true;
+      index += 1;
+    }
+
+    switch (kind) {
+      case "comment":
+        errors.push(repairableError(kind, startOffset));
+        break;
+      case "python-word":
+        errors.push(
+          repairableError(kind, startOffset, {
+            shownEnd: endOffset,
+            shownStart: startOffset,
+          }),
+        );
+        break;
+      case "line-break-in-text":
+      case "missing-line-quote":
+      case "missing-name-quote": {
+        const quote = input[startOffset];
+        if (quote === "'") errors.push(repairableError("single-quotes", startOffset));
+        else if (quote !== '"')
+          errors.push(repairableError("other-quote", startOffset));
+        if (hasControl) errors.push(repairableError("control-character", startOffset));
+        errors.push(
+          repairableError(
+            kind,
+            startOffset,
+            kind === "missing-name-quote"
+              ? { shownEnd: endOffset, shownStart: startOffset + 1 }
+              : {},
+          ),
+        );
+        break;
+      }
+      // Step 11 of `docs/features/repair-rules/PLAN.md` adds these.
+      case "documents-to-array":
+      case "missing-outer-braces":
+    }
+  }
+  return errors;
+};
+
+/** Gives the place in the input of an offset in the assumed text. */
+const createOffsetFinder = ({
+  reading: { edits },
+}: AssumedInput): ((offset: number) => number) => {
+  /** Where each edit ends in the assumed text, and the shift behind it. */
+  const ends = new Uint32Array(edits.length);
+  const shifts = new Int32Array(edits.length);
+  let shift = 0;
+  edits.forEach(({ endOffset, replacement, startOffset }, index) => {
+    ends[index] = startOffset + shift + replacement.length;
+    shift += replacement.length - (endOffset - startOffset);
+    shifts[index] = shift;
+  });
+
+  return (offset) => {
+    let low = 0;
+    let high = ends.length;
+    while (low < high) {
+      const middle = (low + high) >>> 1;
+      if ((ends[middle] ?? 0) <= offset) low = middle + 1;
+      else high = middle;
+    }
+    return offset - (shifts[low - 1] ?? 0);
+  };
+};
+
+const locateErrorsAsItIs = (input: string): readonly LocatedError[] => {
   const comments: LocatedError[] = [];
   const tokens = iterateRepairTokens(input, (offset, _end, isClosed) => {
     comments.push(
@@ -163,6 +319,7 @@ const problemOf = (lexeme: Lexeme | undefined): BrokenProblem | undefined => {
     case "control-character":
     case "number-form":
     case "python-word":
+    case "unclear-text":
       return undefined;
     case "unquoted-name":
       return "bad-word";

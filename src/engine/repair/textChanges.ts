@@ -18,11 +18,18 @@ export type TextState =
   | "with-controls";
 
 export type ReportTextChange = (
-  kind: TextChangeKind,
+  kind: TextChangeKind | "line-break-in-text",
   startOffset: number,
   endOffset: number,
   replacement: string,
 ) => void;
+
+/**
+ * How a text is read. The last two rest on an assumption, so a safe repair never
+ * uses them. An "unclosed" text has no closing quote, and `end` is the offset after
+ * its last character.
+ */
+export type TextForm = "closed" | "with-line-breaks" | "unclosed";
 
 /** The quotes that a repair may replace, or keep, and the end of each. */
 const CLOSING_QUOTES: Readonly<Record<string, string>> = {
@@ -48,10 +55,13 @@ export const readText = (
   start: number,
   end: number,
   onChange?: ReportTextChange,
+  form: TextForm = "closed",
 ): TextState => {
   const quote = input.charAt(start);
-  const last = end - 1;
-  if (CLOSING_QUOTES[quote] !== input.charAt(last)) return "broken";
+  const closing = CLOSING_QUOTES[quote];
+  const last = form === "unclosed" ? end : end - 1;
+  if (closing === undefined) return "broken";
+  if (form !== "unclosed" && closing !== input.charAt(last)) return "broken";
 
   let hasControls = false;
   let hasQuotes = false;
@@ -73,15 +83,21 @@ export const readText = (
     }
 
     if (code < FIRST_PRINTABLE) {
-      if (isLineBreak(char)) return "broken";
+      const isBreak = isLineBreak(char);
+      if (isBreak && form !== "with-line-breaks") return "broken";
       hasControls = true;
-      onChange?.("control-character", offset, offset + 1, escapeOfControl(char));
+      onChange?.(
+        isBreak ? "line-break-in-text" : "control-character",
+        offset,
+        offset + 1,
+        escapeOfControl(char),
+      );
     } else if (char === '"') {
       hasQuotes = true;
       onChange?.("unescaped-double-quote", offset, offset + 1, '\\"');
     } else if (char === "'" || isQuoteMark(char)) {
       // In ‘it’s’ the first closing mark may be the end.
-      const isOwn = char === quote || char === input.charAt(last);
+      const isOwn = char === quote || char === closing;
       if (isOwn) return "inner-quote";
       hasQuotes = true;
     } else if (quote === "`" && char === "$" && input.charAt(offset + 1) === "{") {
@@ -91,7 +107,7 @@ export const readText = (
   }
 
   // A text in double quotes is JSON already, whatever quotes it holds.
-  if (hasQuotes && quote !== '"' && mayBeSeveralTexts(input, start, end)) {
+  if (hasQuotes && quote !== '"' && mayBeSeveralTexts(input, start, last + 1)) {
     return "inner-quote";
   }
   return hasControls ? "with-controls" : "sound";
