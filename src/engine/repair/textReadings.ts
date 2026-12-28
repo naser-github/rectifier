@@ -102,6 +102,11 @@ export const findTextWays = (input: string): readonly TextWay[] | "too-many" => 
   /** What every way has. The branches hold only what comes behind it. */
   const common: RepairAssumption[] = [];
 
+  // Properties without their outer braces are in an object as well.
+  const [firstToken = ""] = /\S/u.exec(input.slice(Math.max(0, fence.openEnd))) ?? [];
+  const mayLackBraces =
+    firstToken === '"' || firstToken === "'" || isQuoteMark(firstToken);
+
   let branches: Branch[] = [
     {
       assumed: 0,
@@ -112,7 +117,7 @@ export const findTextWays = (input: string): readonly TextWay[] | "too-many" => 
       lastEnd: -1,
       needsColon: false,
       offset: 0,
-      openObjects: 0,
+      openObjects: mayLackBraces ? 1 : 0,
       ways: [null],
     },
   ];

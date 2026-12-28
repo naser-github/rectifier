@@ -3,11 +3,17 @@
  * assumes, runs the search for safe repairs on that text, and gives all edits with
  * their places in the original.
  */
-import type { RepairAssumption, SyntaxEdit } from "../../domain/repair";
+import type {
+  RepairAssumption,
+  RepairAssumptionKind,
+  SyntaxEdit,
+} from "../../domain/repair";
 import { isStrictJson } from "../json/strictJson";
 import { applySyntaxEdits } from "./applyCandidate";
 import type { LikelyReading } from "./likelyReadings";
 import { findLikelyReadings } from "./likelyReadings";
+import type { OuterStructure } from "./outerStructure";
+import { findOuterStructure, writeOuterStructure } from "./outerStructure";
 import { findRepairLimitBreach, MAX_REPAIR_CHANGES } from "./limits";
 import { findCodeFence } from "./looseForms";
 import type { SyntaxRepairCandidate } from "./rules";
@@ -30,9 +36,90 @@ const applyReading = (input: string, { edits }: LikelyReading): string | null =>
   return isNewFence ? null : assumedText;
 };
 
-/** A comment may hide a closer, so none is added beside one. */
+const isOuterKind = (kind: RepairAssumptionKind): boolean =>
+  kind === "documents-to-array" || kind === "missing-outer-braces";
+
+/**
+ * Whether a list or braces around the input as it is are all that a repair assumes.
+ * Then its values or properties stand side by side, each with all of its closers. Such
+ * an input has no meaning as it is, and nobody has to look for one, which takes
+ * seconds for 10 MB.
+ */
+export const assumesOnlyOuterPair = (
+  assumptions: readonly RepairAssumption[],
+): boolean => {
+  const [first] = assumptions;
+  return first !== undefined && assumptions.length === 1 && isOuterKind(first.kind);
+};
+
+/**
+ * A comment may hide a closer, so none is added beside one. Without a closer inside,
+ * nothing says where a document or a property ends.
+ */
 const canAddClosers = ({ assumptions }: LikelyReading): boolean =>
-  !assumptions.some(({ kind }) => kind === "comment");
+  !assumptions.some(({ kind }) => kind === "comment" || isOuterKind(kind));
+
+const OUTER_LABELS = {
+  "documents-to-array": "Put the documents into one list",
+  "missing-outer-braces": "Add the outer braces",
+} as const;
+
+/** Adds the outer list or braces to a reading. The structure is of its assumed text. */
+const wrapReading = (
+  reading: LikelyReading,
+  structure: OuterStructure,
+): LikelyReading => {
+  const { assumptions, edits, isRefused, label } = reading;
+  const { endOffset, kind } = structure;
+  const outerEdits = writeOuterStructure(structure);
+  const joined = joinEdits(edits, outerEdits, createMover(outerEdits));
+  const startOffset = toOriginalOffset(edits, structure.startOffset);
+  const mayBeOffered =
+    joined !== null &&
+    isRefused !== true &&
+    !structure.isRefused &&
+    canAddClosers(reading) &&
+    // The first name must stand in the input as it is.
+    (kind !== "missing-outer-braces" ||
+      !assumptions.some((assumption) => assumption.startOffset === startOffset));
+
+  return {
+    assumptions: [
+      { endOffset: toOriginalOffset(edits, endOffset), kind, startOffset },
+      ...assumptions,
+    ],
+    edits: joined ?? edits,
+    ...(!mayBeOffered && { isRefused: true }),
+    label: label === "" ? OUTER_LABELS[kind] : label,
+  };
+};
+
+interface AppliedReading {
+  readonly reading: LikelyReading;
+  /** Null when no repair can start from it. */
+  readonly assumedText: string | null;
+}
+
+/**
+ * Every reading with something assumed, one at a time, because the texts can be large.
+ * What may stand around all values depends on where the texts end.
+ */
+const applyReadings = function* (
+  input: string,
+  readings: readonly LikelyReading[],
+): Generator<AppliedReading> {
+  for (const reading of readings) {
+    const assumedText = applyReading(input, reading);
+    const structure = assumedText === null ? null : findOuterStructure(assumedText);
+    if (structure === "in-doubt") {
+      yield { assumedText, reading: { ...reading, isRefused: true } };
+    } else if (structure !== null) {
+      const wrapped = wrapReading(reading, structure);
+      yield { assumedText: applyReading(input, wrapped), reading: wrapped };
+      // Without an assumption it is the input as it is, which the safe search reads.
+    } else if (reading.assumptions.length > 0) yield { assumedText, reading };
+  }
+};
 
 const addsCloser = ({ replacement }: SyntaxEdit): boolean =>
   replacement.includes("}") || replacement.includes("]");
@@ -47,47 +134,54 @@ export const searchLikelyRepairs = (
   const readings = findLikelyReadings(input);
   if (readings === "too-many") return [null];
 
-  return readings.flatMap((reading): readonly (LikelyRepair | null)[] => {
-    const { assumptions, edits, isRefused, label } = reading;
-    const assumedText = applyReading(input, reading);
-    if (assumedText === null) return [null];
-    const unclearTexts = findUnclearTexts(input, reading);
-    // An unclear text can stand in strict JSON as well.
-    if (unclearTexts.length === 0 && isStrictJson(assumedText)) {
-      return isRefused ? [null] : [{ assumptions, edits, summary: label }];
-    }
-    if (findRepairLimitBreach(assumedText, edits.length) !== null) return [null];
+  const repairs: (LikelyRepair | null)[] = [];
+  for (const applied of applyReadings(input, readings)) {
+    for (const repair of completeReading(input, applied)) repairs.push(repair);
+  }
+  return repairs;
+};
 
-    const search = isRefused
+const completeReading = (
+  input: string,
+  { assumedText, reading }: AppliedReading,
+): readonly (LikelyRepair | null)[] => {
+  const { assumptions, edits, isRefused, label } = reading;
+  if (assumedText === null) return [null];
+  const unclearTexts = findUnclearTexts(input, reading);
+  // An unclear text can stand in strict JSON as well.
+  if (unclearTexts.length === 0 && isStrictJson(assumedText)) {
+    return isRefused ? [null] : [{ assumptions, edits, summary: label }];
+  }
+  if (findRepairLimitBreach(assumedText, edits.length) !== null) return [null];
+
+  const search = isRefused
+    ? null
+    : searchSyntaxRepairs(
+        assumedText,
+        undefined,
+        { input, offsetOf: (offset) => toOriginalOffset(edits, offset) },
+        unclearTexts,
+      );
+  if (search?.kind === "too-many") return [null];
+  if (search?.kind !== "found") {
+    return outlineRepair(assumedText, unclearTexts) === null ? [] : [null];
+  }
+  // Nothing had to be repaired, so it is strict JSON.
+  if (search.candidates.length === 0) return [{ assumptions, edits, summary: label }];
+
+  const mayAddClosers = canAddClosers(reading);
+  const move = createMover(search.candidates[0]?.edits ?? []);
+  return search.candidates.map((repair) => {
+    if (!mayAddClosers && repair.edits.some(addsCloser)) return null;
+    const joined = joinEdits(edits, repair.edits, move);
+    return joined === null || joined.length > MAX_REPAIR_CHANGES
       ? null
-      : searchSyntaxRepairs(
-          assumedText,
-          undefined,
-          { input, offsetOf: (offset) => toOriginalOffset(edits, offset) },
-          unclearTexts,
-        );
-    if (search?.kind === "too-many") return [null];
-    if (search?.kind !== "found") {
-      return outlineRepair(assumedText, unclearTexts) === null ? [] : [null];
-    }
-    // Nothing had to be repaired, so it is strict JSON.
-    if (search.candidates.length === 0) return [{ assumptions, edits, summary: label }];
-
-    const mayAddClosers = canAddClosers(reading);
-    const move = createMover(search.candidates[0]?.edits ?? []);
-    return search.candidates.map((repair) => {
-      if (!mayAddClosers && repair.edits.some(addsCloser)) return null;
-      const joined = joinEdits(edits, repair.edits, move);
-      return joined === null || joined.length > MAX_REPAIR_CHANGES
-        ? null
-        : {
-            assumptions,
-            edits: joined,
-            summary:
-              search.candidates.length > 1 ? `${label}. ${repair.summary}` : label,
-            ...(repair.warning !== undefined && { warning: repair.warning }),
-          };
-    });
+      : {
+          assumptions,
+          edits: joined,
+          summary: search.candidates.length > 1 ? `${label}. ${repair.summary}` : label,
+          ...(repair.warning !== undefined && { warning: repair.warning }),
+        };
   });
 };
 
@@ -95,6 +189,8 @@ export const searchLikelyRepairs = (
 export interface AssumedInput {
   readonly reading: LikelyReading;
   readonly assumedText: string;
+  /** Nothing is left to repair in the assumed text. */
+  readonly isStrictJson: boolean;
 }
 
 /**
@@ -106,11 +202,11 @@ export const findAssumedInput = (input: string): AssumedInput | "blocked" | null
   if (readings === "too-many") return "blocked";
 
   let first: AssumedInput | null = null;
-  for (const reading of readings) {
-    const assumedText = applyReading(input, reading);
+  for (const { assumedText, reading } of applyReadings(input, readings)) {
     if (assumedText === null) return "blocked";
     const unclearTexts = findUnclearTexts(input, reading);
-    let isOffered = unclearTexts.length === 0 && isStrictJson(assumedText);
+    const isStrict = unclearTexts.length === 0 && isStrictJson(assumedText);
+    let isOffered = isStrict;
     if (!isOffered) {
       if (findRepairLimitBreach(assumedText, reading.edits.length) !== null) {
         return "blocked";
@@ -122,7 +218,7 @@ export const findAssumedInput = (input: string): AssumedInput | "blocked" | null
         (!outline.addsClosers || canAddClosers(reading));
     }
     if (!isOffered || reading.isRefused) return "blocked";
-    first ??= { assumedText, reading };
+    first ??= { assumedText, isStrictJson: isStrict, reading };
   }
   return first;
 };
@@ -146,7 +242,9 @@ const findUnclearTexts = (
     if (kind !== "line-break-in-text" && kind !== "missing-line-quote") continue;
     if (!DIVIDES_PROPERTY.test(input.slice(startOffset, endOffset))) continue;
     for (let edit = edits[index]; edit !== undefined; edit = edits[index]) {
-      if (edit.startOffset >= startOffset) break;
+      // What is inserted at the start of the text stands in front of it.
+      if (edit.startOffset > startOffset) break;
+      if (edit.startOffset === startOffset && edit.type !== "insert") break;
       shift += edit.replacement.length - (edit.endOffset - edit.startOffset);
       index += 1;
     }

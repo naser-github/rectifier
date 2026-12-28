@@ -298,6 +298,46 @@ for (const [width, height] of [
       await expect(result).toContainText('"email": "john@example.com"');
     });
 
+    test("puts three documents into one list", async ({ page }) => {
+      await uploadAndRepair(page, '{"id": 1}\n{"id": 2, "ok": True}\n{"id": 3}\n');
+
+      const dialog = page.getByRole("dialog", { name: "Review likely repair" });
+      const first = dialog.getByRole("button", {
+        name: "Assumption 1: These documents belong in one list. Line 1, column 1",
+      });
+      await expect(first).toContainText('After: [{"id": 1},');
+      await expect(dialog.getByRole("button", { name: /^Assumption/u })).toHaveCount(2);
+
+      await first.focus();
+      await page.keyboard.press("Enter");
+      await expect(first).toBeFocused();
+      const marksIn = (name: string) =>
+        dialog.getByRole("group", { name }).locator("[data-focused]");
+      await expect(marksIn("Proposed result")).toHaveText(["[", ",", ",", "]"]);
+      await expect(marksIn("Original input").first()).toBeInViewport({ ratio: 1 });
+
+      await dialog.getByRole("button", { name: "Accept likely repair" }).click();
+      const result = page.getByRole("region", { name: "Result view" });
+      await expect(result).toContainText('[{"id": 1},');
+      await expect(result).toContainText('{"id": 2, "ok": true},');
+      await expect(result).toContainText('{"id": 3}]');
+    });
+
+    test("adds the braces around properties", async ({ page }) => {
+      await uploadAndRepair(page, '"name": "John",\n"age": 5\n');
+
+      const dialog = page.getByRole("dialog", { name: "Review likely repair" });
+      await expect(
+        dialog.getByRole("button", {
+          name: "Assumption 1: These properties belong to one object. Line 1, column 1",
+        }),
+      ).toContainText('After: {"name":␠"John",');
+      await dialog.getByRole("button", { name: "Accept likely repair" }).click();
+      const result = page.getByRole("region", { name: "Result view" });
+      await expect(result).toContainText('{"name": "John",');
+      await expect(result).toContainText('"age": 5}');
+    });
+
     test("shows a place in a choice, which selects nothing", async ({ page }) => {
       await openRepair(page, INPUT, CHOICES);
 

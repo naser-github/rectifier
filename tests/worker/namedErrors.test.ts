@@ -141,6 +141,40 @@ describe("text that runs over the end of its line", () => {
   });
 });
 
+describe("what may be missing around all values", () => {
+  const SECOND = "A second JSON document starts here.";
+  const BRACES = "Braces are missing around these properties.";
+
+  it("points at the second document once, and at the errors in each", () => {
+    expect(certain('{"a":1}\n\n  {"a":2 "b":3}\n{"a":3,}')).toEqual([
+      [SECOND, 3, 3],
+      ["Missing comma at line 3.", 3, 10],
+      ["Trailing comma is not allowed in JSON.", 4, 7],
+    ]);
+  });
+
+  it("points at the first name, and at the errors in the properties", () => {
+    expect(certain('\n "a": 1\n "b": "x\n "c": True')).toEqual([
+      [BRACES, 2, 2],
+      ["Missing comma at line 3.", 3, 2],
+      [LINE_QUOTE, 3, 7],
+      ["Missing comma at line 4.", 4, 2],
+      ["JSON writes this as true.", 4, 7],
+    ]);
+  });
+
+  it.each(['{"a":1}{"a":2}', '{"a":1} // b\n{"a":2}', '"a":1,"a":2', "1 2"])(
+    "keeps the other message where no repair is offered: %j",
+    (text) => {
+      const messages = parseDiagnostics(text).map((error) => error.message);
+
+      expect(messages).toContain("Unexpected content after the end of the JSON.");
+      expect(messages).not.toContain(SECOND);
+      expect(messages).not.toContain(BRACES);
+    },
+  );
+});
+
 describe("words of other languages", () => {
   it.each([
     ["True", "JSON writes this as true."],

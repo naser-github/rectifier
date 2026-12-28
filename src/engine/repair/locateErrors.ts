@@ -26,6 +26,8 @@ export type RepairableProblem =
   | "byte-order-mark"
   | "code-fence"
   | "comment"
+  /** Where the second document starts. */
+  | "documents-to-array"
   /** One comma too many behind a property. In a list an item may be lost there. */
   | "extra-comma"
   | "final-semicolon"
@@ -37,6 +39,8 @@ export type RepairableProblem =
   | "missing-line-quote"
   /** A name that ends in front of its colon. */
   | "missing-name-quote"
+  /** At the first name. */
+  | "missing-outer-braces"
   | "non-breaking-space"
   | "number-form"
   /** Curly quotes or backticks around a text that a repair takes. */
@@ -78,9 +82,11 @@ export type ManualProblem =
 /** A repair of these rests on an assumption. */
 const LIKELY_PROBLEMS: ReadonlySet<RepairableProblem> = new Set([
   "comment",
+  "documents-to-array",
   "line-break-in-text",
   "missing-line-quote",
   "missing-name-quote",
+  "missing-outer-braces",
   "python-word",
 ]);
 
@@ -140,7 +146,10 @@ export const locateErrorsOverLimit = (
     : null;
 };
 
-/** Whether the reading ends a text in another place, or takes its line breaks. */
+/**
+ * Whether the reading ends a text in another place, takes its line breaks, or adds
+ * what stands around all values.
+ */
 const readsTextAnew = ({ reading: { assumptions } }: AssumedInput): boolean =>
   assumptions.some(({ kind }) => kind !== "comment" && kind !== "python-word");
 
@@ -153,7 +162,8 @@ const listAssumedErrors = (
   found: AssumedInput,
 ): readonly LocatedError[] => {
   const offsetOf = createOffsetFinder(found);
-  const errors = locateErrorsAsItIs(found.assumedText).map(
+  const left = found.isStrictJson ? [] : locateErrorsAsItIs(found.assumedText);
+  const errors = left.map(
     (error): LocatedError => ({
       ...error,
       offset: offsetOf(error.offset),
@@ -175,6 +185,19 @@ const assumptionErrors = (
   const errors: LocatedError[] = [];
   let index = 0;
   for (const { endOffset, kind, startOffset } of assumptions) {
+    // These two hold the whole input, with all other assumptions and edits.
+    if (kind === "missing-outer-braces") {
+      errors.push(repairableError(kind, startOffset));
+      continue;
+    }
+    if (kind === "documents-to-array") {
+      const comma = edits.find(({ kinds }, at) => at > 0 && kinds[0] === kind);
+      const second = /\S/gu;
+      second.lastIndex = comma?.startOffset ?? startOffset;
+      errors.push(repairableError(kind, second.exec(input)?.index ?? startOffset));
+      continue;
+    }
+
     let hasControl = false;
     for (let edit = edits[index]; edit !== undefined; edit = edits[index]) {
       if (edit.startOffset > endOffset) break;
@@ -214,9 +237,6 @@ const assumptionErrors = (
         );
         break;
       }
-      // Step 11 of `docs/features/repair-rules/PLAN.md` adds these.
-      case "documents-to-array":
-      case "missing-outer-braces":
     }
   }
   return errors;

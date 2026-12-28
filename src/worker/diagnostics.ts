@@ -113,6 +113,11 @@ const ERROR_TEXTS: Readonly<Record<ManualProblem | RepairableProblem, ErrorText>
     "This string is not valid JSON.",
     "It holds a raw tab or another control character. JSON writes a tab as \\t.",
   ),
+  "documents-to-array": text(
+    "end-of-file-expected",
+    "A second JSON document starts here.",
+    "A document holds one value. Several values need a list around them.",
+  ),
   "extra-comma": text(
     "value-expected",
     "This comma has nothing before it.",
@@ -157,6 +162,11 @@ const ERROR_TEXTS: Readonly<Record<ManualProblem | RepairableProblem, ErrorText>
     "missing-closing-quote",
     (shown) => `A closing quote may be missing after ${nameInWords(shown)}.`,
     "The property name runs on into its value. The name needs its own quotes.",
+  ),
+  "missing-outer-braces": text(
+    "end-of-file-expected",
+    "Braces are missing around these properties.",
+    "Properties can only stand in an object, between { and }.",
   ),
   "mixed-separators": text(
     "invalid-character",

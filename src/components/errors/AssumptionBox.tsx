@@ -136,7 +136,7 @@ interface AssumptionBoxProps {
 
 /** Every assumption of a likely repair. The user must be able to check each one. */
 export function AssumptionBox({
-  candidate: { assumptions, edits },
+  candidate: { assumptions, edits, repairedText },
   headingId,
   input,
   shown,
@@ -152,12 +152,12 @@ export function AssumptionBox({
       listed.map(({ startOffset }) => startOffset),
     );
     return listed.map((assumption, index) => ({
-      after: textAfter(input, edits, assumption),
+      after: textAfter(input, { edits, repairedText }, assumption),
       assumption,
       before: input.slice(assumption.startOffset, assumption.endOffset),
       place: `Line ${String(positions[index]?.line)}, column ${String(positions[index]?.column)}`,
     }));
-  }, [assumptions, edits, end, input, start]);
+  }, [assumptions, edits, end, input, repairedText, start]);
 
   const place = useMemo(
     () => (shown ? positionsAt(input, [shown.startOffset])[0] : undefined),

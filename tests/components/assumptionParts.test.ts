@@ -1,6 +1,29 @@
 import { describe, expect, it } from "vitest";
 
-import { showHidden } from "../../src/components/errors/assumptionParts";
+import { showHidden, textAfter } from "../../src/components/errors/assumptionParts";
+import { analyzeJsonRepair } from "../../src/engine/repair/analyzeJson";
+
+describe("textAfter", () => {
+  it.each<[string, readonly string[]]>([
+    ['{"a":1}\n{"a":2}', ['[{"a":1},\n{"a":2}]']],
+    ["\ufeff [None]\n['b'] ;\n", ['[[null],\n["b"]]', "null"]],
+    [
+      '```json\n"a": "x,\n"b: "y",\n"c": {d:1,};\n```',
+      ['{"a": "x",\n"b": "y",\n"c": {"d":1}}', '"x"', '"b"'],
+    ],
+    ['\u00a0"a":1\u00a0', ['{"a":1}']],
+  ])("shows what each assumption of %j becomes", (input, expected) => {
+    const analysis = analyzeJsonRepair(input);
+
+    if (analysis.kind !== "likely") throw new Error(analysis.kind);
+    const { candidate } = analysis;
+    expect(
+      candidate.assumptions.map((assumption) =>
+        textAfter(input, candidate, assumption),
+      ),
+    ).toEqual(expected);
+  });
+});
 
 describe("showHidden", () => {
   it.each([

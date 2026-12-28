@@ -5,7 +5,7 @@
  */
 import type { RepairAssumptionKind } from "../../domain/repair";
 import type { AssumedInput } from "./likelySearch";
-import { findAssumedInput } from "./likelySearch";
+import { assumesOnlyOuterPair, findAssumedInput } from "./likelySearch";
 import type { RepairLimitBreach } from "./limits";
 import { findRepairLimitBreach } from "./limits";
 import type { SyntaxRepairRuleId } from "./rules";
@@ -46,7 +46,10 @@ const judge = (input: string, isOverLimit: boolean): RepairVerdict => {
 
   const assumed = findAssumedInput(input);
   if (assumed === "blocked") return { kind: "blocked" };
-  const outline = isOverLimit ? null : outlineRepair(input);
+  const hasNoOutline =
+    isOverLimit ||
+    (assumed !== null && assumesOnlyOuterPair(assumed.reading.assumptions));
+  const outline = hasNoOutline ? null : outlineRepair(input);
   if (outline?.kind === "repairable" && outline.ruleId !== null) {
     return { kind: "safe", ruleId: outline.ruleId };
   }

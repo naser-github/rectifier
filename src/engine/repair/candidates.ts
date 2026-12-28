@@ -5,7 +5,7 @@ import type {
 } from "../../domain/repair";
 import { applySyntaxEdits } from "./applyCandidate";
 import { isSameDocument } from "./fingerprint";
-import { searchLikelyRepairs } from "./likelySearch";
+import { assumesOnlyOuterPair, searchLikelyRepairs } from "./likelySearch";
 import { MAX_MEANINGS } from "./meanings";
 import type { SyntaxRepairCandidate } from "./rules";
 import { outlineRepair, searchSyntaxRepairs } from "./rules";
@@ -74,7 +74,10 @@ export const generateVerifiedRepairCandidates = (
   // A meaning that cannot be offered would be missing among the choices.
   const isBlocked =
     likely.includes(null) ||
-    (likely.length > 0 && search.kind === "none" && outlineRepair(input) !== null);
+    (likely.length > 0 &&
+      search.kind === "none" &&
+      !likely.some((draft) => draft && assumesOnlyOuterPair(draft.assumptions)) &&
+      outlineRepair(input) !== null);
   if (isBlocked) return { candidates: [], meanings: meanings + likely.length };
 
   for (const draft of likely) {

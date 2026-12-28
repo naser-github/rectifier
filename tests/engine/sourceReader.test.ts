@@ -286,6 +286,7 @@ describe("the independence of the verifier", () => {
       "./assumptionChecks",
       "./editChecks",
       "./fingerprint",
+      "./outerAssumption",
       "./sourceReader",
       "./structureChanges",
     ]);

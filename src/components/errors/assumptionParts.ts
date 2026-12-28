@@ -1,5 +1,9 @@
 /** What the assumption box shows, from the same edits that a repair applies. */
-import type { RepairAssumption, SyntaxEdit } from "../../domain/repair";
+import type {
+  RepairAssumption,
+  RepairCandidate,
+  SyntaxEdit,
+} from "../../domain/repair";
 import { showWhitespace } from "./diffParts";
 
 /** Whether the edit writes what the assumption means. */
@@ -23,13 +27,45 @@ const findEdit = (edits: readonly SyntaxEdit[], offset: number): number => {
   return low;
 };
 
-/** The range of the assumption with all its edits, which are in order. */
-export const textAfter = (
+const growthOf = ({ endOffset, replacement, startOffset }: SyntaxEdit): number =>
+  replacement.length - (endOffset - startOffset);
+
+/**
+ * The same for an assumption about the whole input. It can hold a million edits, and
+ * only a few stand outside it, so it is cut out of the repaired text.
+ */
+const wholeTextAfter = (
   input: string,
-  edits: readonly SyntaxEdit[],
+  { edits, repairedText }: Pick<RepairCandidate, "edits" | "repairedText">,
   assumption: RepairAssumption,
 ): string => {
   const { endOffset, startOffset } = assumption;
+  let start = startOffset;
+  for (const edit of edits) {
+    if (edit.startOffset >= startOffset) break;
+    start += growthOf(edit);
+  }
+  let end = repairedText.length - (input.length - endOffset);
+  for (let index = edits.length - 1; index >= 0; index -= 1) {
+    const edit = edits[index];
+    if (edit === undefined || edit.startOffset < endOffset) break;
+    if (isEditOf(assumption, edit)) break;
+    end -= growthOf(edit);
+  }
+  return repairedText.slice(start, end);
+};
+
+/** The range of the assumption with all its edits, which are in order. */
+export const textAfter = (
+  input: string,
+  candidate: Pick<RepairCandidate, "edits" | "repairedText">,
+  assumption: RepairAssumption,
+): string => {
+  const { endOffset, kind, startOffset } = assumption;
+  if (kind === "documents-to-array" || kind === "missing-outer-braces") {
+    return wholeTextAfter(input, candidate, assumption);
+  }
+  const { edits } = candidate;
   let after = "";
   let at = startOffset;
   for (let index = findEdit(edits, startOffset); ; index += 1) {

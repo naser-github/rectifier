@@ -25,7 +25,7 @@ const KINDS = Object.keys({
 
 describe("the real assumption checks", () => {
   it.each(KINDS.filter((kind) => ASSUMPTION_CHECKS[kind] === undefined))(
-    "reject %s, which has no check yet",
+    "reject %s, which is only about the whole input",
     (kind) => {
       const edits = [change(1, 5, "true", kind)];
       expect(
@@ -497,5 +497,278 @@ describe("a repair of a line break in a text", () => {
   it("is rejected without its assumption", () => {
     const [edits] = breaks(1, 6, [3, "\\n"]);
     expect(verify('["x\ny"]', edits, []).result).toBe("rejected");
+  });
+});
+
+const LIST = "documents-to-array";
+const BRACES = "missing-outer-braces";
+
+/** The edits and the assumption of a list around documents that end at these places. */
+const list = (start: number, ...ends: readonly number[]) => {
+  const end = ends.at(-1) ?? start;
+  return [
+    [
+      change(start, start, "[", LIST),
+      ...ends.slice(0, -1).map((offset) => change(offset, offset, ",", LIST)),
+      change(end, end, "]", LIST),
+    ],
+    [assume(LIST, start, end)],
+  ] as const;
+};
+
+/** The edits and the assumption of braces around the given range. */
+const braces = (start: number, end: number) =>
+  [
+    [change(start, start, "{", BRACES), change(end, end, "}", BRACES)],
+    [assume(BRACES, start, end)],
+  ] as const;
+
+const inOrder = (...edits: readonly SyntaxEdit[]): readonly SyntaxEdit[] =>
+  [...edits].sort((first, second) => first.startOffset - second.startOffset);
+
+describe("a repair that adds a list or braces around the whole input", () => {
+  it.each<Repair>([
+    ["two documents", "[1]\n[2]", ...list(0, 3, 7)],
+    ["three with spaces around them", " {} \r\n\t[]\n{}\n", ...list(1, 3, 9, 12)],
+    ["properties", '"a":1,"b":2', ...braces(0, 11)],
+    ["one property", ' "a":[1] ', ...braces(1, 8)],
+    [
+      "documents with a missing comma in one",
+      "[1 2]\n[3]",
+      inOrder(...list(0, 5, 9)[0], change(2, 2, ",", "missing-comma")),
+      list(0, 5, 9)[1],
+    ],
+    [
+      "documents with a word in one",
+      "[None]\n[3]",
+      inOrder(...list(0, 6, 10)[0], change(1, 5, "null", "python-word")),
+      [...list(0, 6, 10)[1], assume("python-word", 1, 5)],
+    ],
+  ])("is accepted: %s", (_name, original, edits, assumptions) => {
+    expect(verify(original, edits, assumptions).result).toBe("verified");
+  });
+
+  it.each<Repair>([
+    ["one document", "[1]", ...list(0, 3)],
+    ["documents on one line", "[1] [2]", ...list(0, 3, 7)],
+    ["touching documents", "[1][2]", ...list(0, 3, 6)],
+    ["two of three on one line", "[1]\n[2] [3]", ...list(0, 3, 7, 11)],
+    ["numbers", "1\n2", ...list(0, 1, 3)],
+    ["a number among documents", "[1]\n2\n[3]", ...list(0, 3, 5, 9)],
+    ["a text among documents", '[1]\n"a"', ...list(0, 3, 7)],
+    ["another line break than JSON knows", "[1]\u2028[2]", ...list(0, 3, 7)],
+    ["properties as documents", '"a":1\n"b":2', ...list(0, 5, 11)],
+    ["documents as properties", "[1]\n[2]", ...braces(0, 7)],
+
+    ["no assumption", "[1]\n[2]", list(0, 3, 7)[0], []],
+    ["braces without an assumption", '"a":1', braces(0, 5)[0], []],
+    ["the other assumption", '"a":1', braces(0, 5)[0], [assume(LIST, 0, 5)]],
+    ["an assumption without edits", "[[1],\n[2]]", [], [assume(LIST, 0, 10)]],
+    ["a range that is too short", "[1]\n[2]", list(0, 3, 7)[0], [assume(LIST, 0, 3)]],
+    ["a range with a space", "[1]\n[2] ", list(0, 3, 7)[0], [assume(LIST, 0, 8)]],
+    ["a list that starts too early", " [1]\n[2]", ...list(0, 4, 8)],
+    ["braces that start too early", ' "a":1', ...braces(0, 6)],
+    ["braces that end too late", '"a":1 ', ...braces(0, 6)],
+    [
+      "a range of properties with a space",
+      '"a":1 ',
+      braces(0, 5)[0],
+      [assume(BRACES, 0, 6)],
+    ],
+    [
+      "the assumption twice",
+      "[1]\n[2]",
+      list(0, 3, 7)[0],
+      [assume(LIST, 0, 7), assume(LIST, 0, 7)],
+    ],
+    [
+      "both assumptions",
+      "[1]\n[2]",
+      list(0, 3, 7)[0],
+      [assume(LIST, 0, 7), assume(BRACES, 0, 7)],
+    ],
+    [
+      "the assumption behind another one",
+      "[None]\n[3]",
+      inOrder(...list(0, 6, 10)[0], change(1, 5, "null", "python-word")),
+      [assume("python-word", 1, 5), assume(LIST, 0, 10)],
+    ],
+
+    [
+      "a comma of another kind between documents",
+      "[1]\n[2]",
+      [
+        change(0, 0, "[", LIST),
+        change(3, 3, ",", "missing-comma"),
+        change(7, 7, "]", LIST),
+      ],
+      [assume(LIST, 0, 7)],
+    ],
+    [
+      "brackets of another kind",
+      "[1]\n[2]",
+      [
+        change(0, 0, "[", LIST),
+        change(3, 3, ",", LIST),
+        change(7, 7, "]", "missing-closing-delimiter"),
+      ],
+      [assume(LIST, 0, 7)],
+    ],
+    [
+      "a comma on the next line",
+      "[1]\n[2]",
+      [change(0, 0, "[", LIST), change(4, 4, ",", LIST), change(7, 7, "]", LIST)],
+      [assume(LIST, 0, 7)],
+    ],
+    [
+      "only the first two in the list",
+      "[1]\n[2]\n;",
+      [...list(0, 3, 7)[0], change(8, 9, "", "final-semicolon")],
+      [assume(LIST, 0, 9)],
+    ],
+    [
+      "a second list inside",
+      "[1]\n[2]",
+      [
+        change(0, 0, "[", LIST),
+        change(0, 0, "[", LIST),
+        change(3, 3, ",", LIST),
+        change(7, 7, "]", LIST),
+        change(7, 7, "]", LIST),
+      ],
+      [assume(LIST, 0, 7)],
+    ],
+    [
+      "a removed document",
+      "[1]\n[2]\n[3]",
+      inOrder(...list(0, 3, 11)[0], change(4, 8, "", LIST)),
+      list(0, 11)[1],
+    ],
+    [
+      "documents that change their places",
+      "[1]\n[2]",
+      [change(0, 7, "[[2],\n[1]]", LIST)],
+      [assume(LIST, 0, 7)],
+    ],
+
+    // Together with the other changes of the structure
+    [
+      "a document without its closer",
+      '{"a":[1}\n[2]',
+      inOrder(...list(0, 8, 12)[0], change(7, 7, "]", "missing-inner-delimiter")),
+      list(0, 8, 12)[1],
+    ],
+    [
+      "a last document that is cut",
+      "[1]\n[2",
+      [
+        ...list(0, 3)[0].slice(0, 1),
+        change(3, 3, ",", LIST),
+        change(6, 6, "]", "missing-closing-delimiter"),
+        change(6, 6, "]", LIST),
+      ],
+      [assume(LIST, 0, 6)],
+    ],
+    [
+      "a first document that is cut",
+      "[1\n[2]",
+      [
+        change(0, 0, "[", LIST),
+        change(2, 2, "]", "missing-inner-delimiter"),
+        change(2, 2, ",", LIST),
+        change(6, 6, "]", LIST),
+      ],
+      [assume(LIST, 0, 6)],
+    ],
+    [
+      "two last values as a list",
+      '[1]\n{"a":1 2}',
+      inOrder(
+        ...list(0, 3, 13)[0],
+        change(9, 9, "[", "last-values-to-array"),
+        change(10, 10, ",", "last-values-to-array"),
+        change(12, 12, "]", "last-values-to-array"),
+      ),
+      list(0, 3, 13)[1],
+    ],
+    [
+      "a pair as a property",
+      '"a" 1',
+      [
+        change(0, 0, "{", "pair-to-object"),
+        change(3, 3, ":", "pair-to-object"),
+        change(5, 5, "}", "pair-to-object"),
+      ],
+      [assume(BRACES, 0, 5)],
+    ],
+    [
+      "a pair with braces and a colon",
+      '"a" 1',
+      inOrder(...braces(0, 5)[0], change(3, 3, ":", "missing-colon")),
+      braces(0, 5)[1],
+    ],
+    [
+      "properties with a missing closer",
+      '"a":[1,"b"',
+      [
+        change(0, 0, "{", BRACES),
+        change(10, 10, "]", "missing-inner-delimiter"),
+        change(10, 10, "}", BRACES),
+      ],
+      [assume(BRACES, 0, 10)],
+    ],
+    [
+      "a comment between documents",
+      "[1]//\n[2]",
+      inOrder(...list(0, 3, 9)[0], change(3, 5, " ", "comment")),
+      [...list(0, 3, 9)[1], assume("comment", 3, 5)],
+    ],
+
+    // Properties that are not clear
+    ["a name that comes back", '"a":1,"a":2', ...braces(0, 11)],
+    ["a name that comes back as an escape", '"a":1,"\\u0061":2', ...braces(0, 16)],
+    [
+      "a first name without quotes",
+      "a:1",
+      [
+        change(0, 0, "{", BRACES),
+        change(0, 1, '"a"', "unquoted-name"),
+        change(3, 3, "}", BRACES),
+      ],
+      [assume(BRACES, 0, 3)],
+    ],
+    [
+      "a first name with an equals sign",
+      '"a"=1',
+      inOrder(...braces(0, 5)[0], change(3, 4, ":", "wrong-colon")),
+      braces(0, 5)[1],
+    ],
+    [
+      "a first name without its closing quote",
+      '"a: "x"',
+      inOrder(...braces(0, 7)[0], change(2, 2, '"', "missing-name-quote")),
+      [...braces(0, 7)[1], assume("missing-name-quote", 0, 2)],
+    ],
+    [
+      "a comma at the end",
+      '"a":1,',
+      [
+        change(0, 0, "{", BRACES),
+        change(5, 6, "", "trailing-comma"),
+        change(6, 6, "}", BRACES),
+      ],
+      [assume(BRACES, 0, 6)],
+    ],
+    [
+      "a comma behind the braces",
+      '"a":1,',
+      [...braces(0, 5)[0], change(5, 6, "", "trailing-comma")],
+      [assume(BRACES, 0, 5)],
+    ],
+    ["only the first property", '"a":1,"b":2', braces(0, 5)[0], braces(0, 5)[1]],
+    ["the inside of an object", '{"a":{"b":1}}', ...braces(1, 12)],
+    ["an object that has braces", '{"a":1}', ...braces(0, 7)],
+  ])("is rejected: %s", (_name, original, edits, assumptions) => {
+    expect(verify(original, edits, assumptions).result).toBe("rejected");
   });
 });

@@ -613,8 +613,20 @@ Likely repairs may include:
   stand in the text or behind it.
 - Replacing a line break inside text in double or single quotes with its escape.
 - Putting complete objects or arrays that each start on a new line into one
-  list.
-- Adding the missing outer braces: `"a":1,"b":2`.
+  list: `{"a":1}<line break>{"a":2}`. Only spaces and line breaks stand between them.
+  Each of them has all of its own brackets and braces.
+- Adding the missing outer braces: `"a":1,"b":2`. The first name has its own quotes and
+  its colon, no name comes back, and the last property is complete.
+
+These two add brackets or braces, so they are never combined with a comment or with
+another missing closing bracket or brace. The list or the braces are one assumption
+about the whole input.
+
+When a closing bracket or brace is missing, the first line may as well be a document of
+its own, as in `[1,2<line break>[3,4]`. The input is manual when the second line starts
+with the same bracket or brace as the first one, directly after a complete value and
+without a comma. A list whose items already stand on their own lines, such as
+`[<line break>["a"]<line break>["b"]`, is one list and stays a safe repair.
 
 A text whose end is assumed, or that holds a line break, may be a whole property when
 it has a colon or an equals sign in it, such as `"age: 5`. A full-width sign and an
@@ -664,6 +676,11 @@ intended meaning is unclear:
 | Unfinished text at the end of the input   | `{"a":1,"b":"hel`                 |
 | A cut file that ends with a comma         | `{"a":1,`                         |
 | A comment together with a missing closer  | `{"a":1 // note, "b":2}`          |
+| Several values that are no documents      | `1 2`, `"a" 1 2`                  |
+| Several documents on one line             | `{"a":1}{"a":2}`                  |
+| Several documents with commas between     | `{"a":1},<line break>{"a":2}`     |
+| Properties that may be of two objects     | `"id":1,"x":2,"id":3`             |
+| Properties with only one outer brace      | `"a":1}`                          |
 
 #### Examples
 

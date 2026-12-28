@@ -326,6 +326,8 @@ test.
 | `tests/worker/errorsExplained.test.ts`: more errors may follow in the user's example | 10 | no, all are listed |
 | `tests/components/App.drawerTray.test.tsx`, `e2e/schema-tray.spec.ts`: the note about more errors | 10 | another input, `[1} @` |
 | `e2e/schema-tray.spec.ts`: the button for the user's example | 10 | enabled |
+| `tests/engine/sourceReader.test.ts`: the files of the verifier | 11 | one more file, `outerAssumption.ts` |
+| `tests/engine/likelyChecks.test.ts`: the kinds without their own range check | 11 | another title only |
 | repair objects in `contracts`, `useRepairFlow`, `RepairFlow` and `workspaceReducer` tests | 4b, 8 | new fields only |
 | edit objects in `repair`, `repairComparison` and `RepairDiff` tests | 4b | each edit gets its kind |
 | `tests/engine/repair.test.ts`: `exactSourcePreserved: true` | 4b | becomes `exact-source`, just as strict |

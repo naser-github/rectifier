@@ -12,7 +12,8 @@
  * `assumptionChecks.ts`, which says what must be written in its range. An edit of
  * such a kind outside a declared range is rejected, and so is an assumption that
  * changes nothing. A comment may hide a closer, so a repair never takes out a
- * comment and adds a closer.
+ * comment and adds a closer. The two assumptions about the whole input have their check
+ * in `outerAssumption.ts`. There is at most one of them, and it is declared first.
  *
  * To add a kind: add it to `SyntaxEditKind`, then its check to `editChecks.ts`,
  * or to the closed list in `structureChanges.ts` when it adds a container. Add
@@ -47,6 +48,7 @@ import {
   createSourceReader,
   isStructureChar,
 } from "./sourceReader";
+import { hasOuterStructure, isOuterEdit, splitAssumptions } from "./outerAssumption";
 import { hasOnlyListedStructure, isStructureEdit } from "./structureChanges";
 
 type Rejection =
@@ -101,11 +103,15 @@ const judge = (
   ) {
     return reject("closer-beside-a-removed-comment");
   }
-  const { read } = createAssumptions(originalText, assumptions);
-  if (!hasOnlyListedStructure(originalText, edits, read)) {
-    return reject("structure-change-is-not-listed");
-  }
-  return comparePieces(originalText, repairedText, edits, assumptions);
+  const { inner, outer } = splitAssumptions(assumptions);
+  const { read } = createAssumptions(originalText, inner);
+  // Outer edits need their declared assumption.
+  const hasListedStructure =
+    outer === null
+      ? !edits.some(isOuterEdit) && hasOnlyListedStructure(originalText, edits, read)
+      : hasOuterStructure(originalText, repairedText, edits, outer, read);
+  if (!hasListedStructure) return reject("structure-change-is-not-listed");
+  return comparePieces(originalText, repairedText, edits, inner);
 };
 
 /**
@@ -462,7 +468,7 @@ const comparePieces = (
         assumed.takeSpace(edit) ||
         isOuterChange(originalText, edit, previous, piece) ||
         (edit.type === "insert" &&
-          (isStructureEdit(edit)
+          (isStructureEdit(edit) || isOuterEdit(edit)
             ? repaired.takeWritten(edit.replacement, offset + shift)
             : isExplained(edit, {
                 afterNext: next,

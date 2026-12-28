@@ -1,7 +1,14 @@
 /** Speed limits: run alone, after the other tests. */
 import { describe, expect, it } from "vitest";
 
-import { analyzeJsonRepair } from "../../src/engine/repair/analyzeJson";
+import {
+  analyzeJsonRepair,
+  classifyRepairEligibility,
+} from "../../src/engine/repair/analyzeJson";
+import {
+  findRepairLimitBreach,
+  MAX_REPAIR_CHANGES,
+} from "../../src/engine/repair/limits";
 
 describe("repair of many places", () => {
   it.each([
@@ -103,6 +110,68 @@ describe("almost a million assumptions", () => {
       expect(analyzeJsonRepair(input).kind).toBe("likely");
     },
     10_000,
+  );
+});
+
+describe("almost a million documents or properties", () => {
+  const properties = (count: number, separator: string): string =>
+    Array.from({ length: count }, (_, index) => `"key${String(index)}": 1`).join(
+      separator,
+    );
+
+  it.each([
+    ["documents", "[1234567]\n".repeat(999_000), "likely"],
+    ["documents with a word", "[None]\n".repeat(499_000), "likely"],
+    [
+      "documents of which the last is cut",
+      `${"[1234567]\n".repeat(999_000)}[`,
+      "manual",
+    ],
+    ["properties", properties(700_000, ",\n"), "likely"],
+    ["properties without commas", properties(700_000, "\n"), "likely"],
+    ["a name that comes back", `${properties(700_000, ",")},"key0":1`, "manual"],
+    // 5 MB. The time for 10 MB is measured in the built code: `doc/performance.md`.
+    [
+      "one large document and a small one",
+      `[${"0,".repeat(2_600_000)}0]\n[1]`,
+      "likely",
+    ],
+  ])(
+    "are read within the limit: %s",
+    (_name, input, kind) => {
+      expect(analyzeJsonRepair(input).kind).toBe(kind);
+    },
+    10_000,
+  );
+});
+
+describe("the limit of changes around all values", () => {
+  // One comma between two documents, and two brackets around all of them.
+  it.each([
+    ["documents", MAX_REPAIR_CHANGES - 1, (count: number) => "[]\n".repeat(count)],
+    [
+      "properties without braces",
+      MAX_REPAIR_CHANGES - 1,
+      (count: number) =>
+        Array.from({ length: count }, (_, index) => `"${index.toString(36)}":1`).join(
+          " ",
+        ),
+    ],
+  ])(
+    "counts what the input lacks around %s",
+    (_name, most, write) => {
+      expect(findRepairLimitBreach(write(most))).toBeNull();
+      expect(findRepairLimitBreach(write(most + 1))).toMatchObject({
+        limit: "changes",
+      });
+      const input = write(most + 1);
+      expect(analyzeJsonRepair(input).kind).toBe("manual");
+      expect(
+        classifyRepairEligibility({ diagnosticCode: "json.missing-comma", input })
+          .isEligible,
+      ).toBe(false);
+    },
+    30_000,
   );
 });
 

@@ -26,9 +26,9 @@ export const MAX_REPAIR_DEPTH = 100_000;
 /**
  * A change is one fix, one comment, one string in other quotes, one character or line
  * break in a string that needs an escape, one closing quote, one name, number or word
- * in another form, or one mark or non-breaking space around the values. However the
- * input is read, it needs as many fixes: one for each place between two values, and the
- * same number of closers.
+ * in another form, one opener or closer around all values, or one mark or non-breaking
+ * space around the values. However the input is read, it needs as many fixes: one for
+ * each place between two values, and the same number of closers.
  */
 export const MAX_REPAIR_CHANGES = 1_000_000;
 
@@ -65,6 +65,9 @@ export const findRepairLimitBreach = (
   const open: (0 | 1)[] = [];
   let openObjects = 0;
   let changes = changesBefore;
+  /** About the values outside every container, which may lack a list or braces. */
+  let hasOuterValue = false;
+  let hasOuterPair = true;
   let errorPrefixEnd = -1;
   let last: Last = "other";
   let offset = 0;
@@ -78,6 +81,17 @@ export const findRepairLimitBreach = (
     changes += 1;
     if (changes === MAX_DIAGNOSTICS + 1) errorPrefixEnd = offset;
   };
+  const missOuterPair = (): void => {
+    if (!hasOuterPair) return;
+    hasOuterPair = false;
+    change();
+    change();
+  };
+  const startOuterValue = (): void => {
+    if (open.length > 0) return;
+    if (hasOuterValue) missOuterPair();
+    hasOuterValue = true;
+  };
   /** Also closes the inner containers that lack their own closer. */
   const close = (kind: 0 | 1): void => {
     const isOpen = kind === 1 ? openObjects > 0 : openObjects < open.length;
@@ -88,6 +102,7 @@ export const findRepairLimitBreach = (
     }
   };
   const value = (): void => {
+    startOuterValue();
     if (last === "value") change();
     last = "value";
   };
@@ -143,10 +158,12 @@ export const findRepairLimitBreach = (
     } else if (char === ";" || char === "=") {
       // Read as the comma or colon that it stands for.
       change();
+      if (char === "=" && open.length === 0) missOuterPair();
       if (char === "=" && isNameBetween(input, lastWordStart, wordEnd)) change();
       last = char === ";" ? "comma" : "other";
       if (input.startsWith("=>", offset)) next += 1;
     } else if (char === "{" || char === "[") {
+      startOuterValue();
       if (last === "value") change();
       open.push(char === "{" ? 1 : 0);
       openObjects += char === "{" ? 1 : 0;
@@ -159,6 +176,7 @@ export const findRepairLimitBreach = (
       if (last !== "value") change();
       last = "comma";
     } else if (char === ":") {
+      if (open.length === 0) missOuterPair();
       if (isNameBetween(input, lastWordStart, wordEnd)) change();
       last = "other";
     } else if (WORD_CHARS.test(char)) {

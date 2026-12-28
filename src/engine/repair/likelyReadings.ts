@@ -21,46 +21,45 @@ import type { TextAssumption, TextWay } from "./textReadings";
 import { findTextWays } from "./textReadings";
 
 export interface LikelyReading {
-  /** At least one, in the order of the text. */
+  /** In the order of the text. Empty for the input as it is. */
   readonly assumptions: readonly RepairAssumption[];
   /**
    * What the assumptions write, in the order of the text. Each edit carries the
    * kind of its assumption, or the kind of a change inside an assumed text.
    */
   readonly edits: readonly SyntaxEdit[];
-  /** What it means, for one of several choices: `Read " 2" as text`. */
+  /**
+   * What it means, for one of several choices: `Read " 2" as text`. Empty when the
+   * input as it is is the only reading.
+   */
   readonly label: string;
   /** The input can have this meaning, but no repair may offer it. */
   readonly isRefused?: true;
 }
 
-/** Without any of these the tokens need not be read. */
+/** Without any of these the input as it is is the only reading. */
 const MAY_APPLY = /["'`#]|\/[/*]|True|False|None/u;
 
-/** Step 11 of `docs/features/repair-rules/PLAN.md` adds more readings. */
+/**
+ * What may stand around all of the values is found in `outerStructure.ts`, once for
+ * each reading, because a text can end in another place in each.
+ */
 export const findLikelyReadings = (
   input: string,
 ): readonly LikelyReading[] | "too-many" => {
-  if (!MAY_APPLY.test(input)) return [];
+  if (!MAY_APPLY.test(input)) return [{ assumptions: [], edits: [], label: "" }];
   const ways = findTextWays(input);
   if (ways === "too-many") return ways;
 
-  return ways.flatMap(({ assumptions, isRefused }, index) =>
-    // Without an assumption it is the input as it is, which the safe search reads.
-    assumptions.length === 0
-      ? []
-      : [
-          {
-            assumptions,
-            edits: writeAssumptions(input, assumptions),
-            ...(isRefused && { isRefused }),
-            label:
-              ways.length === 1
-                ? labelAlone(input, assumptions)
-                : labelAmong(input, ways, index),
-          },
-        ],
-  );
+  return ways.map(({ assumptions, isRefused }, index) => ({
+    assumptions,
+    edits: writeAssumptions(input, assumptions),
+    ...(isRefused && { isRefused }),
+    label:
+      ways.length === 1
+        ? labelAlone(input, assumptions)
+        : labelAmong(input, ways, index),
+  }));
 };
 
 const isTextKind = (kind: RepairAssumptionKind): boolean =>

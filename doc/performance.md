@@ -183,6 +183,26 @@ production build).
   repair (999,000 texts with a line break). A choice with 900,000 texts without a
   closing quote took 691 MiB.
 
+### Several documents and missing outer braces at 10 MB
+
+Measured 2026-12-28 with step 11 of the repair rules, in the same way as above. The
+worker times are one or two runs each, and seven of the last input, on a machine with a
+load average of 3 to 10. The longest tasks are two runs at 4 to 5.
+
+| Input | Size | Outcome | Validation | Analysis | Longest task |
+| --- | --- | --- | --- | --- | --- |
+| 999,000 documents, one on each line | 9.5 MB | likely | 1,346 to 1,966 ms | 2,504 to 3,531 ms | 155 to 213 ms |
+| 300,000 documents with two properties each | 8.9 MB | likely | 1,076 ms | 1,837 ms | Not measured |
+| 499,000 documents with a `None` in each | 3.3 MB | likely | 1,517 ms | 1,955 ms | 169 to 178 ms |
+| 700,000 properties without braces and commas | 9.9 MB | likely | 3,182 to 4,572 ms | 4,298 to 6,708 ms | 97 to 134 ms |
+| A list of 5.2 million zeros, then a small one | 9.9 MB | likely | 1,603 to 2,186 ms | 3,877 to 5,094 ms | 63 to 85 ms |
+| One property with 5.2 million zeros | 9.9 MB | likely | 1,350 ms | 3,520 ms | Not measured |
+| `"x":0,<line break>"a: " 1,` and 5 million zeros | 9.5 MB | ambiguous | **6,181 to 11,112 ms** | **8,661 to 13,518 ms** | Not measured |
+
+- **Over budget:** the last input, which has two readings and lacks its braces as well.
+  Every run missed the validation limit of 5 s, and most runs missed the analysis limit
+  of 10 s. An input with two readings was over the limit of 5 s before (see above).
+
 ### Beautify of 10 MB
 
 Fixture: compact array of small objects (`generateSmallObjectArray`), input

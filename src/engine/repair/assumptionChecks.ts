@@ -2,6 +2,8 @@
  * One check for each assumption that a likely repair may make. It belongs to the
  * verifier, so it reads the original with nothing that the search uses.
  *
+ * The two assumptions about the whole input are checked in `outerAssumption.ts`.
+ *
  * To add an assumption: add its kind to `RepairAssumptionKind`, its check here, its
  * search to `likelyReadings.ts`, and its forged repairs to
  * `likelyVerifier.test.ts`. Until it has a check, every repair with it is rejected.
