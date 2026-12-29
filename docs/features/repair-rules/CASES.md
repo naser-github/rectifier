@@ -20,7 +20,7 @@ Measured with the real engine on 2026-12-27. Inputs are written as JSON strings,
 | 14 | backticks | ```` "{`a`:`b`}" ```` | manual | safe | safe |
 | 15 | unquoted key | `"{a:1}"` | manual | safe | safe |
 | 16 | unquoted key + value | `"{name:\"John\",age:3}"` | manual | safe | safe |
-| 17 | unquoted value | `"{\"a\":John}"` | manual | manual | manual |
+| 17 | unquoted value | `"{\"a\":John}"` | manual | manual | manual (planned: likely) |
 | 18 | Python literals | `"{\"a\":True,\"b\":None,\"c\":False}"` | manual | manual | likely |
 | 19 | undefined | `"{\"a\":undefined}"` | manual | manual | manual |
 | 20 | NaN | `"{\"a\":NaN}"` | manual | manual | manual |
@@ -64,3 +64,5 @@ Measured with the real engine on 2026-12-27. Inputs are written as JSON strings,
 | 58 | truncated after comma | `"{\"a\":1,"` | manual | manual | manual |
 | 59 | truncated after colon | `"{\"a\":"` | manual | manual | manual |
 | 60 | user's example | `"{\n  \"name: \"John\",\n  \"active\": true\n  \"contact\": {\n    \"city\": \"Dhaka\",\n    \"email\": \"john@example.com\n  }\n  \"roles\": [\n    \"editor\n    \"viewer\n  ]\n}"` | manual | manual | likely |
+
+After the planned plain-word repair: **24 safe, 13 likely, 23 manual**. Earlier phase results above remain historical.

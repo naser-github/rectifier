@@ -529,12 +529,12 @@ assumption that it does not name. When a possible meaning cannot be shown, or th
 are more than four, Rectifier shows no choice and asks for a manual fix.
 
 A comma, colon, bracket, or brace that seems to be missing may have been typed just
-inside the quotes, as in `{"age:" 30}`. A repair would keep the property name `age:`,
-although `age` is more likely. So the whole input is manual, with no choice, when one of
-its repairs would add such a character beside a text that has the same one at that edge:
+inside the quotes. Except for the planned colon and comma choices in section 8.5, the
+whole input is manual, with no choice, when one of its repairs would add such a
+character beside a text that has the same one at that edge:
 
-- At its end, when the text stands in front of that place: `["red," "green"]`,
-  `{"city": "Dhaka}"`. At its start, when the text stands behind it: `{"a":1 ",b":2}`.
+- At its end, when the text stands in front of that place: `{"city": "Dhaka}"`.
+  At its start, when the text stands behind it, the same rule applies.
 - Spaces at the edge do not count: `{"age: " 30}`. An escape such as `\u003a` and
   another form such as the full-width `：` are the same character.
 - Only closers of the same kind may stand between: in `{"a":{"b":"c}"}` the brace in the
@@ -670,6 +670,42 @@ When the input can also be read in a way that no rule allows, no repair is offer
 in `["Hello, Bob<line break>" 1,<line break>2]` the first text can end on its line,
 although that line holds a comma.
 
+#### Planned likely repairs, in order
+
+These two repairs are planned in the following order. Both are likely, never safe:
+the preview names the assumption and the user must accept it. The new repair must
+be the only thing wrong with the input; input needing any other change stays as it is today.
+
+1. **One colon or comma typed inside the quotes.** `{"age:" 30}` offers
+   `{"age": 30}` and `{"age:": 30}`; `["red," "green"]` offers
+   `["red", "green"]` and `["red,", "green"]`; `{"a":1 ",b":2}` offers
+   `{"a":1, "b":2}` and `{"a":1, ",b":2}`. Always show two choices,
+   none preselected. All conditions must hold, else manual:
+   - Exactly one place has the mistake; `["red," "green," "blue"]` is manual.
+   - The sign is a plain `:` or `,`, not escaped or full-width, and is the very
+     first or last character of the text, with no space between it and the quote.
+     No other character of the text changes.
+   - Only one side has the sign; `["red," ",green"]` is manual (three meanings).
+   - With the sign kept, the input has exactly one meaning. `"a:" 1` alone,
+     `{"k":[1,"b:" 2}` and `{"n:" 1<line break>}` have more and are manual.
+   - With the sign moved, no property name appears twice in one object;
+     `{"age":1,"age:" 2}` is manual.
+   - Both choices pass the verifier; if one fails, no choice is shown.
+   Closers inside quotes (`{"city": "Dhaka}"`), and `=`, `=>`, `;` are not included.
+
+2. **A plain word as a property value.** `{"a": John}` becomes `{"a": "John"}`,
+   with the assumption "`John` is text". Several such words in one input are allowed,
+   each with its own assumption. All conditions must hold, else manual:
+   - The property name is written in double quotes and its `:` is in the original input.
+   - The value is one word of ASCII letters, and the next character after any spaces
+     is `,` or `}`. A line break or the end of the input is not enough: the word may
+     be cut or continue.
+   - The word is not, in any mix of capitals, `true`, `false`, `null`, `none`, `nil`,
+     `undefined`, `nan`, `inf`, or `infinity`; not two of these joined (`truefalse`);
+     and not one letter added, removed, replaced or swapped with its neighbour away
+     from `true`, `false` or `null` (`flase`, `nul`).
+   - `True`, `False`, `None` keep their existing repair. Words in lists stay manual.
+
 #### Always Manual
 
 These inputs always require manual editing, because data may be missing or the
@@ -678,7 +714,7 @@ intended meaning is unclear:
 | Input                                     | Example                           |
 | ----------------------------------------- | --------------------------------- |
 | Words that JSON does not have             | `undefined`, `NaN`, `TRUE`, `...` |
-| Text without any quotes as a value        | `{"a":John}`                      |
+| Unquoted values outside the planned rule | `[John]`, `{"a":John`            |
 | A missing item in a list                  | `[1,,2]`, `[,1]`                  |
 | A list with commas and semicolons         | `[1,5;2,5]`                       |
 | Numbers that are unclear                  | `5.`, `01`, `0x1F`, `1,000`       |
@@ -698,7 +734,7 @@ intended meaning is unclear:
 | Several documents with commas between     | `{"a":1},<line break>{"a":2}`     |
 | Properties that may be of two objects     | `"id":1,"x":2,"id":3`             |
 | Properties with only one outer brace      | `"a":1}`                          |
-| A missing character at the edge of a text | `{"age:" 30}`, `["a","b]"`        |
+| A missing character at the edge of a text outside the planned rule | `["a","b]"` |
 
 #### Examples
 
@@ -712,6 +748,10 @@ intended meaning is unclear:
   unclear.
 
 ### 8.6 Likely Repair Preview
+
+The two planned likely repairs in section 8.5 follow this preview; the first
+shows two choices with none preselected, and the second names an assumption for
+each plain word.
 
 When one repair exists and it needs an assumption, the steps of section 8.2 apply
 with these differences:

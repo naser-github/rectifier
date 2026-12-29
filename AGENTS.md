@@ -441,17 +441,20 @@ report is complete. Follow `doc/execution-reports/README.md`.
 
 ### 14.1 Exception for the Repair-Rules Work
 
-This exception covers only the work in `docs/features/repair-rules/PLAN.md`. It
+This exception covers the work in `docs/features/repair-rules/PLAN.md` and
+`docs/features/repair-likely-2/PLAN.md`. It
 replaces the reporting rules of sections 1, 2, 2.1, and 14 for that work:
 
 - Write one execution report per phase:
-  `doc/execution-reports/repair-rules/phase-[number].md`.
+  `doc/execution-reports/repair-rules/phase-[number].md`. For
+  `repair-likely-2`, use `doc/execution-reports/repair-rules/phase-4.md`.
 - Give every agent run one row: role, model, reasoning level, result, and usage,
   or `Unavailable`.
 - Do not write task reports, epic reports, token estimates, or price
   calculations.
 - The epic start reminder of section 2.1 is not needed. The user approved the
-  plan and all its phases on 2026-12-27.
+  repair-rules plan and all its phases on 2026-12-27, and the
+  repair-likely-2 plan and all its steps on 2026-12-29.
 
 Never guess actual usage. All required reviews and verification still apply.
 
