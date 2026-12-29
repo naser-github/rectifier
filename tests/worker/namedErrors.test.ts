@@ -76,8 +76,8 @@ describe("a missing closing quote after a property name", () => {
     expect(certain('{"a":"b: "c"}')).toEqual([
       ["This word is not a JSON value.", 1, 11],
     ]);
-    expect(certain('{"a: " 1}')).toEqual([['Expected a colon after "a: ".', 1, 8]]);
-    expect(analyzeJsonRepair('{"a: " 1}').kind).toBe("safe");
+    expect(certain('{"a: b" 1}')).toEqual([['Expected a colon after "a: b".', 1, 9]]);
+    expect(analyzeJsonRepair('{"a: b" 1}').kind).toBe("safe");
   });
 });
 

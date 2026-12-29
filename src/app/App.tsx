@@ -417,7 +417,9 @@ const createJsonWorker = (): WorkerLike => {
   };
 
   worker.onmessage = (event: MessageEvent<PackedResponse>): void => {
-    workerLike.onmessage?.({ data: unpackResponse(event.data) });
+    unpackResponse(event.data, (data) => {
+      workerLike.onmessage?.({ data });
+    });
   };
   // An answer that cannot be read is lost just like a dead worker's
   worker.onerror = worker.onmessageerror = (): void => {

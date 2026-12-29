@@ -145,8 +145,8 @@ The message holds the repaired text of 7 to 10 MB as well. Going to the last pag
 the assumptions took one task of 123 to 145 ms. `e2e/performance.spec.ts` checks the
 input with comments. While other tests loaded the machine it measured 217 ms.
 
-Over the budget: 900,000 `None,` and then `[1,2,3`, which gives choices, took one page
-task of 284 ms in Chrome (limit 250 ms).
+Over the budget at that time: 900,000 `None,` and then `[1,2,3`, which gives choices,
+took one page task of 284 ms in Chrome (limit 250 ms). Step 12 fixed this, see below.
 
 ### Missing quotes and line breaks at 10 MB
 
@@ -202,6 +202,121 @@ load average of 3 to 10. The longest tasks are two runs at 4 to 5.
 - **Over budget:** the last input, which has two readings and lacks its braces as well.
   Every run missed the validation limit of 5 s, and most runs missed the analysis limit
   of 10 s. An input with two readings was over the limit of 5 s before (see above).
+
+Step 12 brought this input and the ones above that were over budget within it.
+
+### All repair rules at 1, 5 and 10 MB
+
+Measured 2026-12-29 with step 12 of the repair rules. `tests/speed/repairRules.speed.test.ts`
+builds the code of the worker, starts one Node process for each input, and checks all
+of them against the limits: 5 s for the validation and 10 s for the analysis. One run
+in the full test run, load average 2 to 4. Every item of an input has the mistake where
+that is possible. The inputs are in `tests/fixtures/ruleInputs.ts`.
+
+| Input | Outcome | Validation 1 / 5 / 10 MB | Analysis 1 / 5 / 10 MB |
+| --- | --- | --- | --- |
+| Missing commas | safe | 591 / 2,048 / 4,112 ms | 424 / 1,951 / 3,102 ms |
+| Missing colons | safe | 453 / 1,766 / 4,249 ms | 420 / 1,735 / 2,722 ms |
+| Extra commas | safe | 464 / 1,570 / 3,642 ms | 403 / 1,621 / 2,657 ms |
+| Trailing commas | safe | 445 / 1,802 / 3,748 ms | 393 / 1,409 / 2,429 ms |
+| Equals signs | safe | 423 / 1,528 / 3,387 ms | 389 / 1,323 / 2,448 ms |
+| Semicolons as commas | safe | 507 / 1,576 / 3,913 ms | 447 / 1,535 / 3,136 ms |
+| A final semicolon | safe | 183 / 757 / 1,374 ms | 239 / 1,174 / 1,561 ms |
+| Inner closers | safe | 452 / 1,668 / 3,604 ms | 408 / 2,002 / 3,640 ms |
+| Names without quotes | safe | 423 / 1,383 / 3,031 ms | 292 / 1,241 / 2,485 ms |
+| Other numbers | safe | 288 / 914 / 2,108 ms | 322 / 1,143 / 2,134 ms |
+| A byte order mark | safe | 170 / 728 / 1,345 ms | 200 / 995 / 1,608 ms |
+| A code fence | safe | 246 / 953 / 1,596 ms | 272 / 1,312 / 2,007 ms |
+| Non-breaking spaces | safe | 388 / 1,530 / 2,901 ms | 343 / 1,479 / 2,554 ms |
+| Raw tabs | safe | 230 / 597 / 1,705 ms | 196 / 828 / 1,360 ms |
+| Escaped single quotes | safe | 183 / 490 / 1,322 ms | 260 / 811 / 1,716 ms |
+| Single quotes | safe | 273 / 848 / 1,544 ms | 298 / 1,170 / 1,760 ms |
+| Curly quotes | safe | 289 / 885 / 2,184 ms | 295 / 1,055 / 2,287 ms |
+| Quotes inside texts | safe | 220 / 615 / 1,688 ms | 323 / 1,031 / 1,888 ms |
+| Python words | likely | 371 / 1,016 / 2,393 ms | 235 / 1,074 / 1,632 ms |
+| Comments | likely | 347 / 1,112 / 2,356 ms | 275 / 1,097 / 1,481 ms |
+| Texts without an end | likely | 262 / 944 / 1,749 ms | 391 / 1,375 / 2,299 ms |
+| Names without an end | likely | 292 / 751 / 2,014 ms | 338 / 1,308 / 2,275 ms |
+| Line breaks in texts | likely | 285 / 1,025 / 2,052 ms | 365 / 1,659 / 2,680 ms |
+| Several documents | likely | 160 / 602 / 1,438 ms | 299 / 1,619 / 2,253 ms |
+| Missing outer braces | likely | 162 / 656 / 937 ms | 260 / 995 / 1,761 ms |
+| Valid zeros | valid | 11 / 73 / 151 ms | 3 / 19 / 76 ms |
+| Zeros and one comment | likely | 180 / 747 / 1,919 ms | 256 / 1,227 / 1,586 ms |
+| A choice and zeros | ambiguous | 222 / 1,189 / 2,084 ms | 381 / 1,885 / 3,455 ms |
+| A choice, a colon and zeros without an end | manual | 322 / 1,042 / 2,304 ms | 499 / 1,986 / 3,671 ms |
+| A choice and zeros without braces | ambiguous | 247 / 1,172 / 2,220 ms | 577 / 2,591 / 5,176 ms |
+
+The three rows with a choice were measured with a comma or colon at the end of the first
+text. Such an input is manual since the fix of the final review, so the test now uses the
+same inputs without that character. Their times were not measured again on a cool machine.
+
+What the speed work of step 12 changed. It changed no answer of the engine: 600,000 random
+inputs gave exactly the same tokens, errors, eligibility and repairs before and after it.
+The fix of the final review came later and does change answers: some are manual now (PRD
+8.3).
+
+- Strict JSON is recognised with `JSON.parse` before anything else reads it.
+- Plain values go straight into the packed list, without a token object for each
+  (`src/engine/repair/plainLexemes.ts`).
+- The search and the rules pass over a row of plain values at once.
+- The verifier compares two pieces of text without making copies of them.
+- A text with `\'` in it no longer costs an exception, which took 3 s for 300,000 texts.
+
+The inputs that were over budget, old and new code in turns on the same machine, two or
+three runs each:
+
+| Input | Size | Validation before | Validation after | Analysis before | Analysis after |
+| --- | --- | --- | --- | --- | --- |
+| A valid list of zeros | 10.0 MB | 1,134 to 1,178 ms | 108 to 180 ms | No analysis | No analysis |
+| A list of zeros with one comma too many | 10.0 MB | 6,525 to 6,666 ms | 1,200 to 1,305 ms | 3,528 to 3,534 ms | 1,388 to 1,420 ms |
+| A list of zeros with one comment | 10.0 MB | 6,336 to 6,893 ms | 1,527 to 1,813 ms | 4,855 to 5,319 ms | 2,085 to 2,299 ms |
+| `["a,<line break>" 2` and 5 million zeros | 9.5 MB | 6,414 to 6,552 ms | 1,673 to 2,036 ms | 6,022 to 6,249 ms | 3,112 to 3,404 ms |
+| Two readings, missing braces and 5 million zeros | 9.5 MB | 6,362 to 6,663 ms | 1,700 to 2,161 ms | 8,997 to 9,152 ms | 4,644 to 5,141 ms |
+| Two such texts, so four readings, and 5 million zeros | 9.5 MB | 11,404 to 11,651 ms | 3,398 to 3,685 ms | 12,741 to 13,898 ms | 6,373 to 6,750 ms |
+| 999,990 missing closers and four choices | 8.6 MB | 6,365 ms (one run) | 3,498 to 4,062 ms | 9,223 ms (one run) | 7,791 to 8,815 ms |
+
+**Close to the budget:** the last two inputs. The reference machine is a laptop that slows
+down when it is warm or busy, up to twice. In that state the analysis of 999,990 missing
+closers took 8.9 to 13.5 s and that of four readings 10.0 to 11.4 s, which is over the
+limit of 10 s. No test checks these two: a busy machine would fail them.
+
+**`npm test` is not reliably green on this laptop.** Several tests in
+`tests/speed/repairEngine.speed.test.ts` have a limit of 10 s and take longer when the laptop
+is warm. The final reviewer of the repair rules ran that file three times on 2026-12-29: 9
+of its 31 tests failed in one run (10.1 to 15.3 s), 5 in a run of all tests (10.0 to 12.9
+s), and none in the third. They are inputs with almost a million changes, documents or
+properties, and lists that lack their closers. The limits did not change. Run the file alone
+on a cool machine before you call it a failure.
+
+`tests/speed/repairRules.speed.test.ts` has the same problem. With the final code on
+2026-12-29 it failed for 10 and 14 of its 30 tests in two runs of all tests, and for 14 when
+it ran alone: 10 MB took 5.0 to 7.8 s for the validation (limit 5 s). The laptop was then
+about two times slower than for the table above. The code from before the fix was as slow in
+the same minutes, so the fix is not the cause as far as measured. The table was not measured
+again.
+
+The highest memory went down as well. With the flags of the memory test: 309 MiB for
+many values (limit 576), 352 MiB for many changes (455), 408 MiB for four choices (632),
+474 MiB for many assumptions (594) and 134 MiB for one long text (163). The limits did
+not change.
+
+**The page.** It now makes the objects of a large repair in steps of 200,000, so that it
+can answer between them, and it no longer sorts or walks through all edits to show the
+first ones. In installed Chrome (headless, production build), from the click on Repair
+JSON until the dialog is open:
+
+| Input | Longest task before | Longest task after | Budget |
+| --- | --- | --- | --- |
+| 900,000 `None,` and then `[1,2,3`, eight runs | 303 to 413 ms | 105 to 117 ms | ≤ 250 ms |
+| 999,000 line breaks in one text, eight runs | 247 to 306 ms | 94 to 233 ms | ≤ 250 ms |
+| 990,000 texts without a closing quote, seven runs | 234 to 279 ms | 66 to 133 ms | ≤ 250 ms |
+
+"Before" is three runs on the same day. `e2e/performance.spec.ts` checks the first two
+and a million comments. The second one keeps only a small margin.
+
+Opening a file with a million lines takes one page task of about 400 ms, in which the
+editor lays out its lines. This is older than the repair rules and within the limit of
+500 ms for a long task.
 
 ### Beautify of 10 MB
 

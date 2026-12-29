@@ -47,6 +47,14 @@ const NUMBER_PATTERN = /^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?$/u;
 export const isPlainValue = (word: string): boolean =>
   word === "true" || word === "false" || word === "null" || NUMBER_PATTERN.test(word);
 
+/** The tokens of an input, one at a time, for one reader. */
+export interface RepairTokens extends Iterable<RepairToken> {
+  /** Where the next token is looked for. Only correct between two whole values. */
+  readonly offset: () => number;
+  /** Goes on at a later offset, for a reader that took the tokens up to there itself. */
+  readonly skipTo: (offset: number) => void;
+}
+
 export const tokenizeRepairInput = (input: string): readonly RepairToken[] => [
   ...iterateRepairTokens(input),
 ];
@@ -67,16 +75,33 @@ export type ReportComment = (
  * With `onComment` it steps over comments. Without it they are unknown characters,
  * because a safe repair never takes one out.
  */
-export function* iterateRepairTokens(
+export const iterateRepairTokens = (
   input: string,
   onComment?: ReportComment,
+): RepairTokens => {
+  const cursor = { offset: 0 };
+  const tokens = readTokens(input, cursor, onComment);
+  return {
+    offset: () => cursor.offset,
+    skipTo: (offset) => {
+      cursor.offset = offset;
+    },
+    [Symbol.iterator]: () => tokens,
+  };
+};
+
+/** Moves the cursor before it gives the last token of a value, never after. */
+function* readTokens(
+  input: string,
+  cursor: { offset: number },
+  onComment: ReportComment | undefined,
 ): Generator<RepairToken, void> {
   const endOfMarked = createMarkReader(input);
   const fence = findCodeFence(input);
-  let offset = 0;
   let dataOrder = 0;
 
-  while (offset < input.length) {
+  while (cursor.offset < input.length) {
+    const { offset } = cursor;
     const char = input[offset];
 
     if (char === undefined) {
@@ -86,25 +111,26 @@ export function* iterateRepairTokens(
     if (offset === fence.openStart || offset === fence.closeStart) {
       const end = offset === fence.openStart ? fence.openEnd : fence.closeEnd;
       const source = input.slice(offset, end);
+      cursor.offset = end;
       yield createDataToken("unknown", source, input, offset, end, dataOrder);
       dataOrder += 1;
-      offset = end;
       continue;
     }
 
     if (WHITESPACE_CHARS.has(char)) {
-      offset += 1;
+      cursor.offset += 1;
       continue;
     }
 
     if (JSON_SYNTAX_CHARS.has(char)) {
+      cursor.offset += 1;
       yield createSyntaxToken(char, offset, offset + 1);
-      offset += 1;
       continue;
     }
 
     if (char === '"' || char === "'") {
       const stringToken = readStringToken(input, offset, dataOrder);
+      cursor.offset = stringToken.endOffset;
       yield createSyntaxToken(char, offset, offset + 1);
       yield stringToken.token;
 
@@ -113,7 +139,6 @@ export function* iterateRepairTokens(
       }
 
       dataOrder += 1;
-      offset = stringToken.endOffset;
       continue;
     }
 
@@ -126,21 +151,22 @@ export function* iterateRepairTokens(
           end,
           !isBlock || (end - offset >= 4 && input.startsWith("*/", end - 2)),
         );
-        offset = end;
+        cursor.offset = end;
         continue;
       }
     }
 
     if (char === ";" || char === "=") {
       const source = input.startsWith("=>", offset) ? "=>" : char;
+      cursor.offset += source.length;
       yield createSyntaxToken(source, offset, offset + source.length);
-      offset += source.length;
       continue;
     }
 
     if (isQuoteMark(char)) {
       const end = endOfMarked(offset);
       const source = input.slice(offset, end);
+      cursor.offset = end;
 
       if (source.length === 1 || source === CODE_FENCE) {
         yield createDataToken("unknown", source, input, offset, end, dataOrder);
@@ -152,14 +178,13 @@ export function* iterateRepairTokens(
       }
 
       dataOrder += 1;
-      offset = end;
       continue;
     }
 
     const wordToken = readWordToken(input, offset, dataOrder);
+    cursor.offset = wordToken.endOffset;
     yield wordToken;
     dataOrder += 1;
-    offset = wordToken.endOffset;
   }
 }
 
@@ -218,9 +243,16 @@ const readStringToken = (
   };
 };
 
+/** `\'` behind an even number of backslashes: an escape that JSON does not know. */
+const ESCAPED_SINGLE_QUOTE = /(?<!\\)(?:\\\\)*\\'/u;
+
 const decodeStringSource = (source: string): string => {
   // Only an escape changes the text, and most strings have none.
   if (!source.includes("\\")) {
+    return source;
+  }
+  // `JSON.parse` would throw for it, which is slow in hundreds of thousands of texts.
+  if (ESCAPED_SINGLE_QUOTE.test(source)) {
     return source;
   }
 

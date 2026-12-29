@@ -147,8 +147,11 @@ export const mayBeSeveralTexts = (
 /** Numbers, true, false and null with spaces or structure between, or nothing. */
 const holdsOnlyValues = (input: string, start: number, end: number): boolean => {
   const isBetweenWords = (at: number): boolean => {
+    const code = input.charCodeAt(at);
+    // No printable ASCII character is a space, and most characters are one.
+    const isPrintable = code > FIRST_PRINTABLE && code < 127;
     const char = input.charAt(at);
-    return SPACE.test(char) || STRUCTURE.includes(char);
+    return isPrintable ? STRUCTURE.includes(char) : SPACE.test(char);
   };
 
   let offset = start;

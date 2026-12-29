@@ -36,15 +36,22 @@ will have its own design and user experience.
 ## 5. JSON Repair
 
 - Users can click **Repair JSON** to repair invalid JSON.
-- Rectifier may propose a repair only when each proposed change has one clear,
+- Rectifier may propose a safe repair only when each proposed change has one clear,
   safe meaning.
+- Rectifier may propose a likely repair, which rests on assumptions. It must name
+  every assumption, and must never call such a repair safe.
 - A safe repair may insert or remove valid JSON syntax characters such as `"`,
   `,`, `:`, `{`, `}`, `[`, and `]`.
-- A safe repair may replace invalid delimiter characters with valid JSON
-  delimiters only when the enclosed key or value stays exactly the same.
-- A repair must preserve every key, value, number, text character, boolean,
-  null value, data type, and their original order.
-- Rectifier must not add, remove, replace, reorder, or guess user data.
+- The user's data is the meaning of each key and value: the decoded text, the
+  exact digits of a number, `true`, `false` and `null`, the types, and the order.
+  The way it is written is not data: `'a'` and `"a"` are the same.
+- A safe repair may change how a key or value is written only when its meaning
+  stays exactly the same.
+- A repair must preserve every key, value, digit, text character, boolean, null
+  value, data type, and their original order.
+- Rectifier must not add, remove, replace, or reorder user data, and must not
+  guess it silently. Where the input is unclear, only a named assumption of a likely
+  repair may decide how it is read.
 - Rectifier must show every proposed syntax change before applying the repair.
 - Users can accept or reject the proposed repair.
 - Rectifier must not change the original input when a repair is accepted or
@@ -59,13 +66,15 @@ will have its own design and user experience.
   is applied.
 - When reliable choices cannot be generated, Rectifier must highlight the
   error, explain the problem, and ask the user to edit it manually.
-- Rectifier must support safe repair for input up to 10 MB.
+- Rectifier must support safe and likely repair for input up to 10 MB.
 
 Examples:
 
 - Rectifier may add a missing comma between two complete object properties.
 - Rectifier may replace single-quote delimiters in `{'name': 'jhon'}` with valid
   JSON double-quote delimiters because the key and value stay unchanged.
+- Rectifier may suggest `{"name": "John"}` for `{"name: "John"}` as a likely repair
+  that assumes that the name ends before the colon.
 - Rectifier must not automatically repair `{'jhon'}` because the intended JSON
   value or structure is unclear.
 

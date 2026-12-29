@@ -8,6 +8,13 @@ syntax and never changes user data or guesses intended meaning.
 
 **Exit milestone:** Repair Safety Approved
 
+> **Changed later:** this file records the first version of the engine. The
+> repair-rules work (`docs/features/repair-rules/PLAN.md`) changed two of its
+> rules. Data is now the meaning of a key or value, not the way it is written
+> (`doc/brd.md` 7.6), so `.5` may become `0.5`. And a repair may rest on named
+> assumptions, as a `likely` result. The rules that apply today are in `doc/prd.md`
+> 8.5. The tasks below keep their old text.
+
 ## Why This Epic Exists
 
 Repair is the highest-risk product feature. A normal parser can identify broken
@@ -72,9 +79,10 @@ Project Orchestrator approval.
 - Write refusal tests before repair rules.
 - Implement one repair rule at a time.
 - Every candidate must become strict valid JSON.
-- Original and repaired data-token values, types, exact source content, and
-  order must match exactly. Only approved delimiter characters may differ.
-- Reject any syntax edit that overlaps protected data-token content.
+- The data of the original and the repaired text must match: decoded texts, exact
+  digits, types, and order. Every changed character must belong to an allowed edit.
+- Reject any other edit that touches a key or value, and any assumption that the
+  result does not name.
 - Multiple verified meanings must remain ambiguous.
 - No verified candidate must return manual guidance.
 - Never weaken a refusal test merely to make a repair pass.

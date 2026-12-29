@@ -12,6 +12,7 @@
 import type { RepairAssumptionKind, SyntaxEdit } from "../../domain/repair";
 import { BYTE_ORDER_MARK, findCodeFence, NON_BREAKING_SPACE } from "./looseForms";
 import { createMarkReader, endOfString, isQuoteMark } from "./textBounds";
+import { endsInTextBefore, firstInText } from "./textEdges";
 import { endOfWord } from "./tokenizer";
 
 export type OuterStructureKind = Extract<
@@ -255,7 +256,13 @@ export const findOuterStructure = (
     return {
       ...range,
       commas: [],
-      isRefused: !seen.isFirstNamed || !isEnded || hasRepeatedName(input, names),
+      isRefused:
+        !seen.isFirstNamed ||
+        !isEnded ||
+        // The braces may stand in the texts.
+        firstInText(input, range.startOffset) === "{" ||
+        endsInTextBefore(input, range.endOffset, "}") ||
+        hasRepeatedName(input, names),
       kind: "missing-outer-braces",
     };
   }
@@ -279,7 +286,8 @@ export const findOuterStructure = (
       seen.containers < seen.values ||
       seen.hasSeparators ||
       !seen.isEachOnNewLine ||
-      !isEnded,
+      !isEnded ||
+      endsInTextBefore(input, range.endOffset, "]"),
     kind: "documents-to-array",
   };
 };

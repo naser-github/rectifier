@@ -8,6 +8,10 @@ repairs without changing the protected original input.
 
 **Exit milestone:** Repair UX Approved
 
+> **Changed later:** a repair can now also be `likely`. Its preview names every
+> assumption, and is described in `doc/prd.md` 8.6. The tasks below keep their old
+> text.
+
 ## Why This Epic Exists
 
 Even a technically verified repair needs clear user control. A safe repair must

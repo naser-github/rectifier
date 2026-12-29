@@ -13,9 +13,11 @@ const analysisOf = (input: string): WorkerResponse => ({
 });
 
 /** As the browser moves it to the other thread. */
-const send = (response: WorkerResponse): WorkerResponse => {
+const send = (response: WorkerResponse): Promise<WorkerResponse> => {
   const { message, transfer } = packResponse(response);
-  return unpackResponse(structuredClone(message, { transfer }));
+  return new Promise((resolve) => {
+    unpackResponse(structuredClone(message, { transfer }), resolve);
+  });
 };
 
 describe("a repair on its way to the page", () => {
@@ -26,16 +28,46 @@ describe("a repair on its way to the page", () => {
     ["ambiguous", '"a" True'],
     ["ambiguous", "[None 1 [1,2,3]"],
     ["manual", "[1,,2]"],
-  ])("arrives as it was sent: %s %j", (kind, input) => {
+  ])("arrives as it was sent: %s %j", async (kind, input) => {
     const response = analysisOf(input);
 
     expect(response).toMatchObject({ analysis: { kind } });
-    expect(send(response)).toEqual(response);
+    expect(await send(response)).toEqual(response);
   });
 
-  it("leaves every other answer as it is", () => {
+  it("leaves every other answer as it is", async () => {
     const response: WorkerResponse = { id: "1", kind: "failed", message: "No." };
-    expect(send(response)).toEqual(response);
+    expect(await send(response)).toEqual(response);
+  });
+
+  it("hands a small answer over at once, and a large one after other work", async () => {
+    const response = analysisOf("[1 2]");
+    if (response.kind !== "repair-analysis-complete") throw new Error(response.kind);
+    if (response.analysis.kind !== "safe") throw new Error(response.analysis.kind);
+    const { candidate } = response.analysis;
+    // Not a real repair, but as large as one.
+    const edits = Array.from({ length: 250_000 }, () => candidate.edits).flat();
+    const large: WorkerResponse = {
+      ...response,
+      analysis: { candidate: { ...candidate, edits }, kind: "safe" },
+    };
+
+    const order: string[] = [];
+    const take = async (name: string, taken: WorkerResponse): Promise<void> => {
+      const sent = send(taken).then(() => order.push(name));
+      await Promise.resolve();
+      await Promise.resolve();
+      order.push(`other work behind ${name}`);
+      await sent;
+    };
+    await take("small", response);
+    await take("large", large);
+    expect(order).toEqual([
+      "small",
+      "other work behind small",
+      "other work behind large",
+      "large",
+    ]);
   });
 
   it("needs no object for each edit and each assumption", () => {
@@ -57,8 +89,8 @@ describe("a repair on its way to the page", () => {
     expect(JSON.stringify([tables, rest]).length).toBeLessThan(1_000);
   });
 
-  it("shares what the choices have in common, as before", () => {
-    const sent = send(analysisOf("[None 1 1 1 [1,2,3]"));
+  it("shares what the choices have in common, as before", async () => {
+    const sent = await send(analysisOf("[None 1 1 1 [1,2,3]"));
 
     if (sent.kind !== "repair-analysis-complete") throw new Error(sent.kind);
     if (sent.analysis.kind !== "ambiguous") throw new Error(sent.analysis.kind);

@@ -47,7 +47,18 @@ const isWhitespace = (code: number): boolean =>
 
 // ASCII letters, digits and _ $ + - . make a word. Other ASCII is junk.
 const WORD_CHARS = /[\w$+\-.]|\P{ASCII}/u;
-const STRUCTURE = "{}[]:,\"'/";
+/** The same for each ASCII code, because this is asked for every character. */
+const IS_ASCII_WORD = Array.from({ length: 128 }, (_, code) =>
+  WORD_CHARS.test(String.fromCharCode(code)),
+);
+
+/** Whether a character that is not space goes on with a word. */
+const isInWord = (input: string, offset: number): boolean => {
+  const code = input.charCodeAt(offset);
+  if (code < 128) return IS_ASCII_WORD[code] === true;
+  const char = input.charAt(offset);
+  return char !== NON_BREAKING_SPACE && !isQuoteMark(char) && WORD_CHARS.test(char);
+};
 
 const isNameBetween = (input: string, start: number, end: number): boolean =>
   start >= 0 && isBareName(input.slice(start, end));
@@ -122,6 +133,21 @@ export const findRepairLimitBreach = (
     for (; found > 0; found -= 1) change();
   };
 
+  /** Gives the end of the word. */
+  const takeWord = (firstChar: string): number => {
+    value();
+    let end = offset + 1;
+    while (end < input.length && isInWord(input, end)) end += 1;
+    wordStart = offset;
+    wordEnd = end;
+    // Most words start in another way, so few are cut out of the input.
+    if ("+-.FNT".includes(firstChar)) {
+      const word = input.slice(offset, end);
+      if (isNumberForm(word) || PYTHON_WORDS.has(word)) change();
+    }
+    return end;
+  };
+
   while (offset < input.length) {
     const char = input.charAt(offset);
     let next = offset + 1;
@@ -139,6 +165,12 @@ export const findRepairLimitBreach = (
     if (isFence) {
       change();
       next = offset === fence.openStart ? fence.openEnd : fence.closeEnd;
+    } else if (IS_ASCII_WORD[input.charCodeAt(offset)] === true) {
+      // Also a branch below. Most characters are one, so it comes first.
+      next = takeWord(char);
+    } else if (char === ",") {
+      if (last !== "value") change();
+      last = "comma";
     } else if (isSpace || (offset === 0 && char === BYTE_ORDER_MARK)) {
       change();
     } else if (char === '"' || char === "'") {
@@ -172,45 +204,23 @@ export const findRepairLimitBreach = (
       if (last === "comma") change();
       close(char === "}" ? 1 : 0);
       last = "value";
-    } else if (char === ",") {
-      if (last !== "value") change();
-      last = "comma";
     } else if (char === ":") {
       if (open.length === 0) missOuterPair();
       if (isNameBetween(input, lastWordStart, wordEnd)) change();
       last = "other";
-    } else if (WORD_CHARS.test(char)) {
-      value();
-      while (
-        next < input.length &&
-        !isWhitespace(input.charCodeAt(next)) &&
-        input.charAt(next) !== NON_BREAKING_SPACE &&
-        !STRUCTURE.includes(input.charAt(next)) &&
-        !isQuoteMark(input.charAt(next)) &&
-        WORD_CHARS.test(input.charAt(next))
-      ) {
-        next += 1;
-      }
-      wordStart = offset;
-      wordEnd = next;
-      // Most words start in another way, so few are cut out of the input.
-      if ("+-.FNT".includes(char)) {
-        const word = input.slice(offset, next);
-        if (isNumberForm(word) || PYTHON_WORDS.has(word)) change();
-      }
+    } else if (isInWord(input, offset)) {
+      next = takeWord(char);
     } else {
       change();
       last = "value";
     }
 
-    const limit =
-      open.length > MAX_REPAIR_DEPTH
-        ? "depth"
-        : changes > MAX_REPAIR_CHANGES
-          ? "changes"
-          : null;
-    if (limit !== null) {
-      return { errorPrefixEnd: errorPrefixEnd < 0 ? offset : errorPrefixEnd, limit };
+    const isTooDeep = open.length > MAX_REPAIR_DEPTH;
+    if (isTooDeep || changes > MAX_REPAIR_CHANGES) {
+      return {
+        errorPrefixEnd: errorPrefixEnd < 0 ? offset : errorPrefixEnd,
+        limit: isTooDeep ? "depth" : "changes",
+      };
     }
     offset = next;
   }

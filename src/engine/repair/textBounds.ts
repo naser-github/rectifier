@@ -57,8 +57,12 @@ const LETTER_OR_DIGIT = /[\p{L}\p{N}]/u;
 // What may follow the end of a text. The mark in "it’s" is not one.
 const AFTER_TEXT = /[\s{}[\]:,;=/#]/u;
 
-export const isQuoteMark = (char: string | undefined): boolean =>
-  char !== undefined && Object.hasOwn(CLOSING_MARKS, char);
+/** Asked for each character of an input, so it is no lookup by name. */
+export const isQuoteMark = (char: string | undefined): boolean => {
+  if (char === "`") return true;
+  // All others stand together, from ‘ to ‟.
+  return char !== undefined && char >= "‘" && char <= "‟" && char.length === 1;
+};
 
 /**
  * Reads curly quotes and backticks. The result gives the offset after the text

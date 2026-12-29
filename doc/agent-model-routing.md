@@ -91,7 +91,7 @@ Increase from High to XHigh only when:
 | Task Worker: UI feature | Tier B | Medium | Read, edit owned files, component tests, browser preview when available | PRD UI sections, prototype, shared UI rules |
 | Task Worker: documentation or mechanical change | Tier C | Low | Read and assigned-file edits | Exact source documents and expected output |
 | Code Reviewer | Tier A | High | Read-only, diff inspection, test and build evidence | Changed code, architecture rules, task brief, handoff |
-| Repair Safety Reviewer | Tier A | High | Read-only, repair tests and fixture evidence | Full repair rules, exact-source policy, candidate verification |
+| Repair Safety Reviewer | Tier A | High | Read-only, repair tests and fixture evidence | Full repair rules, definition of user data (BRD 7.6), candidate verification |
 | UI Reviewer | Tier B | Medium | Read-only, component/browser evidence | Prototype, PRD UI rules, accessibility requirements |
 | Release Reviewer | Tier A | High | Read-only, full verification and traceability evidence | All accepted epics, traceability, performance, run guide |
 
@@ -154,7 +154,7 @@ Tier A with High reasoning is mandatory for:
 - Project Orchestrator decisions that affect multiple epics.
 - Strict repair engine rules.
 - Repair eligibility classification.
-- Candidate fingerprint and exact-source verification.
+- Candidate verification: same data, allowed edits, and named assumptions.
 - Repair Safety review.
 - Shared worker protocol or workspace contract changes.
 - Cross-epic architecture changes.

@@ -153,7 +153,7 @@ each task starts.
 - [x] Generate and verify candidates only after the user clicks Repair JSON.
 - [x] Route user-triggered repair analysis and candidate application to the
   pure repair API.
-- [x] Return only the accepted `safe`, `ambiguous`, or `manual` result.
+- [x] Return only the accepted `safe`, `likely`, `ambiguous`, or `manual` result.
 - [x] Add a regression test proving worker handlers contain no repair rules.
 - [x] Obtain Repair Safety Reviewer approval.
 

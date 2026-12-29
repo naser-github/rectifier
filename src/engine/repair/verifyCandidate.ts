@@ -15,6 +15,9 @@
  * comment and adds a closer. The two assumptions about the whole input have their check
  * in `outerAssumption.ts`. There is at most one of them, and it is declared first.
  *
+ * Whatever its kind, no edit may add a separator or closer beside a text that has the
+ * same one just inside its quotes. `edgeChecks.ts` looks at that.
+ *
  * To add a kind: add it to `SyntaxEditKind`, then its check to `editChecks.ts`,
  * or to the closed list in `structureChanges.ts` when it adds a container. Add
  * its forged repairs to `repairVerifier.test.ts`.
@@ -26,6 +29,8 @@ import type {
   SyntaxEditKind,
 } from "../../domain/repair";
 import { ASSUMPTION_CHECKS } from "./assumptionChecks";
+import type { PieceOrigin } from "./edgeChecks";
+import { createEdgeWatch } from "./edgeChecks";
 import type { Place } from "./editChecks";
 import {
   areClearNeighbours,
@@ -36,7 +41,7 @@ import {
   isSeparatorChange,
   isTextRewrite,
 } from "./editChecks";
-import { fingerprintPiece, isSameData, isSameText } from "./fingerprint";
+import { isSamePiece, isSameText } from "./fingerprint";
 import type {
   AssumedPart,
   AssumptionSource,
@@ -58,6 +63,7 @@ type Rejection =
   | "data-fingerprint-changed"
   | "edit-does-not-fit-its-kind"
   | "edits-do-not-match-candidate"
+  | "separator-may-stand-in-text"
   | "structure-change-is-not-listed"
   | "syntax-edit-overlaps-protected-data"
   | "text-may-hold-a-property";
@@ -191,12 +197,14 @@ const createRepairedReader = (originalText: string, repairedText: string) => {
   let hasNeededBrackets = true;
   /** Whether only a comma stands between here and an object that an edit closed. */
   let isBehindAddedBrace = false;
+  const edges = createEdgeWatch(repairedText);
 
   const take = (
     kind: SourcePieceKind,
     startOffset: number,
     endOffset: number,
     isWritten = false,
+    origin: PieceOrigin = "kept",
   ): SourcePiece | null => {
     if (kind !== ",") isBehindAddedBrace = isWritten && kind === "}";
     if (kind === "{" || kind === "[") {
@@ -213,15 +221,20 @@ const createRepairedReader = (originalText: string, repairedText: string) => {
       separators.pop();
     }
     const piece = readPiece();
-    return piece?.kind === kind &&
-      piece.startOffset === startOffset &&
-      piece.endOffset === endOffset
-      ? piece
-      : null;
+    if (
+      piece?.kind !== kind ||
+      piece.startOffset !== startOffset ||
+      piece.endOffset !== endOffset
+    ) {
+      return null;
+    }
+    edges.note(piece, origin);
+    return piece;
   };
 
   return {
     container: () => open.at(-1),
+    hasClearEdges: edges.isClear,
     hasNeededBrackets: () => hasNeededBrackets,
     isAtEnd: () => readPiece() === null,
     /**
@@ -260,11 +273,7 @@ const createRepairedReader = (originalText: string, repairedText: string) => {
       const kept = take(kind, startOffset + shift, endOffset + shift);
       return (
         kept !== null &&
-        (isStructureChar(kind) ||
-          isSameData(
-            fingerprintPiece(originalText, piece),
-            fingerprintPiece(repairedText, kept),
-          ))
+        (isStructureChar(kind) || isSamePiece(originalText, piece, repairedText, kept))
       );
     },
     /** Reads one text whose length changed by `growth`, with the same meaning. */
@@ -284,11 +293,16 @@ const createRepairedReader = (originalText: string, repairedText: string) => {
         startOffset + shift + length,
       ) !== null,
     /** Reads what an edit wrote. It is structure, one character at a time. */
-    takeWritten: (text: string, startOffset: number): boolean =>
+    takeWritten: (
+      text: string,
+      startOffset: number,
+      origin: PieceOrigin = "added",
+    ): boolean =>
       Array.from(text).every(
         (char, index) =>
           isStructureChar(char) &&
-          take(char, startOffset + index, startOffset + index + 1, true) !== null,
+          take(char, startOffset + index, startOffset + index + 1, true, origin) !==
+            null,
       ),
   };
 };
@@ -553,10 +567,16 @@ const comparePieces = (
       piece.kind === ";"
     ) {
       const container = repaired.container();
+      const isNewStructure = isStructureEdit(edit);
       const isAccepted =
-        (isStructureEdit(edit) ||
+        (isNewStructure ||
           isSeparatorChange(edit, piece, { afterNext, container, next, previous })) &&
-        repaired.takeWritten(edit.replacement, edit.startOffset + shift);
+        repaired.takeWritten(
+          edit.replacement,
+          edit.startOffset + shift,
+          // Another separator in its place is not one that was missing.
+          isNewStructure ? "added" : "kept",
+        );
       if (!isAccepted) return misfit(edit);
       if (edit.kinds[0] === "trailing-comma") isCloserDue = true;
 
@@ -606,5 +626,6 @@ const comparePieces = (
 
   if (!assumed.areAllUsed()) return reject("assumption-does-not-fit");
   if (!repaired.hasNeededBrackets()) return reject("text-may-hold-a-property");
+  if (!repaired.hasClearEdges()) return reject("separator-may-stand-in-text");
   return repaired.isAtEnd() ? { keeps } : reject("data-fingerprint-changed");
 };

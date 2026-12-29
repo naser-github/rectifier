@@ -60,12 +60,38 @@ export interface LexemeList {
    */
   readonly get: (index: number) => Lexeme | undefined;
   readonly kindAt: (index: number) => LexemeKind | undefined;
+  /**
+   * Single parts of a lexeme, without an object for it: the grammar reads millions of
+   * them. Outside the list there is no text, no problem, and an offset of -1.
+   */
+  readonly isStringAt: (index: number) => boolean;
+  readonly problemAt: (index: number) => LexemeProblem | undefined;
+  readonly startAt: (index: number) => number;
+  readonly endAt: (index: number) => number;
+  /**
+   * The index behind the longest row that starts here of a plain number or word and
+   * its comma, or the same index without one.
+   */
+  readonly endOfScalarItems: (index: number) => number;
+  /**
+   * From this index on, the next one of a text or of a value with a problem, or the
+   * length. Numbers, words and structure between are JSON as they are.
+   */
+  readonly nextTextOrProblem: (index: number) => number;
   /** What stands between the lexemes and is not normal space. Often empty. */
   readonly outerParts: readonly OuterPart[];
 }
 
 export interface LexemeStore extends LexemeList {
   readonly add: (lexeme: Lexeme) => void;
+  /** One of the characters `{}[]:,`, by its code. False for any other character. */
+  readonly addStructure: (charCode: number, offset: number) => boolean;
+  /** A text in double quotes, a number or a word of JSON, with no problem. */
+  readonly addPlainValue: (
+    startOffset: number,
+    endOffset: number,
+    isString: boolean,
+  ) => void;
   readonly outerParts: OuterPart[];
   readonly replaceLast: (lexeme: Lexeme) => void;
 }
@@ -109,6 +135,16 @@ const CONTENT_CODES: ReadonlyMap<LexemeKind | LexemeProblem, number> = new Map(
   CONTENTS.map(({ kind, problem }, code) => [problem ?? kind, code]),
 );
 
+/** For each character of structure that JSON has, its byte. 0 for all others. */
+const STRUCTURE_BYTES = new Uint8Array(128);
+CONTENTS.forEach(({ kind }, code) => {
+  if ("{}[]:,".includes(kind)) STRUCTURE_BYTES[kind.charCodeAt(0)] = code;
+});
+const PLAIN_VALUE_BYTE = CONTENT_CODES.get("value") ?? 0;
+/** Behind it come the problems, and a flag makes any byte larger. */
+const LAST_PLAIN_BYTE = CONTENT_CODES.get(";") ?? 0;
+const COMMA_BYTE = CONTENT_CODES.get(",") ?? 0;
+
 const toByte = (lexeme: Lexeme): number => {
   const code = CONTENT_CODES.get(lexeme.problem ?? lexeme.kind);
   if (code === undefined) throw new Error("This lexeme has no code.");
@@ -128,6 +164,7 @@ interface Block {
 
 const BLOCK_BITS = 16;
 const BLOCK_SIZE = 1 << BLOCK_BITS;
+const SLOT_MASK = BLOCK_SIZE - 1;
 
 /**
  * `capacity` is the length of the input: a lexeme has at least one character.
@@ -139,10 +176,10 @@ export const createLexemeStore = (capacity: number): LexemeStore => {
   const blocks: Block[] = [];
   let length = 0;
 
-  const write = (index: number, lexeme: Lexeme): void => {
+  const write = (index: number, start: number, end: number, byte: number): void => {
     // A typed array ignores a write outside it, and the lexeme would be lost.
     if (index < 0 || index >= capacity) throw new Error("No room for this lexeme.");
-    const slot = index % BLOCK_SIZE;
+    const slot = index & SLOT_MASK;
     let block = blocks[index >>> BLOCK_BITS];
     if (block === undefined) {
       block = {
@@ -152,22 +189,50 @@ export const createLexemeStore = (capacity: number): LexemeStore => {
       };
       blocks.push(block);
     }
-    block.starts[slot] = lexeme.startOffset;
-    block.ends[slot] = lexeme.endOffset;
-    block.bytes[slot] = toByte(lexeme);
+    block.starts[slot] = start;
+    block.ends[slot] = end;
+    block.bytes[slot] = byte;
   };
 
   const blockOf = (index: number): Block | undefined =>
     index < 0 || index >= length ? undefined : blocks[index >>> BLOCK_BITS];
 
+  const contentAt = (index: number) => {
+    const byte = blockOf(index)?.bytes[index & SLOT_MASK];
+    return byte === undefined ? undefined : CONTENTS[byte & CONTENT_BITS];
+  };
+
   return {
     add: (lexeme) => {
-      write(length, lexeme);
+      write(length, lexeme.startOffset, lexeme.endOffset, toByte(lexeme));
       length += 1;
+    },
+    addPlainValue: (startOffset, endOffset, isString) => {
+      const byte = PLAIN_VALUE_BYTE | (isString ? STRING_BIT : 0);
+      write(length, startOffset, endOffset, byte);
+      length += 1;
+    },
+    addStructure: (charCode, offset) => {
+      const byte = STRUCTURE_BYTES[charCode] ?? 0;
+      if (byte === 0) return false;
+      write(length, offset, offset + 1, byte);
+      length += 1;
+      return true;
+    },
+    endAt: (index) => blockOf(index)?.ends[index & SLOT_MASK] ?? -1,
+    endOfScalarItems: (start) => {
+      let index = start;
+      while (
+        blockOf(index)?.bytes[index & SLOT_MASK] === PLAIN_VALUE_BYTE &&
+        blockOf(index + 1)?.bytes[(index + 1) & SLOT_MASK] === COMMA_BYTE
+      ) {
+        index += 2;
+      }
+      return index;
     },
     get: (index) => {
       const block = blockOf(index);
-      const slot = index % BLOCK_SIZE;
+      const slot = index & SLOT_MASK;
       const startOffset = block?.starts[slot];
       const endOffset = block?.ends[slot];
       const byte = block?.bytes[slot];
@@ -186,16 +251,27 @@ export const createLexemeStore = (capacity: number): LexemeStore => {
         startOffset,
       };
     },
-    kindAt: (index) => {
-      const byte = blockOf(index)?.bytes[index % BLOCK_SIZE];
-      return byte === undefined ? undefined : CONTENTS[byte & CONTENT_BITS]?.kind;
-    },
+    isStringAt: (index) =>
+      ((blockOf(index)?.bytes[index & SLOT_MASK] ?? 0) & STRING_BIT) !== 0,
+    kindAt: (index) => contentAt(index)?.kind,
     get length() {
       return length;
     },
-    outerParts: [],
-    replaceLast: (lexeme) => {
-      write(length - 1, lexeme);
+    nextTextOrProblem: (start) => {
+      let index = start;
+      while (
+        index < length &&
+        (blockOf(index)?.bytes[index & SLOT_MASK] ?? 0) <= LAST_PLAIN_BYTE
+      ) {
+        index += 1;
+      }
+      return index;
     },
+    outerParts: [],
+    problemAt: (index) => contentAt(index)?.problem,
+    replaceLast: (lexeme) => {
+      write(length - 1, lexeme.startOffset, lexeme.endOffset, toByte(lexeme));
+    },
+    startAt: (index) => blockOf(index)?.starts[index & SLOT_MASK] ?? -1,
   };
 };

@@ -3,14 +3,14 @@
  * pass as the repair, so an error is only called repairable when a repair rule
  * really takes it. It builds no candidate.
  */
-import type { Fix, Path, State } from "./grammar";
+import type { Doubt, Fix, Path, State } from "./grammar";
 import { createGrammar, isValueStart } from "./grammar";
 import type { Lexeme, LexemeList, LexemeProblem } from "./lexemes";
 import type { AssumedInput } from "./likelySearch";
 import type { RepairOutlook } from "./repairOutlook";
 import { createRepairOutlook } from "./repairOutlook";
 import { isAdjacentLastValue, isUnstructuredPair } from "./rules";
-import { isTouchingValue, readLexemes } from "./scan";
+import { isPlainLexeme, isTouchingValue, readLexemes } from "./scan";
 import { isQuoteMark } from "./textBounds";
 import { iterateRepairTokens } from "./tokenizer";
 
@@ -57,12 +57,16 @@ export type RepairableProblem =
   | "wrong-colon"
   | "wrong-comma";
 
+type InTextProblem = Extract<Doubt, `${string}-in-text`>;
+
 export type ManualProblem =
   | BrokenProblem
   | "adjacent-values"
   | "array-not-closed"
   | "colon-expected"
   | "comma-expected"
+  /** What is missing may stand just inside the quotes of the text beside it. */
+  | InTextProblem
   | "content-after-end"
   | "extra-comma"
   | "key-expected"
@@ -497,7 +501,23 @@ const walk = (
     return offset;
   };
 
+  /** The state behind a lexeme that is JSON already and needs no fix, or null. */
+  const passPlain = (index: number): State | null => {
+    if (!isPlainLexeme(input, lexemes, index)) return null;
+    // Only such a text can be a name that runs on into its value.
+    if (lexemes.isStringAt(index) && lexemes.kindAt(index + 1) === "value") return null;
+    const next = grammar.step(state, index);
+    return next?.paths === state.paths && next.doubt === null ? next : null;
+  };
+
   for (let index = 0; index < lexemes.length; index += 1) {
+    index = grammar.skipItems(state, index);
+    if (index === lexemes.length) break;
+    const passed = passPlain(index);
+    if (passed !== null) {
+      state = passed;
+      continue;
+    }
     const lexeme = lexemes.get(index);
     if (lexeme === undefined) break;
     const { startOffset } = lexeme;
@@ -516,6 +536,10 @@ const walk = (
       }
       if (next.doubt === "beside-number") {
         manual("unclear-comma", startOffset);
+        hasManual = true;
+      }
+      if (isInTextProblem(next.doubt)) {
+        manual(next.doubt, startOffset);
         hasManual = true;
       }
       reportFixes(next, index);
@@ -612,12 +636,17 @@ const walk = (
   if (state.stack.depth > 0) {
     const problem = state.stack.opener === "{" ? "object" : "array";
     // A repair closes them only when nothing else is in the way.
-    if (hasManual || !canAddClosers) manual(`${problem}-not-closed`, input.length);
+    const { doubt } = grammar.finish(state);
+    if (isInTextProblem(doubt)) manual(doubt, input.length);
+    else if (hasManual || !canAddClosers) manual(`${problem}-not-closed`, input.length);
     else repairable(`unclosed-${problem}`, input.length);
   }
 
   return Number.POSITIVE_INFINITY;
 };
+
+const isInTextProblem = (doubt: Doubt | null): doubt is InTextProblem =>
+  doubt === "closer-in-text" || doubt === "colon-in-text" || doubt === "comma-in-text";
 
 /** The state before the step kept no fixes, so all of them are new. */
 const newFixes = ({ paths }: State): readonly Fix[] => {

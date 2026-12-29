@@ -10,8 +10,9 @@
  * with an item too few. That reading goes on "in doubt". It is never offered, but
  * as long as it is possible no other reading is the only one.
  */
-import type { Lexeme, LexemeKind, LexemeList } from "./lexemes";
+import type { LexemeKind, LexemeList } from "./lexemes";
 import { present } from "./scan";
+import { endsInTextBefore, firstInText } from "./textEdges";
 
 export type ScanRuleId =
   | "extra-comma"
@@ -59,7 +60,8 @@ export interface Stack {
   readonly separators: Separators;
   /** A list with an unclear text, which only the brackets of the input make an item. */
   readonly hasUnclearText: boolean;
-  readonly children: Map<string, Stack>;
+  /** One place for each `childPlace`, because a large input asks for it a million times. */
+  readonly children: (Stack | undefined)[];
 }
 
 export type Expect =
@@ -73,6 +75,10 @@ export type Expect =
 export type Doubt =
   /** `[1 +2]`: a missing comma, or a sum, or one number in two parts. */
   | "beside-number"
+  /** `{"age:" 30}`: what is missing may stand just inside the quotes. */
+  | "closer-in-text"
+  | "colon-in-text"
+  | "comma-in-text"
   /** A bare name in the place of a value, as in `{"a": b: 1}`. */
   | "misplaced-name"
   /** `[1,5;2,5]`: the commas may belong to the numbers. */
@@ -90,15 +96,6 @@ export interface State {
   readonly addedBrackets: number;
 }
 
-/** All that a step has to know about one lexeme. */
-interface Place {
-  readonly index: number;
-  readonly lexeme: Lexeme;
-  readonly previous: Lexeme | undefined;
-  /** Two scalars with nothing between them may be one broken value. */
-  readonly isGlued: boolean;
-}
-
 export const isValueStart = (kind: LexemeKind | undefined): boolean =>
   kind === "value" || kind === "{" || kind === "[";
 
@@ -109,18 +106,18 @@ export const isValueStart = (kind: LexemeKind | undefined): boolean =>
  */
 export const isNameAt = (lexemes: LexemeList, index: number): boolean => {
   const next = lexemes.kindAt(index + 1);
-  return (next === ":" || next === "=") && lexemes.get(index)?.isString === true;
+  return (next === ":" || next === "=") && lexemes.isStringAt(index);
 };
 
 /** A word in the form of a name, with its own colon. */
 export const isBareNameAt = (lexemes: LexemeList, index: number): boolean =>
-  lexemes.get(index)?.problem === "unquoted-name";
+  lexemes.problemAt(index) === "unquoted-name";
 
-const isName = ({ isString, problem }: Lexeme): boolean =>
-  isString || problem === "unquoted-name";
+const isName = (lexemes: LexemeList, index: number): boolean =>
+  lexemes.isStringAt(index) || isBareNameAt(lexemes, index);
 
-const isNumberForm = (lexeme: Lexeme | undefined): boolean =>
-  lexeme?.problem === "number-form";
+const isNumberForm = (lexemes: LexemeList, index: number): boolean =>
+  lexemes.problemAt(index) === "number-form";
 
 /** The index of the first lexeme that is not a comma. */
 export const endOfCommas = (lexemes: LexemeList, start: number): number => {
@@ -129,11 +126,26 @@ export const endOfCommas = (lexemes: LexemeList, start: number): number => {
   return index;
 };
 
+const SEPARATOR_PLACES: Readonly<Record<Separators, number>> = {
+  both: 3,
+  comma: 1,
+  none: 0,
+  semicolon: 2,
+};
+
+/** An own number for each shape of a container inside the same parent. */
+const childPlace = (
+  opener: Opener,
+  separators: Separators,
+  hasUnclearText: boolean,
+): number =>
+  (opener === "{" ? 8 : 0) + SEPARATOR_PLACES[separators] + (hasUnclearText ? 4 : 0);
+
 export type Grammar = ReturnType<typeof createGrammar>;
 
 export const createGrammar = (input: string, lexemes: LexemeList) => {
   const root: Stack = {
-    children: new Map(),
+    children: [],
     depth: 0,
     hasUnclearText: false,
     objects: 0,
@@ -150,11 +162,11 @@ export const createGrammar = (input: string, lexemes: LexemeList) => {
     separators: Separators,
     hasUnclearText = false,
   ): Stack => {
-    const key = opener + separators + (hasUnclearText ? "!" : "");
-    let child = parent.children.get(key);
+    const place = childPlace(opener, separators, hasUnclearText);
+    let child = parent.children[place];
     if (child === undefined) {
       child = {
-        children: new Map(),
+        children: [],
         depth: parent.depth + 1,
         hasUnclearText,
         objects: parent.objects + (opener === "{" ? 1 : 0),
@@ -164,7 +176,7 @@ export const createGrammar = (input: string, lexemes: LexemeList) => {
         parent,
         separators,
       };
-      parent.children.set(key, child);
+      parent.children[place] = child;
     }
     return child;
   };
@@ -186,22 +198,11 @@ export const createGrammar = (input: string, lexemes: LexemeList) => {
     return missing;
   };
 
-  let place: Place | null = null;
-  const placeAt = (index: number): Place => {
-    if (place?.index === index) return place;
-    const lexeme = present(lexemes.get(index));
-    const previous = place?.index === index - 1 ? place.lexeme : lexemes.get(index - 1);
-    place = {
-      index,
-      isGlued:
-        lexeme.kind === "value" &&
-        previous?.kind === "value" &&
-        previous.endOffset === lexeme.startOffset,
-      lexeme,
-      previous,
-    };
-    return place;
-  };
+  /** Two scalars with nothing between them may be one broken value. */
+  const isGlued = (index: number): boolean =>
+    lexemes.kindAt(index) === "value" &&
+    lexemes.kindAt(index - 1) === "value" &&
+    lexemes.endAt(index - 1) === lexemes.startAt(index);
 
   const goTo = (state: State, expect: Expect, stack = state.stack): State => ({
     addedBraces: state.addedBraces,
@@ -223,19 +224,47 @@ export const createGrammar = (input: string, lexemes: LexemeList) => {
     paths: "many",
   });
 
-  const replace = (
-    ruleId: ScanRuleId,
-    { endOffset, startOffset }: Lexeme,
-    replacement: string,
-  ): Fix => ({ endOffset, replacement, ruleId, startOffset });
+  const replace = (ruleId: ScanRuleId, index: number, replacement: string): Fix => ({
+    endOffset: lexemes.endAt(index),
+    replacement,
+    ruleId,
+    startOffset: lexemes.startAt(index),
+  });
 
-  const insertAfter = (
+  /** Behind the lexeme in front of this index. */
+  const insertBefore = (
     ruleId: ScanRuleId,
-    previous: Lexeme | undefined,
+    index: number,
     replacement: string,
   ): Fix => {
-    const offset = present(previous).endOffset;
+    const offset = lexemes.endAt(index - 1);
     return { endOffset: offset, replacement, ruleId, startOffset: offset };
+  };
+
+  /** The place that was looked at last, and what stands in the texts beside it. */
+  let seenPlace = -1;
+  let isInTextBeside: Partial<Record<string, boolean>> = {};
+
+  /**
+   * Whether a text beside the place in front of this index has the character just
+   * inside its quotes. Many branches can ask for one place, so it is found once.
+   */
+  const isInText = (char: string, index: number): boolean => {
+    if (seenPlace !== index) {
+      seenPlace = index;
+      isInTextBeside = {};
+    }
+    return (isInTextBeside[char] ??=
+      endsInTextBefore(input, lexemes.endAt(index - 1), char) ||
+      (lexemes.isStringAt(index) &&
+        firstInText(input, lexemes.startAt(index)) === char));
+  };
+
+  /** Whether one of the closers that `target` needs there may stand in a text. */
+  const isCloserInText = (stack: Stack, target: Stack, index: number): boolean => {
+    const objects = stack.objects - target.objects;
+    const lists = stack.depth - target.depth - objects;
+    return (objects > 0 && isInText("}", index)) || (lists > 0 && isInText("]", index));
   };
 
   /** Closes the innermost container with a closer that the input has. */
@@ -253,12 +282,17 @@ export const createGrammar = (input: string, lexemes: LexemeList) => {
     );
   };
 
-  /** A list that lacks its closer may have ended in front of its unclear text. */
-  const withoutUnclearLists = (state: State, target: Stack): State => {
+  /**
+   * In doubt when a list that lacks its closer may have ended in front of its unclear
+   * text, or when the closer may stand in a text.
+   */
+  const beforeClosing = (state: State, target: Stack, index: number): State => {
     for (let open = state.stack; open !== target; open = present(open.parent)) {
       if (open.hasUnclearText) return inDoubt(state);
     }
-    return state;
+    return isCloserInText(state.stack, target, index)
+      ? inDoubt(state, "closer-in-text")
+      : state;
   };
 
   /** Adds the closers of all containers inside `target`, behind the last lexeme. */
@@ -271,17 +305,14 @@ export const createGrammar = (input: string, lexemes: LexemeList) => {
     const { stack } = state;
     const objects = stack.objects - target.objects;
     const closed: State = {
-      ...withoutUnclearLists(state, target),
+      ...beforeClosing(state, target, index),
       addedBraces: state.addedBraces + objects,
       addedBrackets: state.addedBrackets + stack.depth - target.depth - objects,
       stack: target,
     };
     return closed.paths === "many"
       ? closed
-      : withFix(
-          closed,
-          insertAfter(ruleId, placeAt(index).previous, closersOf(stack, target)),
-        );
+      : withFix(closed, insertBefore(ruleId, index, closersOf(stack, target)));
   };
 
   /** Takes a closer of an outer container, when the inner ones may lack theirs. */
@@ -315,10 +346,10 @@ export const createGrammar = (input: string, lexemes: LexemeList) => {
    * only behind the colon of a name, as an item of a list, or alone in the input. The
    * list must have both of its own brackets, which is known when it is closed.
    */
-  const takeUnclearText = (state: State, previous: Lexeme | undefined): State => {
+  const takeUnclearText = (state: State, index: number): State => {
     const { stack } = state;
     const taken = goTo(state, "after-value");
-    if (stack.opener === "{" && previous?.kind === ":") return taken;
+    if (stack.opener === "{" && lexemes.kindAt(index - 1) === ":") return taken;
     if (stack.opener === "[") {
       return stack.hasUnclearText
         ? taken
@@ -332,20 +363,17 @@ export const createGrammar = (input: string, lexemes: LexemeList) => {
 
   /** Reads one lexeme. Null when this state cannot take it. */
   const step = (state: State, index: number): State | null => {
-    const { isGlued, lexeme, previous } = placeAt(index);
     const { expect, stack } = state;
-    const { kind } = lexeme;
+    const kind = present(lexemes.kindAt(index));
 
     switch (expect) {
       case "value":
       case "first-item":
         if (kind === "value") {
-          if (lexeme.problem === "unclear-text")
-            return takeUnclearText(state, previous);
+          const problem = lexemes.problemAt(index);
+          if (problem === "unclear-text") return takeUnclearText(state, index);
           const taken = goTo(state, "after-value");
-          return lexeme.problem === "unquoted-name"
-            ? inDoubt(taken, "misplaced-name")
-            : taken;
+          return problem === "unquoted-name" ? inDoubt(taken, "misplaced-name") : taken;
         }
         if (kind === "{") return goTo(state, "first-key", childOf(stack, kind, "none"));
         if (kind === "[")
@@ -354,45 +382,48 @@ export const createGrammar = (input: string, lexemes: LexemeList) => {
         // Only a list goes on behind a comma. The error list also steps over a comma
         // that no value precedes, as at the start or behind a colon.
         if (stack.opener !== "[") return null;
-        if (previous?.kind !== ",") return null;
+        if (lexemes.kindAt(index - 1) !== ",") return null;
         if (kind === ",") return inDoubt(state);
         if (kind === "]") {
-          return close(withFix(state, replace("trailing-comma", previous, "")));
+          return close(withFix(state, replace("trailing-comma", index - 1, "")));
         }
         return kind === "}" ? closeBehindComma(state, kind, index) : null;
 
       case "first-key":
       case "key":
         if (kind === "value") {
-          if (!isName(lexeme)) return null;
+          if (!isName(lexemes, index)) return null;
           const named = goTo(state, "colon");
-          return lexeme.problem === "unclear-text" ? inDoubt(named) : named;
+          return lexemes.problemAt(index) === "unclear-text" ? inDoubt(named) : named;
         }
         if (expect === "first-key") return kind === "}" ? close(state) : null;
-        if (previous?.kind !== ",") return null;
-        if (kind === ",") return withFix(state, replace("extra-comma", lexeme, ""));
+        if (lexemes.kindAt(index - 1) !== ",") return null;
+        if (kind === ",") return withFix(state, replace("extra-comma", index, ""));
         if (kind === "}") {
           // The first of several commas is dropped where it stands.
           return lexemes.kindAt(index - 2) === ","
             ? close(state)
-            : close(withFix(state, replace("trailing-comma", previous, "")));
+            : close(withFix(state, replace("trailing-comma", index - 1, "")));
         }
         return kind === "]" ? closeBehindComma(state, kind, index) : null;
 
       case "colon": {
         if (kind === ":") return goTo(state, "value");
         if (kind === "=") {
-          return goTo(withFix(state, replace("wrong-colon", lexeme, ":")), "value");
+          return goTo(withFix(state, replace("wrong-colon", index, ":")), "value");
         }
-        if (!isValueStart(kind) || isGlued) return null;
-        const colon = withFix(state, insertAfter("missing-colon", previous, ":"));
-        return step(goTo(colon, "value"), index);
+        if (!isValueStart(kind) || isGlued(index)) return null;
+        const colon = withFix(state, insertBefore("missing-colon", index, ":"));
+        return step(
+          goTo(isInText(":", index) ? inDoubt(colon, "colon-in-text") : colon, "value"),
+          index,
+        );
       }
 
       case "after-value": {
         if (stack.opener === null) {
           return kind === ";" && index === lexemes.length - 1
-            ? withFix(state, replace("final-semicolon", lexeme, ""))
+            ? withFix(state, replace("final-semicolon", index, ""))
             : null;
         }
         const isObject = stack.opener === "{";
@@ -403,7 +434,7 @@ export const createGrammar = (input: string, lexemes: LexemeList) => {
             lexemes.kindAt(index + 1) === "," &&
             lexemes.kindAt(endOfCommas(lexemes, index)) === "}";
           return goTo(
-            isDropped ? withFix(state, replace("trailing-comma", lexeme, "")) : state,
+            isDropped ? withFix(state, replace("trailing-comma", index, "")) : state,
             "key",
           );
         }
@@ -412,7 +443,7 @@ export const createGrammar = (input: string, lexemes: LexemeList) => {
             ? isNameAt(lexemes, index + 1)
             : isValueStart(lexemes.kindAt(index + 1));
           if (!isBetween) return null;
-          const comma = withFix(state, replace("wrong-comma", lexeme, ","));
+          const comma = withFix(state, replace("wrong-comma", index, ","));
           return isObject ? goTo(comma, "key") : separate(comma, "semicolon");
         }
         if (kind === "}" || kind === "]") {
@@ -424,19 +455,30 @@ export const createGrammar = (input: string, lexemes: LexemeList) => {
 
         if (isObject && !isNameAt(lexemes, index)) {
           // `"a":1 "b" 2` can lack both a comma and a colon. Nothing proves it.
-          return isName(lexeme) ? inDoubt(goTo(state, "colon")) : null;
+          return isName(lexemes, index) ? inDoubt(goTo(state, "colon")) : null;
         }
         // Nothing proves a comma between two touching items.
-        if (!isObject && isGlued) return null;
-        const fixed = withFix(state, insertAfter("missing-comma", previous, ","));
+        if (!isObject && isGlued(index)) return null;
+        const fixed = withFix(state, insertBefore("missing-comma", index, ","));
         const comma =
-          isNumberForm(lexeme) || isNumberForm(previous)
+          isNumberForm(lexemes, index) || isNumberForm(lexemes, index - 1)
             ? inDoubt(fixed, "beside-number")
-            : fixed;
+            : isInText(",", index)
+              ? inDoubt(fixed, "comma-in-text")
+              : fixed;
         return step(isObject ? goTo(comma, "key") : separate(comma, "comma"), index);
       }
     }
   };
+
+  /**
+   * The index that this state can go on at without a step. In a list, a value and its
+   * comma change nothing, and a large list has millions of them.
+   */
+  const skipItems = ({ expect, stack }: State, index: number): number =>
+    expect === "value" && stack.opener === "[" && stack.separators === "comma"
+      ? lexemes.endOfScalarItems(index)
+      : index;
 
   /** `{"a":[1,}` lacks a closer, and perhaps the item that the comma announced. */
   const closeBehindComma = (
@@ -452,7 +494,7 @@ export const createGrammar = (input: string, lexemes: LexemeList) => {
   const finish = (state: State): State =>
     state.stack === root
       ? state
-      : withFix(withoutUnclearLists(state, root), {
+      : withFix(beforeClosing(state, root, lexemes.length), {
           endOffset: input.length,
           replacement: closersOf(state.stack, root),
           ruleId: "missing-closing-delimiter",
@@ -468,7 +510,16 @@ export const createGrammar = (input: string, lexemes: LexemeList) => {
     stack: root,
   };
 
-  return { canCloseTo, closeTo, finish, inDoubt, start, step };
+  return {
+    canCloseTo,
+    closeTo,
+    finish,
+    inDoubt,
+    isCloserInText,
+    skipItems,
+    start,
+    step,
+  };
 };
 
 /** The closers of the containers from `stack` out to `target`, without its own. */

@@ -80,8 +80,10 @@ Orchestrator.
 - Locate errors for diagnostics with the repair token pass; no second parser.
 - Use a custom tolerant tokenizer, candidate generator, and verifier.
 - Do not use broad automatic repair as the source of truth.
-- Never invent, remove, reorder, or change user data.
-- Return `safe`, `ambiguous`, or `manual`; never guess.
+- Never invent, remove, reorder, or change user data, as `doc/brd.md` 7.6 defines
+  it: the meaning of keys and values, not the way they are written.
+- Return `safe`, `likely`, `ambiguous`, or `manual`. Never guess silently: a
+  likely repair names every assumption, and is never called safe.
 
 ### 3.3 Worker Processing
 
@@ -204,10 +206,10 @@ Repair Safety approval.
 | --- | --- | --- |
 | One-container Docker Compose runtime | Epic 00 | Epic 00 verification and Epic 09 run guide |
 | Static client, stack, contracts, and architecture boundaries | Epic 01 | Epic 01 verification and Epic 09 build |
-| Strict safe, ambiguous, and manual repair classification | Epic 02 | Repair safety suite and Epic 09 adversarial tests |
+| Strict safe, likely, ambiguous, and manual repair classification | Epic 02 | Repair safety suite and Epic 09 adversarial tests |
 | Input, upload, automatic validation, diagnostics, and error focus | Epic 03 | Worker/component tests and Epic 09 browser flows |
 | Shared controls, disabled reasons, first sample, and latest workspace | Epic 04 | State/component tests and Epic 09 restore flow |
-| Safe repair preview and user-guided ambiguous choices | Epic 05 | Repair flow tests and Epic 09 browser flows |
+| Safe and likely repair preview, and user-guided ambiguous choices | Epic 05 | Repair flow tests and Epic 09 browser flows |
 | Beautify, Minify, YAML, XML, flattened CSV, and Schema Check | Epic 06 | Worker tests and Epic 09 browser flows |
 | Code, Tree, Object, collapse, Copy, and Download | Epic 07 | Result tests and Epic 09 browser flows |
 | Approved light UI, Prompt, paper texture, mobile, and accessibility | Epic 08 | UI/accessibility review and Epic 09 browser flows |
@@ -380,7 +382,9 @@ Every task and epic must follow `doc/execution-reports/README.md`.
 ## 8. Global Repair Safety Rules
 
 1. Never apply a repair without complete strict JSON validation.
-2. Never return a candidate that changes the verified data-token fingerprint.
+2. Never return a candidate that changes the user's data. The verifier reads the
+   input and the result itself, and compares what they mean. Where the input is
+   unclear, only a named assumption may decide how it is read.
 3. Never automatically select an ambiguous candidate.
 4. Never invent missing keys, values, booleans, nulls, or numbers.
 5. Never use AI or free-text instructions to repair JSON.
@@ -410,6 +414,7 @@ Every task and epic must follow `doc/execution-reports/README.md`.
 - [ ] Automatic validation works without a Validate button.
 - [ ] First-error focus and red caret work.
 - [ ] Safe repair requires preview and acceptance.
+- [ ] Likely repair names every assumption and requires preview and acceptance.
 - [ ] Ambiguous repair requires explicit user selection.
 - [ ] Unsupported repair returns manual guidance.
 - [ ] Beautify, Minify, YAML, XML, flattened CSV, and Schema Check work.

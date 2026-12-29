@@ -401,40 +401,62 @@ test.describe("Large file and responsiveness", () => {
     expect(elapsed).toBeLessThanOrEqual(10000);
   });
 
-  test("keeps the page alive while it gets a repair with a million comments", async ({
-    page,
-  }) => {
-    test.setTimeout(120000);
-    await page.goto("/");
-    const path = test.info().outputPath("comments.json");
-    await writeFile(path, MEMORY_INPUTS["many assumptions"]());
-    const chooser = page.waitForEvent("filechooser");
-    await page.getByRole("button", { name: "Upload JSON" }).click();
-    await (await chooser).setFiles(path);
-    const repair = page.locator("button", { hasText: "Repair JSON" });
-    await expect(page.getByText(/comments are not allowed/i).first()).toBeVisible({
-      timeout: 60000,
+  for (const { build, dialog: title, error, last, name } of [
+    {
+      build: MEMORY_INPUTS["many assumptions"],
+      dialog: "Review likely repair",
+      error: /comments are not allowed/i,
+      last: /^Assumption 1000000:/u,
+      name: "a million comments",
+    },
+    {
+      build: () => `["${"abcdefgh\n".repeat(999_000)}"]`,
+      dialog: "Review likely repair",
+      error: /line break/i,
+      last: undefined,
+      name: "999,000 line breaks in one text",
+    },
+    {
+      build: () => `[${"None,     ".repeat(900_000)}[1,2,3`,
+      dialog: "Choose a repair",
+      error: /None/u,
+      last: /^Assumption 900000:/u,
+      name: "a choice and 900,000 words",
+    },
+  ]) {
+    test(`keeps the page alive while it gets a repair with ${name}`, async ({
+      page,
+    }) => {
+      test.setTimeout(120000);
+      await page.goto("/");
+      const path = test.info().outputPath("large.json");
+      await writeFile(path, build());
+      const chooser = page.waitForEvent("filechooser");
+      await page.getByRole("button", { name: "Upload JSON" }).click();
+      await (await chooser).setFiles(path);
+      const repair = page.locator("button", { hasText: "Repair JSON" });
+      await expect(page.getByText(error).first()).toBeVisible({ timeout: 60000 });
+
+      await startLongTaskMonitor(page);
+      const start = Date.now();
+      await repair.click();
+      const dialog = page.getByRole("dialog", { name: title });
+      await expect(dialog).toBeVisible({ timeout: 60000 });
+      const elapsed = Date.now() - start;
+      if (last !== undefined) {
+        await dialog.getByRole("button", { name: "Last assumptions" }).first().click();
+        await expect(dialog.getByRole("button", { name: last }).first()).toBeVisible();
+      }
+      const maxLongTask = await stopLongTaskMonitor(page);
+      console.log(
+        `10 MB with ${name}: analysis ${String(elapsed)} ms, ` +
+          `longest task ${String(Math.round(maxLongTask))} ms`,
+      );
+
+      expect(elapsed).toBeLessThanOrEqual(10000);
+      expect(maxLongTask).toBeLessThanOrEqual(250);
     });
-
-    await startLongTaskMonitor(page);
-    const start = Date.now();
-    await repair.click();
-    const dialog = page.getByRole("dialog", { name: "Review likely repair" });
-    await expect(dialog).toBeVisible({ timeout: 60000 });
-    const elapsed = Date.now() - start;
-    await dialog.getByRole("button", { name: "Last assumptions" }).click();
-    await expect(
-      dialog.getByRole("button", { name: /^Assumption 1000000:/u }),
-    ).toBeVisible();
-    const maxLongTask = await stopLongTaskMonitor(page);
-    console.log(
-      `10 MB with a million comments: analysis ${String(elapsed)} ms, ` +
-        `longest task ${String(Math.round(maxLongTask))} ms`,
-    );
-
-    expect(elapsed).toBeLessThanOrEqual(10000);
-    expect(maxLongTask).toBeLessThanOrEqual(250);
-  });
+  }
 
   test("page remains interactive during worker processing", async ({ page }) => {
     await page.goto("/");

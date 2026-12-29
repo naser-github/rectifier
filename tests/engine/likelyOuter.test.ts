@@ -271,13 +271,13 @@ describe("a text and a value without a structure", () => {
 
 describe("another meaning of a text", () => {
   it("gives choices, and each names the braces as well", () => {
-    const input = '"x":0,\n"a: " 1,\n"b":2';
+    const input = '"x":0,\n"a\n" 1,\n"b":2';
     const analysis = analyzeJsonRepair(input);
 
     if (analysis.kind !== "ambiguous") throw new Error(analysis.kind);
     expect(analysis.choices.map(({ repairedText }) => repairedText)).toEqual([
-      '{"x":0,\n"a: ": 1,\n"b":2}',
-      '{"x":0,\n"a": " 1",\n"b":2}',
+      '{"x":0,\n"a\\n": 1,\n"b":2}',
+      '{"x":0,\n"a":\n" 1",\n"b":2}',
     ]);
     for (const { assumptions } of analysis.choices) {
       expect(assumptions[0]?.kind).toBe("missing-outer-braces");
@@ -287,7 +287,7 @@ describe("another meaning of a text", () => {
   });
 
   it("offers none when one of them has a name that comes back", () => {
-    const input = '"a":0,\n"a: " 1,\n"b":2';
+    const input = '"a":0,\n"a\n" 1,\n"b":2';
     expect(analyzeJsonRepair(input).kind).toBe("manual");
     expect(validate(input).isEligible).toBe(false);
   });

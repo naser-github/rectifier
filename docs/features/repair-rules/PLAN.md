@@ -30,7 +30,8 @@ test.
   end of the line". It is never called safe. The preview names every assumption, and the user must accept it.
   One likely fix makes the whole repair likely. A repair is called safe only when no likely rule gives another
   meaning. For `{"a: " 1,<line break>"b":2}` the name can be `a: ` or `a`, so the user chooses. Today it is
-  called safe.
+  called safe. **Changed by the final review (2026-12-29):** this input is manual, because the missing colon may
+  be the one in the text (PRD 8.3).
 - R3 **Numbers.** `.5` becomes `0.5` and `+1` becomes `1`. No other number changes. `5.`, `01`, `0x1F` and
   `1,000` stay manual, because a digit may be missing or the intended value is unclear. A changed number is
   never combined with a missing comma beside it: `[1 +2]` and `["x" +1]` may be sums, so they stay manual.
@@ -62,6 +63,8 @@ test.
 
 - R9 **A line break inside text is likely, not safe.** `["a,<line break>" 2,<line break>3]` can mean the text
   `a,` with a line break, or two texts that lost their quotes. When both readings work, the user chooses.
+  **Changed by the final review (2026-12-29):** this input is manual, because the missing comma may be the one in
+  the text (PRD 8.3). `["a<line break>" 2,<line break>3]` still gives the choice.
 
 ## Rules for every step
 
@@ -281,8 +284,9 @@ test.
     `editor` and `viewer`, and its error list names every missing quote and comma.
   - Manual: `{ "name": "John }`, `{"a":1,"b":"hel`, `{"a":"say "hi" now"}`, `{"a": x"}`, `{name": 1}`.
   - `{"a":"x<line break>y"}` is one likely repair. `["a,<line break>" 2,<line break>3]` gives
-    two choices: a text and the number 2, or the texts `a` and ` 2`.
-  - `{"a: " 1,<line break>"b":2}` gives two choices, not a safe repair.
+    two choices: a text and the number 2, or the texts `a` and ` 2`. (Changed by the final review: manual, see R9.)
+  - `{"a: " 1,<line break>"b":2}` gives two choices, not a safe repair. (Changed by the final review: manual,
+    see R2.)
   - `["a,<line break>` followed by a million values without commas stops at the limit and does not run out of memory.
   - The decoded text has every original character inside its range, in the same order. A line break counts as
     kept when it became `\n`.

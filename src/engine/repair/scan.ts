@@ -9,14 +9,16 @@ import type { OuterPart } from "./looseForms";
 import {
   BYTE_ORDER_MARK,
   CODE_FENCE,
+  findCodeFence,
   isBareName,
   isNumberForm,
   NON_BREAKING_SPACE,
   PYTHON_WORDS,
 } from "./looseForms";
+import { addPlainLexemes } from "./plainLexemes";
 import { isLineBreak, isQuoteMark } from "./textBounds";
 import { mayBeSeveralTexts, readText } from "./textChanges";
-import type { RepairToken } from "./tokenizer";
+import type { RepairToken, RepairTokens } from "./tokenizer";
 
 /** For places where the grammar already guarantees the value. */
 export const present = <T>(value: T | null | undefined): T => {
@@ -37,18 +39,18 @@ const NO_UNCLEAR_TEXTS: UnclearTexts = [];
  */
 export function readLexemes(
   input: string,
-  tokens: Iterable<RepairToken>,
+  tokens: RepairTokens,
   keepsProblems?: false,
   unclearTexts?: UnclearTexts,
 ): LexemeList | null;
 export function readLexemes(
   input: string,
-  tokens: Iterable<RepairToken>,
+  tokens: RepairTokens,
   keepsProblems: true,
 ): LexemeList;
 export function readLexemes(
   input: string,
-  tokens: Iterable<RepairToken>,
+  tokens: RepairTokens,
   keepsProblems = false,
   unclearTexts: UnclearTexts = NO_UNCLEAR_TEXTS,
 ): LexemeList | null {
@@ -118,8 +120,24 @@ export function readLexemes(
     return isSound;
   };
 
+  // The last line of a code fence starts with its line break, which is no space there.
+  const { closeStart } = findCodeFence(input);
+  const plainLimit = closeStart < 0 ? input.length : closeStart;
   const rest = tokens[Symbol.iterator]() as Iterator<RepairToken, undefined>;
-  for (let read = rest.next(); read.done !== true; read = rest.next()) {
+
+  /** Goes on to the next token that is not plain. */
+  const readNext = (): IteratorResult<RepairToken, undefined> => {
+    // What came last must be compared with the next token first.
+    if (!isWordOpen && checkedParts === outerParts.length) {
+      const stopAt = unclearTexts[unclearIndex];
+      tokens.skipTo(
+        addPlainLexemes(input, lexemes, tokens.offset(), plainLimit, stopAt),
+      );
+    }
+    return rest.next();
+  };
+
+  for (let read = readNext(); read.done !== true; read = readNext()) {
     const token = read.value;
 
     if (token.kind === "unknown") {
@@ -292,6 +310,15 @@ const joinedProblem = (
   if ((first ?? second) === "number-form") return "bad-number";
   return first ?? (second === null || second === "other-quote" ? "bad-word" : second);
 };
+
+/** JSON as it is: structure, a number or word, or a text in double quotes. */
+export const isPlainLexeme = (
+  input: string,
+  lexemes: LexemeList,
+  index: number,
+): boolean =>
+  lexemes.problemAt(index) === undefined &&
+  (!lexemes.isStringAt(index) || input[lexemes.startAt(index)] === '"');
 
 export const isTouchingValue = (
   previous: Lexeme | undefined,

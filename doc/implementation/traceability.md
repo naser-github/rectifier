@@ -5,7 +5,7 @@
 | BRD Rule | Epic Task | Coverage |
 | --- | --- | --- |
 | Original input is protected | 04 Core Workspace | InputPanel never replaces source; worker uses stored revision |
-| No silent data changes | 02 Strict Repair Engine | Engine returns safe/ambiguous/manual results explicitly |
+| No silent data changes | 02 Strict Repair Engine | Engine returns safe/likely/ambiguous/manual results explicitly; a likely one names every assumption |
 | User must accept repairs | 05 Repair Experience | RepairPreviewDialog with Accept/Reject |
 | Ambiguous repairs show choices | 05 Repair Experience | RepairChoiceDialog with selectable options |
 | Privacy: data stays in browser | 08 Product UI | Header privacy popover; no network requests |
@@ -43,7 +43,8 @@
 
 | Safety Rule | Epic Task | Coverage |
 | --- | --- | --- |
-| Never add/remove/reorder/guess data | 02 Strict Repair Engine | Engine tests (safe, unsafe, ambiguous) |
+| Never add/remove/reorder data or guess it silently | 02 Strict Repair Engine | Engine tests (safe, likely, ambiguous, manual), `repairRandom.test.ts` |
+| One likely meaning → preview that names every assumption | 05 Repair Experience | LikelyRepair tests, e2e likely repair |
 | One safe meaning → preview | 05 Repair Experience | Repair flow tests |
 | Multiple meanings → choices | 05 Repair Experience | Ambiguous choice tests |
 | Unreliable → manual guidance | 05 Repair Experience | Manual guidance tests |

@@ -129,6 +129,12 @@ const at = <Value>(list: ArrayLike<Value>, index: number): Value => {
   return value;
 };
 
+/** Work that can be left after each step, and that ends with its result. */
+type Steps<Result> = Generator<undefined, Result>;
+
+/** So many objects take the page about 30 ms. */
+const ROWS_PER_STEP = 200_000;
+
 /**
  * Makes one object for each row. Choices have most of their rows in common, so they
  * share the objects of the first choice.
@@ -136,27 +142,41 @@ const at = <Value>(list: ArrayLike<Value>, index: number): Value => {
 const createUnpacker = <Item>(
   width: number,
   toItem: (rows: Rows, row: number) => Item,
-): ((rows: Rows) => readonly Item[]) => {
+): ((rows: Rows) => Steps<readonly Item[]>) => {
   let first: { readonly items: readonly Item[]; readonly rows: Rows } | null = null;
 
-  return (rows) => {
-    const items: Item[] = [];
-    for (let row = 0; row < rows.length; row += width) {
-      let isKnown = first !== null && row < first.rows.length;
-      for (let column = row; isKnown && column < row + width; column += 1) {
-        isKnown = first?.rows[column] === rows[column];
+  return function* (rows) {
+    const count = rows.length / width;
+    const known = first;
+    if (known === null) {
+      // Its size is known, so that it is not copied while it grows.
+      const items = new Array<Item>(count);
+      for (let index = 0; index < count; index += 1) {
+        items[index] = toItem(rows, index * width);
+        if (index % ROWS_PER_STEP === ROWS_PER_STEP - 1) yield;
       }
-      items.push(
-        isKnown && first !== null ? at(first.items, row / width) : toItem(rows, row),
-      );
+      first = { items, rows };
+      return items;
     }
-    first ??= { items, rows };
+
+    // Nearly all of them stand in one row at the start, which is copied at once.
+    let same = 0;
+    while (same < rows.length && known.rows[same] === rows[same]) same += 1;
+    const items = known.items.slice(0, Math.floor(same / width));
+    for (let index = items.length; index < count; index += 1) {
+      const row = index * width;
+      let isKnown = row < known.rows.length;
+      for (let column = row; isKnown && column < row + width; column += 1) {
+        isKnown = known.rows[column] === rows[column];
+      }
+      items.push(isKnown ? at(known.items, index) : toItem(rows, row));
+    }
     return items;
   };
 };
 
 /** Gives the response as the worker made it. */
-export const unpackResponse = (message: PackedResponse): WorkerResponse => {
+function* unpack(message: PackedResponse): Steps<WorkerResponse> {
   if (message.kind !== "packed-analysis") return message;
 
   const { analysis: packed, candidates, tables, ...rest } = message;
@@ -181,13 +201,12 @@ export const unpackResponse = (message: PackedResponse): WorkerResponse => {
     };
   });
 
-  const choices = candidates.map(
-    ({ assumptionRows, editRows, ...candidate }): RepairCandidate => ({
-      ...candidate,
-      assumptions: unpackAssumptions(assumptionRows),
-      edits: unpackEdits(editRows),
-    }),
-  );
+  const choices: RepairCandidate[] = [];
+  for (const { assumptionRows, editRows, ...candidate } of candidates) {
+    const assumptions = yield* unpackAssumptions(assumptionRows);
+    const edits = yield* unpackEdits(editRows);
+    choices.push({ ...candidate, assumptions, edits });
+  }
   return {
     ...rest,
     analysis:
@@ -196,6 +215,24 @@ export const unpackResponse = (message: PackedResponse): WorkerResponse => {
         : { candidate: at(choices, 0), kind: packed.kind },
     kind: "repair-analysis-complete",
   };
+}
+
+/**
+ * Hands the response over as the worker made it. A large one is made in several
+ * steps, and the page can answer the user between them. Everything else is handed over
+ * at once.
+ */
+export const unpackResponse = (
+  message: PackedResponse,
+  onReady: (response: WorkerResponse) => void,
+): void => {
+  const steps = unpack(message);
+  const goOn = (): void => {
+    const step = steps.next();
+    if (step.done === true) onReady(step.value);
+    else setTimeout(goOn);
+  };
+  goOn();
 };
 
 /** The verifier accepts no other type for these. */

@@ -27,56 +27,54 @@ const findEdit = (edits: readonly SyntaxEdit[], offset: number): number => {
   return low;
 };
 
-const growthOf = ({ endOffset, replacement, startOffset }: SyntaxEdit): number =>
-  replacement.length - (endOffset - startOffset);
+/** How far the repaired text is ahead of the input in front of each edit, and at the end. */
+const findShifts = (edits: readonly SyntaxEdit[]): Int32Array => {
+  const shifts = new Int32Array(edits.length + 1);
+  let shift = 0;
+  edits.forEach(({ endOffset, replacement, startOffset }, index) => {
+    shift += replacement.length - (endOffset - startOffset);
+    shifts[index + 1] = shift;
+  });
+  return shifts;
+};
+/** A page shows a hundred assumptions of one repair, which can have a million edits. */
+const knownShifts = new WeakMap<readonly SyntaxEdit[], Int32Array>();
 
-/**
- * The same for an assumption about the whole input. It can hold a million edits, and
- * only a few stand outside it, so it is cut out of the repaired text.
- */
-const wholeTextAfter = (
+/** With more edits than this, joining the text piece by piece makes the page wait. */
+const MANY_EDITS = 1_000;
+
+/** The range of the assumption with all its edits, which are in order. */
+export const textAfter = (
   input: string,
   { edits, repairedText }: Pick<RepairCandidate, "edits" | "repairedText">,
   assumption: RepairAssumption,
 ): string => {
   const { endOffset, startOffset } = assumption;
-  let start = startOffset;
-  for (const edit of edits) {
-    if (edit.startOffset >= startOffset) break;
-    start += growthOf(edit);
-  }
-  let end = repairedText.length - (input.length - endOffset);
-  for (let index = edits.length - 1; index >= 0; index -= 1) {
-    const edit = edits[index];
-    if (edit === undefined || edit.startOffset < endOffset) break;
-    if (isEditOf(assumption, edit)) break;
-    end -= growthOf(edit);
-  }
-  return repairedText.slice(start, end);
-};
-
-/** The range of the assumption with all its edits, which are in order. */
-export const textAfter = (
-  input: string,
-  candidate: Pick<RepairCandidate, "edits" | "repairedText">,
-  assumption: RepairAssumption,
-): string => {
-  const { endOffset, kind, startOffset } = assumption;
-  if (kind === "documents-to-array" || kind === "missing-outer-braces") {
-    return wholeTextAfter(input, candidate, assumption);
-  }
-  const { edits } = candidate;
-  let after = "";
-  let at = startOffset;
-  for (let index = findEdit(edits, startOffset); ; index += 1) {
-    const edit = edits[index];
-    if (edit === undefined || edit.startOffset > endOffset) break;
-    if (edit.endOffset > endOffset) break;
+  const isInside = (edit: SyntaxEdit | undefined): boolean => {
+    if (edit === undefined || edit.endOffset > endOffset) return false;
     // At the edges, as with a missing comma, another change may stand.
     const isAtEdge =
       edit.type === "insert" &&
       (edit.startOffset === startOffset || edit.startOffset === endOffset);
-    if (isAtEdge && !isEditOf(assumption, edit)) continue;
+    return !isAtEdge || isEditOf(assumption, edit);
+  };
+  let first = findEdit(edits, startOffset);
+  let behind = findEdit(edits, endOffset + 1);
+  while (first < behind && !isInside(edits[first])) first += 1;
+  while (behind > first && !isInside(edits[behind - 1])) behind -= 1;
+
+  if (behind - first > MANY_EDITS) {
+    const shifts = knownShifts.get(edits) ?? findShifts(edits);
+    knownShifts.set(edits, shifts);
+    return repairedText.slice(
+      startOffset + (shifts[first] ?? 0),
+      endOffset + (shifts[behind] ?? 0),
+    );
+  }
+
+  let after = "";
+  let at = startOffset;
+  for (const edit of edits.slice(first, behind)) {
     after += input.slice(at, edit.startOffset) + edit.replacement;
     at = edit.endOffset;
   }

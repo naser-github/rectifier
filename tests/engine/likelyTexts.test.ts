@@ -316,8 +316,8 @@ describe("a meaning that cannot be offered", () => {
 
   it.each([
     // No text ends on its line here.
-    ['{"a: " 1}', "safe"],
-    ['{"a: " 1, "b":2}', "safe"],
+    ['{"a: b" 1}', "safe"],
+    ['{"a: b" 1, "b":2}', "safe"],
     ['{"a":"x, y\n","b":1}', "likely"],
     ['{"a":"x, y\n"\n}', "likely"],
     ['{"a":"Dear Bob,\n\nyour order, no. 5\n","b":"z"}', "likely"],
@@ -332,32 +332,24 @@ describe("more than one meaning", () => {
 
   it.each<[string, readonly Choice[]]>([
     [
-      '["a,\n" 2,\n3]',
+      '["a\n" 2,\n3]',
       [
-        ['["a,\\n", 2,\n3]', 'Read "a,\\n" as one text with its line breaks', 1],
+        ['["a\\n", 2,\n3]', 'Read "a\\n" as one text with its line breaks', 1],
         ['["a",\n" 2",\n3]', 'Read "a" as text that ends on its line', 2],
       ],
     ],
     [
-      '{"a: " 1,\n"b":2}',
+      '{"a\n" 1,\n"b":2}',
       [
-        [
-          '{"a: ": 1,\n"b":2}',
-          "Insert the missing colon between an object key and value.",
-          0,
-        ],
-        ['{"a": " 1",\n"b":2}', 'Read "a" as the property name', 2],
+        ['{"a\\n": 1,\n"b":2}', 'Read "a\\n" as one text with its line breaks', 1],
+        ['{"a":\n" 1",\n"b":2}', 'Read "a" as text that ends on its line', 2],
       ],
     ],
     [
-      '{"a: " True,\n"b":2}',
+      '{"a\n" True,\n"b":2}',
       [
-        [
-          '{"a: ": true,\n"b":2}',
-          'Read "a: ", with its colon, as the property name',
-          1,
-        ],
-        ['{"a": " True",\n"b":2}', 'Read "a" as the property name', 2],
+        ['{"a\\n": true,\n"b":2}', 'Read "a\\n" as one text with its line breaks', 2],
+        ['{"a":\n" True",\n"b":2}', 'Read "a" as text that ends on its line', 2],
       ],
     ],
   ])("gives choices for %j", (input, choices) => {
@@ -371,23 +363,28 @@ describe("more than one meaning", () => {
         assumptions.length,
       ]),
     ).toEqual(choices);
+    expect(analysis.manualGuidance).not.toMatch(/preserves the same data tokens/u);
     expect(validate(input).isEligible).toBe(true);
   });
 
   it("shortens a long text in the label", () => {
-    const analysis = analyzeJsonRepair(`{"${"😀".repeat(500)}: " 1,\n"b":2}`);
+    const analysis = analyzeJsonRepair(`{"${"😀".repeat(500)}\n" 1,\n"b":2}`);
 
     if (analysis.kind !== "ambiguous") throw new Error(analysis.kind);
     expect(analysis.choices[1]?.summary).toBe(
-      `Read "${"😀".repeat(40)}…" as the property name`,
+      `Read "${"😀".repeat(40)}…" as text that ends on its line`,
     );
   });
 
   it.each([
     // Eight meanings
-    '{"a: " 1,\n"b: " 2,\n"c: " 3,\n"d":4}',
+    '{"a\n" 1,\n"b\n" 2,\n"c\n" 3,\n"d":4}',
     // One of the two needs a closer beside a comment, so it cannot be offered.
-    '{"a: " /* c */ 1,\n"b":2',
+    '{"a\n" /* c */ 1,\n"b":2',
+    // What is missing may stand at the end of the first text.
+    '["a,\n" 2,\n3]',
+    '{"a: " 1,\n"b":2}',
+    '{"a: " True,\n"b":2}',
   ])("offers none when it cannot offer all: %j", (input) => {
     expect(analyzeJsonRepair(input).kind).toBe("manual");
     const { isEligible, states } = validate(input);

@@ -284,6 +284,7 @@ describe("the independence of the verifier", () => {
     expect([...filesUsedBy("verifyCandidate")].sort()).toEqual([
       "../../domain/repair",
       "./assumptionChecks",
+      "./edgeChecks",
       "./editChecks",
       "./fingerprint",
       "./outerAssumption",

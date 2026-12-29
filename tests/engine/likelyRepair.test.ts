@@ -128,11 +128,13 @@ describe("an input that a safe rule and a likely rule fit", () => {
     expect(readAs().kind).toBe("safe");
   });
 
-  it("gives choices when the meanings differ", () => {
-    // The name is "a: ", or it is "a" and " 1" is a text without its end.
+  it("gives no choices when the safe rule would add what the text may hold", () => {
+    // The name is "a: ", or it is "a" and " 1" is a text without its end. But the
+    // colon in the text is likely the missing one, and no choice says so.
     const text = '{"a: " 1,\n"b":2}';
     rules.find = () => [];
-    expect(analyzeJsonRepair(text).kind).toBe("safe");
+    expect(analyzeJsonRepair(text).kind).toBe("manual");
+    expect(isEnabled(text)).toBe(false);
 
     rules.find = () => [
       {
@@ -147,21 +149,8 @@ describe("an input that a safe rule and a likely rule fit", () => {
         label: 'Read " 1" as text',
       },
     ];
-    const analysis = analyzeJsonRepair(text);
-
-    if (analysis.kind !== "ambiguous") throw new Error(analysis.kind);
-    expect(
-      analysis.choices.map(({ assumptions, repairedText, summary, verification }) => [
-        repairedText,
-        assumptions.length,
-        verification.dataPreserved,
-        summary,
-      ]),
-    ).toEqual([
-      ['{"a: ": 1,\n"b":2}', 0, true, expect.stringMatching(/missing colon/u)],
-      ['{"a": " 1",\n"b":2}', 2, false, 'Read " 1" as text'],
-    ]);
-    expect(analysis.manualGuidance).not.toMatch(/preserves the same data tokens/u);
+    expect(analyzeJsonRepair(text).kind).toBe("manual");
+    expect(isEnabled(text)).toBe(false);
   });
 
   it("is not safe any more when another meaning fails its check", () => {

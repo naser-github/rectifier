@@ -73,6 +73,18 @@ export const HARD_SPACE = "\u00a0";
 const isSpace = (char: string): boolean =>
   char === " " || char === "\n" || char === "\r" || char === "\t";
 
+/** By its code, because this is asked for every character of 10 MB. */
+const isSpaceAt = (text: string, at: number): boolean => {
+  const code = text.charCodeAt(at);
+  return code === 32 || code === 10 || code === 13 || code === 9;
+};
+
+/** False at the end of the text, where the code is NaN. */
+const isDigitAt = (text: string, at: number): boolean => {
+  const code = text.charCodeAt(at);
+  return code >= 48 && code <= 57;
+};
+
 /** What may stand directly after a number or a word. The end of the text too. */
 export const isBoundary = (char: string): boolean =>
   char === "" ||
@@ -131,7 +143,7 @@ export const createSourceReader = (
 
   const skipDigits = (from: number): number => {
     let at = from;
-    while (text.charAt(at) >= "0" && text.charAt(at) <= "9") at += 1;
+    while (isDigitAt(text, at)) at += 1;
     return at;
   };
 
@@ -199,7 +211,7 @@ export const createSourceReader = (
   };
 
   return () => {
-    while (isSpace(text.charAt(position))) position += 1;
+    while (isSpaceAt(text, position)) position += 1;
     while (assumed?.assumption.startOffset === position) {
       const part = assumed;
       const { endOffset, startOffset } = part.assumption;
@@ -208,7 +220,7 @@ export const createSourceReader = (
       if (part.kind !== null) {
         return { assumed: part, endOffset, kind: part.kind, startOffset };
       }
-      while (isSpace(text.charAt(position))) position += 1;
+      while (isSpaceAt(text, position)) position += 1;
     }
     if (position >= text.length) return null;
 
@@ -216,6 +228,10 @@ export const createSourceReader = (
     const char = text.charAt(start);
 
     if (isStructureChar(char) || char === ";") return piece(char, start, start + 1);
+    if (char === "-" || isDigitAt(text, start)) {
+      const end = endOfNumber(start);
+      return piece("number", start, end, end ?? endOfBroken(start));
+    }
     if (char === "=") {
       return piece(char, start, start + (text.charAt(start + 1) === ">" ? 2 : 1));
     }
@@ -229,10 +245,6 @@ export const createSourceReader = (
     if (startsComment(text, start)) {
       return piece("comment", start, endOfComment(text, start));
     }
-    if (char === "-" || (char >= "0" && char <= "9")) {
-      return piece("number", start, endOfNumber(start), endOfBroken(start));
-    }
-
     // Each stands alone, whatever touches it.
     if (char === HARD_SPACE || (char === START_MARK && start === 0)) {
       return piece("broken", start, start + 1);
@@ -303,6 +315,8 @@ const isName = (source: string): boolean => {
   if (source.length <= LONGEST_VALUE_WORD) {
     if (VALUE_WORDS.includes(source.toLowerCase())) return false;
   }
+  // Nearly every name, and much faster than what follows.
+  if (/^[A-Za-z_$][\w$-]*$/u.test(source)) return true;
   if (!/^(?:\p{L}|[_$])/u.test(source)) return false;
   // `for` reads whole characters, also those of two places.
   for (const char of source) {

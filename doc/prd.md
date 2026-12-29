@@ -520,13 +520,30 @@ when that is true.
 
 Examples:
 
-- `{"a: " 1,<line break>"b":2}`: the property name can be `a: ` or `a`.
-- `["a,<line break>" 2,<line break>3]`: the list can start with one text that
+- `[[1,2]`: the missing bracket can stand after `1` or after `2`.
+- `["a<line break>" 2,<line break>3]`: the list can start with one text that
   holds a line break, or with two texts that lost their quotes.
 
 Rectifier must not show a choice if that choice requires invented data or an
 assumption that it does not name. When a possible meaning cannot be shown, or there
 are more than four, Rectifier shows no choice and asks for a manual fix.
+
+A comma, colon, bracket, or brace that seems to be missing may have been typed just
+inside the quotes, as in `{"age:" 30}`. A repair would keep the property name `age:`,
+although `age` is more likely. So the whole input is manual, with no choice, when one of
+its repairs would add such a character beside a text that has the same one at that edge:
+
+- At its end, when the text stands in front of that place: `["red," "green"]`,
+  `{"city": "Dhaka}"`. At its start, when the text stands behind it: `{"a":1 ",b":2}`.
+- Spaces at the edge do not count: `{"age: " 30}`. An escape such as `\u003a` and
+  another form such as the full-width `：` are the same character.
+- Only closers of the same kind may stand between: in `{"a":{"b":"c}"}` the brace in the
+  text may belong to the inner object.
+- All characters that one place lacks count: `{"a":[{"b":"[x]"` lacks `}]}` there.
+
+When only one place lacks the character, the error list says that it may stand inside the
+quotes. The same characters elsewhere change nothing: `{"time": "10:30" "b":1}` has a
+safe repair, and so has `["a:" "b"]`, which lacks a comma and not a colon.
 
 ### 8.4 Unsupported Repair
 
@@ -681,6 +698,7 @@ intended meaning is unclear:
 | Several documents with commas between     | `{"a":1},<line break>{"a":2}`     |
 | Properties that may be of two objects     | `"id":1,"x":2,"id":3`             |
 | Properties with only one outer brace      | `"a":1}`                          |
+| A missing character at the edge of a text | `{"age:" 30}`, `["a","b]"`        |
 
 #### Examples
 

@@ -9,6 +9,7 @@ import type {
 import type { ShownText } from "./choiceLabels";
 import { labelChoices } from "./choiceLabels";
 import type { Fix, ScanRuleId } from "./grammar";
+import { isValueStart } from "./grammar";
 import type { Lexeme, LexemeList } from "./lexemes";
 import { toJsonNumber } from "./looseForms";
 import type { PlainStop } from "./meanings";
@@ -21,9 +22,10 @@ import {
   scanPlain,
 } from "./meanings";
 import type { UnclearTexts } from "./scan";
-import { readLexemes } from "./scan";
+import { isPlainLexeme, readLexemes } from "./scan";
+import { endsInTextBefore, firstInText, lastInText } from "./textEdges";
 import { readText } from "./textChanges";
-import type { RepairToken } from "./tokenizer";
+import type { RepairTokens } from "./tokenizer";
 import { iterateRepairTokens } from "./tokenizer";
 
 /** They do not depend on the structure around them. */
@@ -99,7 +101,7 @@ const RULE_SUMMARIES = {
 
 export const createSyntaxRepairCandidates = (
   input: string,
-  tokens: Iterable<RepairToken> = iterateRepairTokens(input),
+  tokens: RepairTokens = iterateRepairTokens(input),
 ): readonly SyntaxRepairCandidate[] => {
   const search = searchSyntaxRepairs(input, tokens);
   return search.kind === "found" ? search.candidates : [];
@@ -107,7 +109,7 @@ export const createSyntaxRepairCandidates = (
 
 export const searchSyntaxRepairs = (
   input: string,
-  tokens: Iterable<RepairToken> = iterateRepairTokens(input),
+  tokens: RepairTokens = iterateRepairTokens(input),
   /** Only for labels, when the user does not see this input itself. */
   shown: ShownText = { input, offsetOf: (offset) => offset },
   unclearTexts?: UnclearTexts,
@@ -116,13 +118,13 @@ export const searchSyntaxRepairs = (
   if (lexemes === null) return { kind: "none" };
 
   if (isUnstructuredPair(lexemes)) {
-    if (hasUnclearText(lexemes, 2)) return { kind: "none" };
+    if (isPairInDoubt(input, lexemes)) return { kind: "none" };
     return found(pairCandidates(lexemes, localRepairs(input, lexemes)));
   }
 
   const plain = scanPlain(input, lexemes);
   if (!plain.isFollowed) {
-    return isAdjacentLastValue(lexemes, plain)
+    return isAdjacentLastValue(lexemes, plain) && !isAdjacentInDoubt(input, lexemes)
       ? found(adjacentValueCandidates(lexemes, localRepairs(input, lexemes)))
       : { kind: "none" };
   }
@@ -191,7 +193,12 @@ const localRepairs = (input: string, lexemes: LexemeList): LocalRepairs => {
     });
   };
 
-  for (let index = 0; index < lexemes.length; index += 1) {
+  for (
+    let index = lexemes.nextTextOrProblem(0);
+    index < lexemes.length;
+    index = lexemes.nextTextOrProblem(index + 1)
+  ) {
+    if (isPlainLexeme(input, lexemes, index)) continue;
     const lexeme = lexemes.get(index);
     const rule = lexeme === undefined ? null : localRule(input, lexeme);
     if (lexeme === undefined || rule === null) continue;
@@ -247,14 +254,16 @@ export const outlineRepair = (
   const lexemes = readLexemes(input, iterateRepairTokens(input), false, unclearTexts);
   if (lexemes === null) return null;
   if (isUnstructuredPair(lexemes)) {
-    return hasUnclearText(lexemes, 2)
+    return isPairInDoubt(input, lexemes)
       ? { kind: "in-doubt" }
       : { addsClosers: true, kind: "repairable", ruleId: "missing-colon" };
   }
 
   const scan = scanPlain(input, lexemes);
   if (!scan.isFollowed) {
-    const ruleId = isAdjacentLastValue(lexemes, scan)
+    const isAdjacent = isAdjacentLastValue(lexemes, scan);
+    if (isAdjacent && isAdjacentInDoubt(input, lexemes)) return { kind: "in-doubt" };
+    const ruleId = isAdjacent
       ? "missing-comma"
       : isLoneName(lexemes, scan)
         ? "single-quote-delimiters"
@@ -262,10 +271,12 @@ export const outlineRepair = (
     if (ruleId !== null) return { addsClosers: true, kind: "repairable", ruleId };
     return canBeGuessed(input, lexemes) ? { kind: "in-doubt" } : null;
   }
-  // A list may have ended behind an unclear text, which only the branches show.
+  // A list may have ended behind an unclear text, or its closer may stand in a text,
+  // which only the branches show.
   if (
-    unclearTexts !== undefined &&
-    unclearTexts.length > 0 &&
+    !isClosed(scan.state) &&
+    ((unclearTexts !== undefined && unclearTexts.length > 0) ||
+      mayBeInTextOfBranch(input, lexemes)) &&
     hasDoubtfulMeaning(input, lexemes, scan.state)
   ) {
     return { kind: "in-doubt" };
@@ -285,10 +296,15 @@ const firstRule = (
 ): SyntaxRepairRuleId | null => {
   const [outerPart] = lexemes.outerParts;
   if (outerPart !== undefined) return outerPart.kind;
-  for (let index = 0; index < lexemes.length; index += 1) {
+  for (
+    let index = lexemes.nextTextOrProblem(0);
+    index < lexemes.length;
+    index = lexemes.nextTextOrProblem(index + 1)
+  ) {
+    if (fix && fix.startOffset <= lexemes.startAt(index)) break;
+    if (isPlainLexeme(input, lexemes, index)) continue;
     const lexeme = lexemes.get(index);
-    if (lexeme === undefined || (fix && fix.startOffset <= lexeme.startOffset)) break;
-    const rule = localRule(input, lexeme);
+    const rule = lexeme === undefined ? null : localRule(input, lexeme);
     if (rule !== null) return rule;
   }
   return fix?.ruleId ?? null;
@@ -368,6 +384,86 @@ const pairCandidates = (
       "missing-comma",
     ),
   ];
+};
+
+interface Insertion {
+  /** Every character that a choice writes there. */
+  readonly written: string;
+  /** In front of this value, or behind it. */
+  readonly before?: Lexeme;
+  readonly behind?: Lexeme;
+}
+
+/** Whether a choice would write what a text beside it may hold already. */
+const isInTextBeside = (input: string, insertions: readonly Insertion[]): boolean =>
+  insertions.some(({ before, behind, written }) =>
+    Array.from(written).some(
+      (char) =>
+        (before?.isString === true &&
+          firstInText(input, before.startOffset) === char) ||
+        (behind !== undefined && endsInTextBefore(input, behind.endOffset, char)),
+    ),
+  );
+
+/** Of the two choices of a pair: which characters they need where. */
+const isPairInDoubt = (input: string, lexemes: LexemeList): boolean => {
+  const [first, second] = lastLexemes(lexemes, 2) as [Lexeme, Lexeme];
+  return (
+    hasUnclearText(lexemes, 2) ||
+    isInTextBeside(input, [
+      { before: first, written: "{[" },
+      { before: second, behind: first, written: ":," },
+      { behind: second, written: "}]" },
+    ])
+  );
+};
+
+/** The same for the two choices of `adjacentValueCandidates`. */
+const isAdjacentInDoubt = (input: string, lexemes: LexemeList): boolean => {
+  const [, first, second] = lastLexemes(lexemes, 4) as [Lexeme, Lexeme, Lexeme, Lexeme];
+  return isInTextBeside(input, [
+    { before: first, written: "[" },
+    { before: second, behind: first, written: "}," },
+    { behind: second, written: "]" },
+  ]);
+};
+
+/** The edges that matter here: a repair adds an opener only around whole values. */
+const isMissable = (char: string): boolean => char !== "" && ",:}]".includes(char);
+
+/**
+ * Whether a repair that puts a missing closer in another place could add something
+ * beside a text that has it at its edge. Following all places takes long, so it is only
+ * done for an input with such a text.
+ */
+const mayBeInTextOfBranch = (input: string, lexemes: LexemeList): boolean => {
+  let isBeforeCloser = false;
+  let hasTwoTogether = false;
+  for (
+    let index = lexemes.nextTextOrProblem(0);
+    index < lexemes.length;
+    index = lexemes.nextTextOrProblem(index + 1)
+  ) {
+    if (!lexemes.isStringAt(index)) continue;
+    const before = lexemes.kindAt(index - 1);
+    const isBehindValue = before === "value" || before === "}" || before === "]";
+    if (isBehindValue && isMissable(firstInText(input, lexemes.startAt(index)))) {
+      return true;
+    }
+    let next = lexemes.kindAt(index + 1);
+    if (isValueStart(next)) hasTwoTogether = true;
+
+    const last = lastInText(input, lexemes.endAt(index));
+    if (!isMissable(last)) continue;
+    if (isValueStart(next)) return true;
+    if (last !== "}" && last !== "]") continue;
+    // It may also stand behind other closers of its kind, or in front of a separator.
+    for (let at = index + 1; next === last; next = lexemes.kindAt(at)) at += 1;
+    if (next === "," || next === ";" || isValueStart(next)) return true;
+    // Only a name without its colon can stand in a list and in an object.
+    if (next !== ":" && next !== "=") isBeforeCloser = true;
+  }
+  return isBeforeCloser && hasTwoTogether;
 };
 
 /** Among the last ones. Two values without a structure prove nothing about it. */

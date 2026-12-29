@@ -23,6 +23,20 @@ describe("textAfter", () => {
       ),
     ).toEqual(expected);
   });
+
+  it.each([10, 5_000])("shows a text with %i line breaks in it", (count) => {
+    // A comma is missing on both sides of it, which is not part of the assumption.
+    const input = `[None "${"a\n".repeat(count)}" 1 "b\n"]`;
+    const analysis = analyzeJsonRepair(input);
+
+    if (analysis.kind !== "likely") throw new Error(analysis.kind);
+    const { candidate } = analysis;
+    expect(
+      candidate.assumptions.map((assumption) =>
+        textAfter(input, candidate, assumption),
+      ),
+    ).toEqual(["null", `"${"a\\n".repeat(count)}"`, '"b\\n"']);
+  });
 });
 
 describe("showHidden", () => {

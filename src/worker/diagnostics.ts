@@ -88,15 +88,30 @@ const ERROR_TEXTS: Readonly<Record<ManualProblem | RepairableProblem, ErrorText>
     "This character is not valid here.",
     "Lines with ``` mark code in Markdown. They are not part of the JSON.",
   ),
+  "closer-in-text": text(
+    "missing-closing-delimiter",
+    "A closing bracket or brace may stand inside the quotes here.",
+    "One is missing, and the text in front of this place or behind it has one at its edge.",
+  ),
   "colon-expected": text(
     "missing-colon",
     colonMessage,
     "Each property is a name in quotes, a colon and a value.",
   ),
+  "colon-in-text": text(
+    "missing-colon",
+    "A colon may stand inside the quotes here.",
+    "It is missing, and the text in front of this place or behind it has one at its edge.",
+  ),
   "comma-expected": text(
     "missing-comma",
     "Expected a comma or a closing delimiter.",
     "After a value comes a comma, or the } or ] that matches the opening one.",
+  ),
+  "comma-in-text": text(
+    "missing-comma",
+    "A comma may stand inside the quotes here.",
+    "It is missing, and the text in front of this place or behind it has one at its edge.",
   ),
   comment: text(
     "invalid-comment",
@@ -377,6 +392,8 @@ export interface SourceCheck {
   readonly hasUncertainErrors: boolean;
 }
 
+const NO_ERRORS: SourceCheck = { diagnostics: [], hasUncertainErrors: false };
+
 const toSourceCheck = (
   errors: readonly LocatedError[],
   toListed: (error: LocatedError) => Diagnostic,
@@ -443,9 +460,11 @@ export const checkSource = (
   /** Of the same source, when others need it as well. */
   outlook: RepairOutlook = createRepairOutlook(source),
 ): SourceCheck => {
-  // Before the reader, which builds the whole tree up to the first error.
+  // The reader below keeps every value, so it takes far longer than the browser.
+  if (isStrictJson(source)) return NO_ERRORS;
+
   const breach = outlook.breach();
-  if (breach !== null && !isStrictJson(source)) {
+  if (breach !== null) {
     // A missing quote can turn the rest of the input into a million errors.
     const errors = locateErrorsOverLimit(source, outlook);
     return errors === null
@@ -453,27 +472,20 @@ export const checkSource = (
       : listErrors(source, errors);
   }
 
+  const errors = locateJsonErrors(source, outlook);
+  if (errors.some((error) => error.isCertain)) return listErrors(source, errors);
+
+  // The reader is the authority on validity: never report a refused text as valid.
   const read = readJson(source);
-
-  if (read.ok) {
-    return { diagnostics: [], hasUncertainErrors: false };
-  }
-
-  let errors = locateJsonErrors(source, outlook);
-  // The reader is the authority on validity: never report a refused text as
-  // valid.
-  if (!errors.some((error) => error.isCertain)) {
-    errors = [
-      {
-        isCertain: true,
-        isRepairable: false,
-        offset: read.offset,
-        problem: READ_FAILURE_PROBLEMS[read.failure],
-      },
-    ];
-  }
-
-  return listErrors(source, errors);
+  if (read.ok) return NO_ERRORS;
+  return listErrors(source, [
+    {
+      isCertain: true,
+      isRepairable: false,
+      offset: read.offset,
+      problem: READ_FAILURE_PROBLEMS[read.failure],
+    },
+  ]);
 };
 
 const listErrors = (source: string, errors: readonly LocatedError[]): SourceCheck => {

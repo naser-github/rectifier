@@ -48,7 +48,7 @@ const MAX_BRANCH_STEPS = 20_000_000;
 
 /** The pass without branches. It is enough to know whether a repair may exist. */
 export const scanPlain = (input: string, lexemes: LexemeList): PlainScan => {
-  const { finish, start, step } = createGrammar(input, lexemes);
+  const { finish, skipItems, start, step } = createGrammar(input, lexemes);
   let state = start;
   const stopAt = (stoppedAt: number): PlainStop => ({
     expect: state.expect,
@@ -58,6 +58,8 @@ export const scanPlain = (input: string, lexemes: LexemeList): PlainScan => {
   });
 
   for (let index = 0; index < lexemes.length; index += 1) {
+    index = skipItems(state, index);
+    if (index === lexemes.length) break;
     const next = step(state, index);
     if (next?.doubt !== null) return stopAt(index);
     state = next;
@@ -102,7 +104,7 @@ export const findMeanings = (
   if (isClosed(plain)) return toMeanings([plain]);
 
   const grammar = createGrammar(input, lexemes);
-  const states = followAll(grammar, lexemes);
+  const states = followAll(grammar, lexemes, grammar.start);
   return states === "too-many"
     ? { kind: "too-many" }
     : toMeanings(states.map(grammar.finish));
@@ -121,7 +123,8 @@ export const hasDoubtfulMeaning = (
   if (isClosed(plain)) return false;
 
   const grammar = createGrammar(input, lexemes);
-  const states = followAll(grammar, lexemes);
+  // Without its fixes, a second way to the same place is dropped at once.
+  const states = followAll(grammar, lexemes, { ...grammar.start, paths: "many" });
   return (
     states === "too-many" ||
     states.some((state) => grammar.finish(state).doubt !== null)
@@ -169,7 +172,7 @@ const findTurn = (lexemes: LexemeList, index: number): Turn | null => {
       // The name of a property without its colon.
       (kind !== ";" &&
         isValueStart(lexemes.kindAt(next + 1)) &&
-        lexemes.get(next)?.isString === true),
+        lexemes.isStringAt(next)),
     hasExtraCommas: next > index + 1,
     separator: kind === ";" ? "semicolon" : "comma",
   };
@@ -183,13 +186,20 @@ const findOuter = (stack: Stack, { fitsList, fitsObject }: Turn): Stack | null =
 
 /** All states at the end of the input, each with the ways that lead to it. */
 const followAll = (
-  { canCloseTo, closeTo, inDoubt, start, step }: Grammar,
+  { canCloseTo, closeTo, inDoubt, isCloserInText, skipItems, step }: Grammar,
   lexemes: LexemeList,
+  start: State,
 ): readonly State[] | "too-many" => {
   let states: readonly State[] = [start];
   let branchSteps = 0;
 
   for (let index = 0; index < lexemes.length && states.length > 0; index += 1) {
+    const [only] = states;
+    // Deeper, a closer may be missing in front of every item.
+    if (states.length === 1 && only !== undefined && only.stack.depth < 2) {
+      index = skipItems(only, index);
+      if (index === lexemes.length) break;
+    }
     if (states.length > 1) branchSteps += states.length;
     if (branchSteps > MAX_BRANCH_STEPS) return "too-many";
 
@@ -221,7 +231,10 @@ const followAll = (
         outer !== null && outer.depth > 0 && canCloseTo(state, outer);
         outer = findOuter(outer, turn)
       ) {
-        const isDoubtful = state.doubt !== null || turn.hasExtraCommas;
+        const isDoubtful =
+          state.doubt !== null ||
+          turn.hasExtraCommas ||
+          isCloserInText(state.stack, outer, index);
         // That state goes on to all containers further out.
         if (isKnown(states, outer, turn.separator, isDoubtful)) break;
         const closed = closeTo(state, outer, index);

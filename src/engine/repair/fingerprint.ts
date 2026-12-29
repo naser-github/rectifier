@@ -29,6 +29,25 @@ export const isSameData = (
   second: DataFingerprintToken,
 ): boolean => first.kind === second.kind && first.source === second.source;
 
+/** `isSameData` for two pieces, without a copy of what they hold. */
+export const isSamePiece = (
+  firstText: string,
+  first: SourcePiece,
+  secondText: string,
+  second: SourcePiece,
+): boolean => {
+  const length = first.endOffset - first.startOffset;
+  /** The quotes around a text are not part of it. */
+  const edge = first.kind === "string" ? 1 : 0;
+  if (first.kind !== second.kind) return false;
+  if (second.endOffset - second.startOffset !== length) return false;
+  for (let index = edge; index < length - edge; index += 1) {
+    const code = firstText.charCodeAt(first.startOffset + index);
+    if (code !== secondText.charCodeAt(second.startOffset + index)) return false;
+  }
+  return true;
+};
+
 const END = -1;
 const INVALID = -2;
 const ESCAPED: ReadonlyMap<string, string> = new Map([
@@ -106,10 +125,7 @@ export const isSameDocument = (firstText: string, secondText: string): boolean =
     const isSame =
       first.kind === "string"
         ? isSameText(firstText, first, secondText, second)
-        : isSameData(
-            fingerprintPiece(firstText, first),
-            fingerprintPiece(secondText, second),
-          );
+        : isSamePiece(firstText, first, secondText, second);
     if (!isSame) return false;
   }
 };

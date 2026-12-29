@@ -40,8 +40,18 @@ export const PANE_LIMITS: DiffLimits = { lines: 3, context: 200, pane: 20_000 };
 const GAP_COST = 50;
 const LABEL_COST = 13;
 
-export const sortEdits = (edits: readonly SyntaxEdit[]): SyntaxEdit[] =>
-  [...edits].sort((first, second) => first.startOffset - second.startOffset);
+/** A repair gives its edits in order already, and there can be a million. */
+export const sortEdits = (edits: readonly SyntaxEdit[]): readonly SyntaxEdit[] => {
+  let end = 0;
+  const isSorted = edits.every(({ startOffset }) => {
+    const isBehind = startOffset >= end;
+    end = startOffset;
+    return isBehind;
+  });
+  return isSorted
+    ? edits
+    : [...edits].sort((first, second) => first.startOffset - second.startOffset);
+};
 
 const isLowSurrogate = (text: string, index: number): boolean => {
   const code = text.charCodeAt(index);
