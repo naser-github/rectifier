@@ -45,6 +45,7 @@ export type RepairableProblem =
   | "number-form"
   /** Curly quotes or backticks around a text that a repair takes. */
   | "other-quote"
+  | "plain-property-word"
   | "python-word"
   | "single-quotes"
   | "trailing-comma"
@@ -124,6 +125,19 @@ export const locateJsonErrors = (
   outlook: RepairOutlook = createRepairOutlook(input),
 ): readonly LocatedError[] => {
   const verdict = outlook.verdict();
+  if (verdict.kind === "plain-property-words") {
+    return verdict.words.map(
+      ({ endOffset, startOffset }): LocatedError => ({
+        isCertain: true,
+        isLikely: true,
+        isRepairable: true,
+        offset: startOffset,
+        problem: "plain-property-word",
+        shownEnd: endOffset,
+        shownStart: startOffset,
+      }),
+    );
+  }
   if (verdict.kind === "likely" && readsTextAnew(verdict.assumed)) {
     return listAssumedErrors(input, verdict.assumed);
   }

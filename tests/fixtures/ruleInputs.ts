@@ -98,7 +98,25 @@ const SLOW_INPUTS = {
   },
 } satisfies Readonly<Record<string, RuleInput>>;
 
+export const PLAIN_WORD_SPEED_INPUTS = {
+  "one plain property word near the end": {
+    create: (size: number) => {
+      const entry = '{"id":1,"ready":true},\n';
+      const end = '{"name":John}]';
+      return (
+        "[" + entry.repeat(Math.floor((size - end.length - 1) / entry.length)) + end
+      );
+    },
+    outcome: "likely",
+  },
+  "many plain property words": {
+    create: list('{"name":John},\n'),
+    outcome: "likely",
+  },
+} satisfies Readonly<Record<string, RuleInput>>;
+
 export const SPEED_INPUTS: Readonly<Record<string, RuleInput>> = {
   ...RULE_INPUTS,
   ...SLOW_INPUTS,
+  ...PLAIN_WORD_SPEED_INPUTS,
 };

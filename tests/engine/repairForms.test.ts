@@ -164,7 +164,7 @@ describe("what stays manual", () => {
     '{name": 1}',
     "{a“b”:1}",
     // Not in the place of a name
-    '{"a":John}',
+    '{"a":John Smith}',
     '{"u":http://x}',
     '{"a":b:1}',
     '{"a" b:1}',

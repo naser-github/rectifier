@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 
 import type { RepairAnalysisResult } from "../src/domain/repair";
 import type { WorkerRequest } from "../src/domain/workerProtocol";
@@ -157,12 +157,67 @@ const showFirst = async (page: Page, box = 0): Promise<void> => {
   ).toBeInViewport({ ratio: 1 });
 };
 
+const expectNoDialogHorizontalOverflow = async (dialog: Locator): Promise<void> => {
+  expect(
+    await dialog.evaluate(
+      (element) =>
+        [element, ...element.querySelectorAll("*")].filter(
+          (inner) =>
+            inner.scrollWidth > inner.clientWidth + 1 &&
+            ["auto", "scroll", "hidden"].includes(getComputedStyle(inner).overflowX) &&
+            !inner.classList.contains("sr-only"),
+        ).length,
+    ),
+  ).toBe(0);
+};
+
 for (const [width, height] of [
   [1440, 800],
   [320, 640],
 ] as const) {
   test.describe(`likely repair at ${String(width)} px`, () => {
     test.use({ viewport: { height, width } });
+
+    test("shows a plain word assumption and accepts it by keyboard", async ({
+      page,
+    }) => {
+      const input = '{"name":John}';
+      await uploadAndRepair(page, input);
+
+      const dialog = page.getByRole("dialog", { name: "Review likely repair" });
+      const assumption = dialog.getByRole("button", { name: /This word is text/ });
+      await expect(assumption).toContainText("Before: John");
+      await expect(assumption).toContainText('After: "John"');
+      await expect(dialog.getByRole("heading")).toBeFocused();
+      await page.keyboard.press("Tab");
+      await expect(dialog.getByRole("button", { name: "Close" })).toBeFocused();
+      await page.keyboard.press("Tab");
+      await expect(assumption).toBeFocused();
+      await page.keyboard.press("Enter");
+      await expect(assumption).toHaveAttribute("aria-current", "true");
+      const original = dialog.getByRole("group", { name: "Original input" });
+      await expect(original.locator("[data-focused]")).toBeInViewport({ ratio: 1 });
+      await expectNoDialogHorizontalOverflow(dialog);
+
+      for (const control of [
+        original,
+        dialog.getByRole("group", { name: "Proposed result" }),
+        dialog.getByRole("button", { name: "Reject" }),
+        dialog.getByRole("button", { name: "Accept likely repair" }),
+      ]) {
+        await page.keyboard.press("Tab");
+        await expect(control).toBeFocused();
+      }
+      await page.keyboard.press("Enter");
+      await expect(dialog).toBeHidden();
+      await expect(page.getByRole("region", { name: "Result view" })).toContainText(
+        '{"name":"John"}',
+      );
+      if (width === 320) await page.getByRole("tab", { name: "Input" }).click();
+      await expect(
+        page.getByRole("region", { name: "Input JSON editor" }),
+      ).toContainText(input);
+    });
 
     test("names every assumption, and Accept applies it", async ({ page }) => {
       await openRepair(page, INPUT, FEW);
@@ -172,19 +227,7 @@ for (const [width, height] of [
         dialog.getByText("Rectifier had to assume something."),
       ).toBeVisible();
       await expect(dialog.getByRole("button", { name: /^Assumption/u })).toHaveCount(3);
-      expect(
-        await dialog.evaluate(
-          (element) =>
-            [element, ...element.querySelectorAll("*")].filter(
-              (inner) =>
-                inner.scrollWidth > inner.clientWidth + 1 &&
-                ["auto", "scroll", "hidden"].includes(
-                  getComputedStyle(inner).overflowX,
-                ) &&
-                !inner.classList.contains("sr-only"),
-            ).length,
-        ),
-      ).toBe(0);
+      await expectNoDialogHorizontalOverflow(dialog);
       await expect(
         dialog.getByRole("button", { name: "Accept likely repair" }),
       ).toBeInViewport({ ratio: 1 });

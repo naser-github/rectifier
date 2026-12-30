@@ -1,7 +1,8 @@
 import type { RepairAnalysisResult, RepairEligibility } from "../../domain/repair";
 import { isStrictJson } from "../json/strictJson";
 import { generateVerifiedRepairCandidates } from "./candidates";
-import { findRepairLimitBreach } from "./limits";
+import { findRepairLimitBreach, MAX_REPAIR_CHANGES } from "./limits";
+import { findPlainPropertyWords } from "./plainPropertyWords";
 import type { RepairOutlook } from "./repairOutlook";
 import { createRepairOutlook } from "./repairOutlook";
 import { canReadAsItIs } from "./rules";
@@ -38,13 +39,19 @@ export const analyzeJsonRepair = (input: string): RepairAnalysisResult => {
     };
   }
 
+  const words = findPlainPropertyWords(input, MAX_REPAIR_CHANGES);
+  if (words?.kind === "over-limit") return OVER_LIMIT;
+
   // One text without its closing quote turns all that follows inside out, and then the
   // input seems to have a million errors. A likely repair may still take it, and that
   // search has its own limit. When the input can be read as it is, the errors are real.
-  const isOverLimit = findRepairLimitBreach(input) !== null;
+  const isOverLimit = words === null && findRepairLimitBreach(input) !== null;
   if (isOverLimit && canReadAsItIs(input)) return OVER_LIMIT;
 
-  const { candidates, meanings } = generateVerifiedRepairCandidates(input);
+  const { candidates, meanings } = generateVerifiedRepairCandidates(
+    input,
+    words?.words,
+  );
   const [first] = candidates;
 
   if (meanings === 1 && first !== undefined) {

@@ -145,8 +145,10 @@ export const brokenJsonCases: readonly BrokenJsonCase[] = [
     id: 17,
     name: "unquoted value",
     input: '{"a":John}',
-    enabled: false,
-    outcome: "manual",
+    enabled: true,
+    outcome: "likely",
+    repaired: '{"a":"John"}',
+    assumptions: ["John"],
   },
   {
     id: 18,

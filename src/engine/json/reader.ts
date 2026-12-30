@@ -53,7 +53,7 @@ const skipWhitespace = (text: string, offset: number): number => {
 };
 
 /** Returns the offset after the closing quote, or null for an invalid string. */
-const scanString = (text: string, start: number): number | null => {
+export const scanString = (text: string, start: number): number | null => {
   if (text[start] !== '"') {
     return null;
   }

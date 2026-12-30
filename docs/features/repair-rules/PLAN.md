@@ -43,7 +43,7 @@ test.
 - R6 **Always manual:** `undefined`, `NaN`, `TRUE`, `...`, `{"a":John}`, `[1,,2]`, unknown escapes such as
   `\q`, quotes inside text (`"say "hi" now"`), a missing opening quote, `cb({...})`, `const x = {...}`,
   `ObjectId("...")`, `"x" + "y"`, and one closer too many or of the wrong kind (`{"a":1}}`, `[1,2}`).
-  The `{"a":John}` part of R6 is replaced by the planned plain-word property value rule in `docs/features/repair-likely-2/PLAN.md`.
+  The `{"a":John}` part of R6 is replaced by the plain-word property value rule in `docs/features/repair-likely-2/PLAN.md`.
 - R7 **Reports.** This work gets its own exception to `AGENTS.md` 1, 2.1 and 14 and to `doc/agent-workflow.md` on
   reporting: one execution report per phase, with one row per agent run (role, model, reasoning, result, usage
   or `Unavailable`). No task reports, epic reports, token estimates or price calculation. Step 0 writes the
@@ -232,7 +232,7 @@ test.
 - Accept:
   - Safe: `{a:1}`, `{name:"John",age:3}`, `[.5,-.5,+1]`, a byte order mark, a non-breaking space, a fence,
     `{"a":1};`.
-  - Manual: `{"a":John}`, `{1:2}`, `{null:1}`, `{True:1}`, `{a b:1}`, `{"u":http://x}`, `[5.]`, `[01]`, `[+-1]`, `[1 +2]`, `["x" +1]`,
+  - Manual: `{"a":John}` (replaced, see R6), `{1:2}`, `{null:1}`, `{True:1}`, `{a b:1}`, `{"u":http://x}`, `[5.]`, `[01]`, `[+-1]`, `[1 +2]`, `["x" +1]`,
     `[1 .5]`, `[1<nbsp>234]`, `[1,<nbsp>]`.
   - `[+0.10000000000000000001]` keeps every digit.
   - The 60-case table shows 24 safe and 36 manual.

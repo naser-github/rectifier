@@ -290,6 +290,7 @@ describe("the independence of the verifier", () => {
       "./outerAssumption",
       "./sourceReader",
       "./structureChanges",
+      "./verifyPlainPropertyWords",
     ]);
   });
 });

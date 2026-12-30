@@ -3,6 +3,7 @@
  * verifier, so it reads the original with nothing that the search uses.
  *
  * The two assumptions about the whole input are checked in `outerAssumption.ts`.
+ * Plain property words have a separate document check in `verifyPlainPropertyWords.ts`.
  *
  * To add an assumption: add its kind to `RepairAssumptionKind`, its check here, its
  * search to `likelyReadings.ts`, and its forged repairs to
@@ -136,4 +137,45 @@ export const ASSUMPTION_CHECKS: Readonly<
         return null;
     }
   },
+};
+
+const RESERVED_WORD =
+  /^(?:true|false|null|none|nil|undefined|nan|inf|infinity){1,2}$/iu;
+const WORD_BEFORE_SEPARATOR = /[ \t\n\r]*[,}]/uy;
+
+const isLiteralTypo = (word: string, literal: string): boolean => {
+  const difference = word.length - literal.length;
+  if (Math.abs(difference) > 1) return false;
+
+  let at = 0;
+  while (at < word.length && word[at] === literal[at]) at += 1;
+  if (difference === 1) return word.slice(at + 1) === literal.slice(at);
+  if (difference === -1) return word.slice(at) === literal.slice(at + 1);
+  return (
+    word.slice(at + 1) === literal.slice(at + 1) ||
+    (word[at] === literal[at + 1] &&
+      word[at + 1] === literal[at] &&
+      word.slice(at + 2) === literal.slice(at + 2))
+  );
+};
+
+/** The word and its right boundary. The verifier checks the property context. */
+export const checkPlainPropertyWord: AssumptionCheck = (
+  text,
+  { startOffset, endOffset },
+) => {
+  const word = text.slice(startOffset, endOffset);
+  WORD_BEFORE_SEPARATOR.lastIndex = endOffset;
+  if (!/^[A-Za-z]+$/u.test(word) || !WORD_BEFORE_SEPARATOR.test(text)) return null;
+
+  const lower = word.toLowerCase();
+  if (
+    RESERVED_WORD.test(word) ||
+    isLiteralTypo(lower, "true") ||
+    isLiteralTypo(lower, "false") ||
+    isLiteralTypo(lower, "null")
+  ) {
+    return null;
+  }
+  return { kind: "string", written: `"${word}"` };
 };

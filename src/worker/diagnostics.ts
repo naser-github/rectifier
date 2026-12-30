@@ -213,6 +213,11 @@ const ERROR_TEXTS: Readonly<Record<ManualProblem | RepairableProblem, ErrorText>
     "Use straight double quotes here.",
     "JSON does not take curly quotes or backticks around names and text.",
   ),
+  "plain-property-word": text(
+    "invalid-symbol",
+    ({ word }) => `The word "${word ?? ""}" may be text.`,
+    "If this word is text, put it in double quotes.",
+  ),
   "python-word": text(
     "invalid-symbol",
     ({ word }) => `JSON writes this as ${PYTHON_WORDS.get(word ?? "") ?? ""}.`,

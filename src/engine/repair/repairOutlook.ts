@@ -3,11 +3,14 @@
  * button and the error list both need it, and finding it takes seconds for 10 MB, so
  * each part is found once, when it is first needed.
  */
+import { MAX_DIAGNOSTICS } from "../../domain/diagnostics";
 import type { RepairAssumptionKind } from "../../domain/repair";
 import type { AssumedInput } from "./likelySearch";
 import { assumesOnlyOuterPair, findAssumedInput } from "./likelySearch";
 import type { RepairLimitBreach } from "./limits";
 import { findRepairLimitBreach } from "./limits";
+import type { PlainWordRange } from "./plainPropertyWords";
+import { findPlainPropertyWords } from "./plainPropertyWords";
 import type { SyntaxRepairRuleId } from "./rules";
 import { canReadAsItIs, outlineRepair } from "./rules";
 
@@ -18,6 +21,11 @@ export type RepairVerdict =
       readonly kind: "likely";
       readonly ruleId: RepairAssumptionKind;
       readonly assumed: AssumedInput;
+    }
+  | {
+      readonly kind: "plain-property-words";
+      readonly ruleId: "plain-property-word";
+      readonly words: readonly PlainWordRange[];
     }
   /** A meaning cannot be offered, so that no other one is certain to be the only one. */
   | { readonly kind: "blocked" }
@@ -34,8 +42,25 @@ const once = <T>(find: () => T): (() => T) => {
 };
 
 export const createRepairOutlook = (input: string): RepairOutlook => {
-  const breach = once(() => findRepairLimitBreach(input));
-  return { breach, verdict: once(() => judge(input, breach() !== null)) };
+  const words = once(() => findPlainPropertyWords(input, MAX_DIAGNOSTICS));
+  const breach = once(() => {
+    const found = words();
+    if (found?.kind === "found") return null;
+    return found?.breach ?? findRepairLimitBreach(input);
+  });
+  const verdict = once((): RepairVerdict => {
+    const found = words();
+    if (found?.kind === "over-limit") return { kind: "none" };
+    if (found?.kind === "found") {
+      return {
+        kind: "plain-property-words",
+        ruleId: "plain-property-word",
+        words: found.words,
+      };
+    }
+    return judge(input, breach() !== null);
+  });
+  return { breach, verdict };
 };
 
 const judge = (input: string, isOverLimit: boolean): RepairVerdict => {

@@ -98,14 +98,14 @@ export const repairCases = {
       input: "{'jhon'}",
     },
     {
-      description: "Unknown bare value cannot be guessed.",
+      description: "An unquoted value with multiple words requires manual editing.",
       expected: {
         kind: "manual",
         reason:
           "Unknown bare values require user editing because repair would invent or change data.",
       },
       id: "unknown-bare-value",
-      input: '{ "name": John }',
+      input: '{ "name": John Smith }',
     },
     {
       description: "Adjacent top-level values have no reliable target structure.",

@@ -55,6 +55,7 @@ import {
 } from "./sourceReader";
 import { hasOuterStructure, isOuterEdit, splitAssumptions } from "./outerAssumption";
 import { hasOnlyListedStructure, isStructureEdit } from "./structureChanges";
+import { verifyPlainPropertyWords } from "./verifyPlainPropertyWords";
 
 type Rejection =
   | "assumption-does-not-fit"
@@ -103,6 +104,11 @@ const judge = (
     return reject("edits-do-not-match-candidate");
   }
   if (!isStrictJson(repairedText)) return reject("candidate-is-not-strict-json");
+  if (assumptions[0]?.kind === "plain-property-word") {
+    return verifyPlainPropertyWords(originalText, repairedText, edits, assumptions)
+      ? { keeps: "exact-source" }
+      : reject("assumption-does-not-fit");
+  }
   if (
     assumptions.some(({ kind }) => kind === "comment") &&
     edits.some(({ replacement }) => /[\]}]/u.test(replacement))

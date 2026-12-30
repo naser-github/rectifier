@@ -1,13 +1,15 @@
 # Two more likely repairs
 
 Status: reviewed by Codex once (`REVIEW.md`), approved by the user on 2026-12-29 for all steps.
+**Section A is not built.** It failed three safety reviews, and the user dropped it on 2026-12-30.
+Inputs such as `{"age:" 30}` stay manual. Only section B is built.
 Builds on `docs/features/repair-rules/PLAN.md` (finished).
 
 Both repairs are **likely**, never safe: the preview names the assumption and the user must accept it.
 Both are deliberately narrow: **the new repair must be the only thing wrong with the input.** An input
 that also needs any other change stays as it is today.
 
-## A. One colon or comma typed inside the quotes
+## A. One colon or comma typed inside the quotes (not built)
 
 | Input | Choice 1 (move the sign out) | Choice 2 (keep the text, add a sign) |
 | --- | --- | --- |
@@ -51,11 +53,11 @@ also get a UI review (`doc/agent-workflow.md`, repair-sensitive UI task).
    that B replaces the `{"a":John}` part of rule R6; case 17 in
    `docs/features/repair-rules/CASES.md` (24 safe, 13 likely, 23 manual); extend the reporting
    exception of `AGENTS.md` 14.1 to this plan.
-2. **Repair A.** Failing tests first, including every "manual" input above and forged repairs.
+2. **Repair A.** Dropped, see above. Failing tests first, including every "manual" input above and forged repairs.
 3. **Repair B.** The same, including every refused word, `{a:b}`, `{"a"=John}`, `{"a":John` and
    `{"a":John<line break>"Smith"}`.
-4. **Final checks.** Random tests with both mistakes, all commands of `AGENTS.md` 15, a separate
-   review that tries to break both repairs. Report in
+4. **Final checks.** Random tests with the mistake of B, all commands of `AGENTS.md` 15, a separate
+   review that tries to break repair B. Report in
    `doc/execution-reports/repair-rules/phase-4.md`.
 
 Each engine step includes, in the same commit:

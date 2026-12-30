@@ -20,12 +20,13 @@ const KINDS = Object.keys({
   "missing-line-quote": true,
   "missing-name-quote": true,
   "missing-outer-braces": true,
+  "plain-property-word": true,
   "python-word": true,
 } satisfies Record<RepairAssumptionKind, true>) as readonly RepairAssumptionKind[];
 
 describe("the real assumption checks", () => {
   it.each(KINDS.filter((kind) => ASSUMPTION_CHECKS[kind] === undefined))(
-    "reject %s, which is only about the whole input",
+    "reject %s without the required document context",
     (kind) => {
       const edits = [change(1, 5, "true", kind)];
       expect(

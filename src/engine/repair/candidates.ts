@@ -7,6 +7,7 @@ import { applySyntaxEdits } from "./applyCandidate";
 import { isSameDocument } from "./fingerprint";
 import { assumesOnlyOuterPair, searchLikelyRepairs } from "./likelySearch";
 import { MAX_MEANINGS } from "./meanings";
+import type { PlainWordRange } from "./plainPropertyWords";
 import type { SyntaxRepairCandidate } from "./rules";
 import { outlineRepair, searchSyntaxRepairs } from "./rules";
 import { verifyRepairCandidate } from "./verifyCandidate";
@@ -20,18 +21,13 @@ export interface VerifiedRepairSearch {
 const NO_ASSUMPTIONS: readonly RepairAssumption[] = [];
 
 /**
- * The safe repairs first, then the likely ones. The likely search always runs: a
- * safe repair is only safe when no likely rule gives the input another meaning.
+ * A strict plain-word reading gets its own verification. For other inputs the
+ * safe search runs first, then the likely search checks for other meanings.
  */
 export const generateVerifiedRepairCandidates = (
   input: string,
+  plainWords?: readonly PlainWordRange[],
 ): VerifiedRepairSearch => {
-  const search = searchSyntaxRepairs(input);
-
-  if (search.kind === "too-many") {
-    return { candidates: [], meanings: "too-many" };
-  }
-
   const candidates: RepairCandidate[] = [];
   const seenRepairedText = new Set<string>();
   let meanings = 0;
@@ -63,6 +59,27 @@ export const generateVerifiedRepairCandidates = (
       ...(warning !== undefined && { warning }),
     });
   };
+
+  // The strict word scan proved that quoting the words is the only fix needed.
+  if (plainWords !== undefined) {
+    const kind = "plain-property-word";
+    const assumptions = plainWords.map(
+      (range): RepairAssumption => ({ ...range, kind }),
+    );
+    const kinds = [kind] as const;
+    const edits = plainWords.map(({ startOffset, endOffset }) => ({
+      endOffset,
+      kinds,
+      replacement: `"${input.slice(startOffset, endOffset)}"`,
+      startOffset,
+      type: "replace" as const,
+    }));
+    add(kind, applySyntaxEdits(input, edits), { edits, summary: "" }, assumptions);
+    return { candidates: candidates.map(describeAlone), meanings };
+  }
+
+  const search = searchSyntaxRepairs(input);
+  if (search.kind === "too-many") return { candidates: [], meanings: "too-many" };
 
   for (const draft of search.kind === "found" ? search.candidates : []) {
     const repairedText = applySyntaxEdits(input, draft.edits);

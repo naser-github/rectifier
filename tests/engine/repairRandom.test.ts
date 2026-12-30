@@ -447,6 +447,7 @@ const ALLOWED_EDITS: Readonly<
   "other-quote-delimiters": [["[\\u2018-\\u201f`]", '"']],
   "pair-to-array": [["", "[[\\],]"]],
   "pair-to-object": [["", "[{:}]"]],
+  "plain-property-word": [["(?<word>[A-Za-z]+)", '"\\k<word>"']],
   "python-word": [
     ["True", "true"],
     ["False", "false"],

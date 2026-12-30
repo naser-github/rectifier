@@ -4,6 +4,7 @@ import type { BrowserContext } from "@playwright/test";
 import type { Page } from "@playwright/test";
 import { generateSmallObjectArray } from "../tests/fixtures/createLargeJson";
 import { MEMORY_INPUTS } from "../tests/fixtures/memoryInputs";
+import { PLAIN_WORD_SPEED_INPUTS } from "../tests/fixtures/ruleInputs";
 
 test.describe("Large file and responsiveness", () => {
   // Generate deterministic large JSON in Node before the test
@@ -402,6 +403,13 @@ test.describe("Large file and responsiveness", () => {
   });
 
   for (const { build, dialog: title, error, last, name } of [
+    ...Object.entries(PLAIN_WORD_SPEED_INPUTS).map(([name, { create }]) => ({
+      build: () => create(10 * 1024 * 1024),
+      dialog: "Review likely repair",
+      error: /the word "John" may be text/i,
+      last: undefined,
+      name,
+    })),
     {
       build: MEMORY_INPUTS["many assumptions"],
       dialog: "Review likely repair",

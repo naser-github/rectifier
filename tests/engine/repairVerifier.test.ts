@@ -52,6 +52,7 @@ const ASSUMPTION_KINDS = Object.keys({
   "missing-line-quote": true,
   "missing-name-quote": true,
   "missing-outer-braces": true,
+  "plain-property-word": true,
   "python-word": true,
 } satisfies Record<RepairAssumptionKind, true>) as readonly RepairAssumptionKind[];
 

@@ -53,6 +53,8 @@ export type RepairAssumptionKind =
   | "missing-name-quote"
   /** Properties without braces belong to one object. */
   | "missing-outer-braces"
+  /** An unquoted property value is text. */
+  | "plain-property-word"
   /** `True` means `true`. */
   | "python-word";
 

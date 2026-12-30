@@ -21,6 +21,7 @@ const ASSUMPTION_TEXTS: Readonly<Record<RepairAssumptionKind, string>> = {
   "missing-name-quote":
     "This property name ends before the colon. Spaces before the colon are not part of it.",
   "missing-outer-braces": "These properties belong to one object.",
+  "plain-property-word": "This word is text.",
   "python-word": "This word means the JSON value below.",
 };
 

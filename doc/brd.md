@@ -162,9 +162,10 @@ Likely repair:
   hide a property.
 - A line break inside text is a likely repair, because the text may have lost
   its quotes. When both readings work, the user chooses.
-- Two further likely repairs are planned in PRD 8.5 order: a colon or comma
-  inside quotes with two verified choices, then a plain word property value
-  read as text. Each is limited to input needing no other change.
+- A plain word as a property value may be read as text under PRD 8.5. Quoting
+  the words must be the only change needed, and the resulting document must have
+  unique property names within every object.
+- The repair for a colon or comma typed inside quotes is not built.
 
 Limits of every repair:
 

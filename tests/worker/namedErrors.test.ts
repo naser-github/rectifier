@@ -238,7 +238,7 @@ describe("property names without quotes", () => {
   });
 
   it("does not take a value or a word without a colon for a name", () => {
-    expect(certain('{"a":John}')).toEqual([["This word is not a JSON value.", 1, 6]]);
+    expect(certain('{"a":John}')).toEqual([['The word "John" may be text.', 1, 6]]);
     expect(certain("{a b:1}")).toEqual([["This word is not a JSON value.", 1, 2]]);
   });
 });
