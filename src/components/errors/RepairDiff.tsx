@@ -15,7 +15,7 @@ import {
 
 const LISTED_CHANGES = 20;
 const LISTED_TEXT_LENGTH = 20;
-const MARK = "bg-red-accent/15 text-red-accent";
+const MARK = "bg-red-accent/10 text-red-accent";
 const FOCUS_MARK = "ring-2 ring-black";
 
 export function Segment({ segment }: { readonly segment: DiffSegment }): ReactNode {

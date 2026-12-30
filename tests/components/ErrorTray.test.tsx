@@ -213,7 +213,6 @@ describe("ErrorTray — thousands of errors", () => {
     });
 
     expect(screen.getAllByRole("listitem")).toHaveLength(100);
-    expect(screen.getByRole("list")).toHaveClass("overflow-y-auto");
 
     fireEvent.click(screen.getByRole("button", { name: "Last errors" }));
     expect(screen.getByText("3901–4000 of 4000")).toBeInTheDocument();

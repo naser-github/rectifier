@@ -18,7 +18,7 @@ export function Header({ onClearSaved }: HeaderProps): ReactNode {
           <span className="grid size-8 place-items-center rounded-[5px] bg-red-accent font-code text-xs font-black text-white">
             {"{ }"}
           </span>
-          <span className="text-lg font-extrabold">Rectifier</span>
+          <h1 className="text-lg font-extrabold">Rectifier</h1>
         </div>
         <button
           type="button"

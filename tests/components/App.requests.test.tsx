@@ -30,7 +30,7 @@ const resultTab = () => screen.getByRole("tab", { name: "Result" });
 describe("App action errors", () => {
   it("shows a failed conversion without any result", async () => {
     const { container } = await renderApp();
-    await upload(container, "[1,2]");
+    await upload(container, '[{"a":1},2]');
 
     await convertTo("CSV");
 
@@ -40,7 +40,7 @@ describe("App action errors", () => {
 
   it("keeps the earlier result and removes the error before the next answer", async () => {
     const { container } = await renderApp();
-    await upload(container, "[1,2]");
+    await upload(container, '[{"a":1},2]');
     await click("Minify");
 
     await convertTo("CSV");
@@ -55,7 +55,7 @@ describe("App action errors", () => {
 
   it.each(["typing", "Clear"])("removes the error at once on %s", async (change) => {
     const { container } = await renderApp();
-    await upload(container, "[1,2]");
+    await upload(container, '[{"a":1},2]');
     await convertTo("CSV");
     expect(screen.getByText(CSV_MESSAGE)).toBeInTheDocument();
 
@@ -77,7 +77,7 @@ describe("App on phones", () => {
 
   it("opens the Result tab and focuses it after a successful action", async () => {
     const { container } = await renderApp();
-    await upload(container, "[1,2]");
+    await upload(container, '[{"a":1},2]');
 
     await click("Minify");
 
@@ -87,7 +87,7 @@ describe("App on phones", () => {
 
   it("stays on the Input tab and shows the error beside the actions", async () => {
     const { container } = await renderApp();
-    await upload(container, "[1,2]");
+    await upload(container, '[{"a":1},2]');
 
     await convertTo("CSV");
 
@@ -98,7 +98,7 @@ describe("App on phones", () => {
 
   it("does not open Result for an answer to input that has changed", async () => {
     const { container } = await renderApp();
-    await upload(container, "[1,2]");
+    await upload(container, '[{"a":1},2]');
     FakeWorker.held = true;
     await click("Minify");
 
@@ -112,7 +112,7 @@ describe("App on phones", () => {
 describe.each(["typing", "Clear"])("App late answers after %s", (change) => {
   it.each(["success", "failure"])("ignores a late %s", async (outcome) => {
     const { container } = await renderApp();
-    await upload(container, "[1,2]");
+    await upload(container, '[{"a":1},2]');
     FakeWorker.held = true;
     if (outcome === "success") await click("Minify");
     else await convertTo("CSV");

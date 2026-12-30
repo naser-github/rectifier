@@ -42,7 +42,7 @@ export function RowIndent({
       className={`flex shrink-0 select-none items-start ${className}`}
     >
       {depth > MAX_INDENT_LEVEL && (
-        <span className="flex h-10 items-center pr-1 font-code text-[10px] text-muted lg:h-8">
+        <span className="flex h-10 items-center pr-1 font-code text-xs text-muted lg:h-8">
           <span className="sr-only">Level </span>
           {depth}
         </span>
@@ -65,7 +65,7 @@ export function RowToggle({
   readonly className: string;
   readonly onToggle: () => void;
 }): ReactNode {
-  if (row.kind === "value") return <span className="inline-block w-6" />;
+  if (row.kind === "value") return <span className="inline-block w-10 lg:w-6" />;
 
   const handleKeyDown = (event: KeyboardEvent<HTMLButtonElement>): void => {
     if (event.key !== "Enter" && event.key !== " ") return;
@@ -78,7 +78,7 @@ export function RowToggle({
       type="button"
       onClick={onToggle}
       onKeyDown={handleKeyDown}
-      className={`h-10 w-6 rounded-sm text-xs focus-visible:outline-2 focus-visible:outline-red-accent lg:h-8 ${className}`}
+      className={`h-10 w-10 rounded-sm text-xs focus-visible:outline-2 focus-visible:outline-red-accent lg:h-8 lg:w-6 ${className}`}
       aria-label={`${isCollapsed ? "Expand" : "Collapse"} ${rowName(row)}`}
       aria-expanded={!isCollapsed}
     >

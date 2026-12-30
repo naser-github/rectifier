@@ -240,15 +240,19 @@ The following prototype behaviors must not be copied:
   2. **Minify**
   3. **Convert**
   4. **Repair JSON**
-- Convert opens a small menu containing:
-  1. **Convert to YAML**
-  2. **Convert to XML**
-  3. **Convert to CSV**
-- Escape closes the Convert menu and returns focus to **Convert**. The menu
-  also closes when **Convert** becomes disabled.
+- Below them, a **Convert to** label has three direct buttons: **YAML**, **XML**
+  and **CSV**. **CSV** is disabled with a reason unless the JSON starts as an
+  object or as a list of objects.
+- The dock header shows one state line: Waiting for input, Checking, Stopped,
+  Ready, Repair available, Fix by hand or Repaired.
 - **Repair JSON** stays separated at the bottom of the Action dock.
-- **Repair JSON** uses the red accent when available.
-- The Action dock footer explains that validation runs automatically.
+- **Repair JSON** uses the red accent only when repair is the next step. When it
+  is disabled, or after an accepted repair, it looks like the other buttons.
+- **Ctrl+Enter** (**Cmd+Enter** on a Mac) runs Repair JSON when it is available,
+  else Beautify. Dialogs and the schema text keep their own keys.
+- On phones, a one-line bar above the actions names the number of errors and the
+  first line, with **Go to first error**.
+- The error list shows one row per error. The selected row shows the explanation.
 
 #### Result Panel
 

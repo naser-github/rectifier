@@ -58,7 +58,7 @@ describe("StatusTray after an accepted repair", () => {
     const view = render(tray([error(1)]));
 
     click("Show errors");
-    expect(screen.getByText("Fixed in Result")).toBeTruthy();
+    expect(screen.getAllByText("Fixed in Result")).not.toHaveLength(0);
     expect(screen.getByRole("button", { name: "Go to error" })).toBeTruthy();
     expect(
       screen.getByRole("button", { name: "Hide errors" }).getAttribute("aria-expanded"),

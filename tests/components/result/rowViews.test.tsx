@@ -32,9 +32,11 @@ describe.each(VIEWS)("%s view", (_, View) => {
   });
 
   it.each([
-    ['{"a":{"b":1,"c":2}}', "{…}"],
-    ['{"a":[1,2]}', "[…]"],
-  ])("collapses %s to %s and nothing else", (json, text) => {
+    ['{"a":{"b":1,"c":2}}', "{…}", "object · 2 keys"],
+    ['{"a":[1,2]}', "[…]", "array · 2 items"],
+  ])("collapses %s and nothing else", (json, short, summary) => {
+    // Object cards name what they hold; Tree rows show brackets.
+    const text = View === ObjectResultView ? summary : short;
     render(<View rows={rowsOf(json)} />);
 
     const nested = screen.getAllByRole("button", { name: /^Collapse / })[1];
@@ -42,7 +44,8 @@ describe.each(VIEWS)("%s view", (_, View) => {
     fireEvent.click(nested);
 
     expect(screen.getByText(text)).toHaveTextContent(text);
-    expect(screen.queryByText(/item/)).not.toBeInTheDocument();
+    // Only the root and "a" are left.
+    expect(screen.getAllByTestId("result-row")).toHaveLength(2);
   });
 
   it("uses taller rows on phones", () => {

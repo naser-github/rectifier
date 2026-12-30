@@ -11,14 +11,14 @@
 
 :root {
   --color-black: #000000;
-  --color-red: #ea4242;
+  --color-red: #c9302f;
   --color-paper: #f6f4f1;
   --color-white: #ffffff;
   --color-line: #6f6b65;
   --color-muted: #706d68;
   /* The same colours as channels, so that Tailwind can add an opacity. */
   --rgb-black: 0 0 0;
-  --rgb-red: 234 66 66;
+  --rgb-red: 201 48 47;
   --rgb-paper: 246 244 241;
   --rgb-white: 255 255 255;
   --rgb-line: 111 107 101;

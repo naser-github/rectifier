@@ -37,7 +37,7 @@ interface Repair {
   readonly onUseAsInput: () => void;
 }
 
-const BUTTON_CLASS = "min-h-10 shrink-0 text-[11px] font-extrabold lg:min-h-8";
+const BUTTON_CLASS = "min-h-10 shrink-0 text-xs font-extrabold lg:min-h-8";
 
 const countOf = (errors: readonly Diagnostic[]): string =>
   `${errors.length.toLocaleString("en-US")}${errors.length >= MAX_DIAGNOSTICS ? "+" : ""}`;
@@ -154,7 +154,7 @@ export function StatusTray({
           </span>
           <div className="min-w-0 flex-1">
             <p className="text-xs font-bold">{title}</p>
-            <p className="text-[11px] text-muted">{detail}</p>
+            <p className="text-xs text-muted">{detail}</p>
           </div>
           {goToError}
         </div>

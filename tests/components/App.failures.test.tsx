@@ -123,7 +123,7 @@ describe("worker crash while the input is checked", () => {
     expect(screen.queryByText("Checking JSON…")).not.toBeInTheDocument();
   });
 
-  it.each(["Beautify", "Minify", "Convert", "Repair JSON"])(
+  it.each(["Beautify", "Minify", "YAML", "Repair JSON"])(
     "gives the failure as the reason why %s is disabled",
     async (name) => {
       await crashDuringCheck();

@@ -14,6 +14,16 @@ import { TreeResultView } from "./TreeResultView";
 
 type ViewMode = "code" | "tree" | "object";
 
+const STATUS_LABELS: Readonly<Record<ResultDocument["action"], string>> = {
+  beautify: "Beautified",
+  minify: "Minified",
+  repair: "Repaired",
+  "convert-yaml": "YAML",
+  "convert-xml": "XML",
+  "convert-csv": "CSV",
+  "schema-check": "Schema checked",
+};
+
 const NO_RESULT_REASON = "Create a result first.";
 const JSON_ONLY_REASON = "Only JSON results have Tree and Object views.";
 const COPY_FAILED_MESSAGE = "Could not copy. Select the text and copy it yourself.";
@@ -59,6 +69,12 @@ export function ResultPanel({
     readonly result: ResultDocument;
     readonly resultError: string | null;
   } | null>(null);
+  // A new repair opens as text, where the change is easy to check.
+  const [seenGeneration, setSeenGeneration] = useState(documentGeneration);
+  if (seenGeneration !== documentGeneration) {
+    setSeenGeneration(documentGeneration);
+    if (result?.action === "repair") setViewMode("code");
+  }
   const closeToast = useCallback((): void => {
     setToast(null);
   }, []);
@@ -145,7 +161,7 @@ export function ResultPanel({
   return (
     <Panel
       title="Result"
-      {...(result ? { status: result.action } : {})}
+      {...(result ? { status: STATUS_LABELS[result.action] } : {})}
       className="h-full min-h-0"
       actions={
         <>
@@ -164,7 +180,7 @@ export function ResultPanel({
                       setViewMode(mode);
                     }}
                     className={cn(
-                      "min-h-10 min-w-10 rounded-sm border px-2 text-[11px] font-extrabold uppercase transition-colors lg:min-h-8",
+                      "min-h-10 min-w-10 rounded-sm border px-2 text-xs font-extrabold uppercase transition-colors lg:min-h-8",
                       isShown
                         ? "border-black bg-black text-white"
                         : "border-line bg-white text-muted hover:bg-paper hover:text-black",

@@ -21,6 +21,7 @@ import {
   type DiagnosticRepairState,
   type SourcePosition,
 } from "../../domain/diagnostics";
+import { cn } from "../../lib/cn";
 import { pageAt } from "../../lib/paging";
 import { PageButtons } from "../ui/PageButtons";
 
@@ -43,6 +44,14 @@ const REPAIR_STATUS: Readonly<Record<DiagnosticRepairState, string | null>> = {
   "not-applicable": null,
 };
 
+const SHORT_STATUS: Readonly<Record<DiagnosticRepairState, string | null>> = {
+  blocked: "Blocked",
+  eligible: "Safe fix",
+  likely: "Check fix",
+  manual: "By hand",
+  "not-applicable": null,
+};
+
 export function ErrorTray({
   diagnostics,
   onFocusLocation,
@@ -50,6 +59,8 @@ export function ErrorTray({
 }: ErrorTrayProps): ReactElement | null {
   const listId = useId();
   const [page, setPage] = useState(0);
+  // The row that shows its explanation, counted over all errors.
+  const [selected, setSelected] = useState(0);
   const confirmed = diagnostics.filter((d) => d.reliability === "confirmed");
 
   if (confirmed.length === 0) {
@@ -57,6 +68,7 @@ export function ErrorTray({
   }
 
   const shown = pageAt(confirmed.length, page);
+  const open = selected >= shown.start && selected < shown.end ? selected : shown.start;
   const rows = confirmed.slice(shown.start, shown.end);
 
   return (
@@ -76,7 +88,7 @@ export function ErrorTray({
         // A new page starts at its top.
         key={shown.index}
         role="list"
-        className="flex max-h-40 flex-col gap-1 overflow-y-auto p-1"
+        className="flex flex-col p-1"
         aria-label="Validation errors"
       >
         {rows.map((d, index) => {
@@ -88,8 +100,13 @@ export function ErrorTray({
                 type="button"
                 aria-label={`Error: ${d.message} Line ${String(d.position.line)}, Col ${String(d.position.column)}`}
                 aria-describedby={`${rowId}-explanation ${rowId}-status`}
-                className="flex w-full items-start gap-2 rounded px-2 py-1 text-left text-sm hover:bg-black/5"
+                aria-expanded={open === shown.start + index}
+                className={cn(
+                  "flex min-h-10 w-full items-start gap-2 rounded px-2 py-1 text-left text-sm hover:bg-black/5 lg:min-h-8",
+                  open === shown.start + index && "bg-black/5",
+                )}
                 onClick={() => {
+                  setSelected(shown.start + index);
                   onFocusLocation(d.position);
                 }}
               >
@@ -100,16 +117,25 @@ export function ErrorTray({
                 >
                   ✕
                 </span>
-                <span className="flex min-w-0 flex-col break-words">
-                  <span>{d.message}</span>
-                  <span className="text-xs text-muted">
-                    Line {d.position.line}, Col {d.position.column}
+                <span className="flex min-w-0 flex-1 flex-col break-words">
+                  <span className="flex flex-wrap items-baseline gap-x-3">
+                    <span className="min-w-0 [overflow-wrap:anywhere]">
+                      {d.message}
+                    </span>
+                    <span className="text-xs text-muted">
+                      Line {d.position.line}, Col {d.position.column}
+                    </span>
+                    <span className="ml-auto text-xs font-semibold">
+                      {sharedStatus ?? SHORT_STATUS[d.repairState]}
+                    </span>
                   </span>
-                  <span id={`${rowId}-explanation`} className="text-xs">
-                    {d.explanation}
-                  </span>
-                  <span id={`${rowId}-status`} className="text-xs font-semibold">
-                    {status}
+                  <span className={open === shown.start + index ? "text-xs" : "hidden"}>
+                    <span id={`${rowId}-explanation`} className="block">
+                      {d.explanation}
+                    </span>
+                    <span id={`${rowId}-status`} className="block font-semibold">
+                      {status}
+                    </span>
                   </span>
                 </span>
               </button>

@@ -162,7 +162,7 @@ describe("ResultPanel", () => {
   it("shows the result action as status", () => {
     r(<ResultPanel result={jsonResult} />);
 
-    expect(screen.getByText("beautify")).toBeInTheDocument();
+    expect(screen.getByText("Beautified")).toBeInTheDocument();
   });
 
   it("renders view mode buttons", () => {

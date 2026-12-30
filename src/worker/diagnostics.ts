@@ -22,6 +22,8 @@ import {
 interface Shown {
   readonly word?: string;
   readonly line: number;
+  /** The line of the last character before the error. */
+  readonly commaLine?: number;
 }
 
 interface ErrorText {
@@ -165,7 +167,10 @@ const ERROR_TEXTS: Readonly<Record<ManualProblem | RepairableProblem, ErrorText>
   ),
   "missing-comma": text(
     "missing-comma",
-    ({ line }) => `Missing comma at line ${String(line)}.`,
+    ({ line, commaLine = line }) =>
+      commaLine < line
+        ? `Missing comma at the end of line ${String(commaLine)}.`
+        : `Missing comma at line ${String(line)}.`,
     "A comma goes between two values or two properties.",
   ),
   "missing-line-quote": text(
@@ -373,8 +378,12 @@ const toDiagnostic = (
   positionOf: ReturnType<typeof createPositionFinder>,
 ): Diagnostic => {
   const position = { ...positionOf(offset), offset };
+  // The comma goes after the last character before the error, not at the error.
+  let before = offset - 1;
+  while (before >= 0 && " \t\r\n".includes(source[before] ?? "")) before -= 1;
   const shown: Shown = {
     line: position.line,
+    ...(before >= 0 && { commaLine: positionOf(before).line }),
     ...(shownStart !== undefined &&
       shownEnd !== undefined && { word: shownWord(source, shownStart, shownEnd) }),
   };

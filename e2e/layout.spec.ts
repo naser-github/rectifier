@@ -8,13 +8,21 @@ const DESKTOPS = [
   { width: 1440, height: 900 },
   { width: 1024, height: 768 },
 ];
-const ACTIONS = ["Beautify", "Minify", "Convert", "Repair JSON"];
+const ACTIONS = [
+  "Beautify",
+  "Minify",
+  "Convert to YAML",
+  "Convert to XML",
+  "Convert to CSV",
+  "Repair JSON",
+];
 const THREE_ERRORS = '{\n  "a": 1\n  "b": 2\n  "c": 3\n  "d": 4\n}';
 const ONE_ERROR = '{"name":"Alice" "active":true}';
 
 const tray = (page: Page) => page.getByRole("region", { name: "Validation status" });
 const tab = (page: Page, name: string) => page.getByRole("tab", { name });
-const action = (page: Page, name: string) => page.locator("button", { hasText: name });
+const action = (page: Page, name: string) =>
+  page.getByRole("button", { exact: true, name });
 
 const open = async (page: Page): Promise<void> => {
   await page.goto("/");
@@ -34,7 +42,6 @@ const upload = async (page: Page, text: string): Promise<void> => {
 };
 
 const convert = async (page: Page, format: string): Promise<void> => {
-  await action(page, "Convert").click();
   await page.getByRole("button", { name: `Convert to ${format}` }).click();
 };
 
@@ -149,19 +156,12 @@ for (const viewport of DESKTOPS) {
     }
   });
 
-  test(`Convert menu at ${size}`, async ({ page }) => {
+  test(`every conversion button at ${size}`, async ({ page }) => {
     await page.setViewportSize(viewport);
     await open(page);
 
-    await action(page, "Convert").click();
-
     for (const name of ACTIONS) {
       await expect(action(page, name).first(), name).toBeInViewport({ ratio: 1 });
-    }
-    for (const name of ["Convert to YAML", "Convert to CSV", "Cancel"]) {
-      await expect(page.getByRole("button", { name }), name).toBeInViewport({
-        ratio: 1,
-      });
     }
     expect(await unusableControls(page, 32)).toEqual([]);
   });
@@ -206,27 +206,6 @@ for (const viewport of SHORT_DESKTOPS) {
     await page.mouse.move(5, 5);
     await page.mouse.wheel(0, 2000);
     await expect(tray(page)).toBeInViewport({ ratio: 1 });
-  });
-}
-
-for (const viewport of SHORT_DESKTOPS) {
-  const size = `${String(viewport.width)}x${String(viewport.height)}`;
-
-  test(`the open Convert menu hides no action at ${size}`, async ({ page }) => {
-    await page.setViewportSize(viewport);
-    await open(page);
-
-    await action(page, "Convert").first().click();
-
-    // Read before anything scrolls the panel.
-    for (const name of ["Beautify", "Minify", "Convert"]) {
-      await expect(action(page, name).first(), name).toBeInViewport({ ratio: 1 });
-    }
-    for (const name of ["YAML", "XML", "CSV"]) {
-      const item = page.getByRole("button", { name: `Convert to ${name}` });
-      await item.click({ trial: true });
-    }
-    await page.getByRole("button", { name: "Cancel" }).click({ trial: true });
   });
 }
 
@@ -279,10 +258,8 @@ for (const viewport of PHONES) {
       expect(minify?.y).toBe(beautify?.y);
       expect(repair?.width).toBeGreaterThan((beautify?.width ?? 0) * 1.9);
 
-      await action(page, "Convert").click();
-      await expect(page.getByRole("button", { name: "Cancel" })).toBeInViewport({
-        ratio: 1,
-      });
+      await action(page, "Convert to CSV").scrollIntoViewIfNeeded();
+      await expect(action(page, "Convert to CSV")).toBeInViewport({ ratio: 1 });
       await expectNoSidewaysScroll(page);
       expect(await unusableControls(page, 40)).toEqual([]);
 
@@ -347,7 +324,7 @@ for (const viewport of PHONES) {
 
     test("a failed action shows its error beside the actions", async ({ page }) => {
       await open(page);
-      await upload(page, "[1,2]");
+      await upload(page, '[{"a":1},2]');
       await expect(tray(page)).toContainText("JSON is valid");
 
       await convert(page, "CSV");

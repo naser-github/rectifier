@@ -18,6 +18,7 @@ import { ResultPanel } from "../components/result/ResultPanel";
 import { SCHEMA_OPENER, SchemaDrawer } from "../components/schema/SchemaDrawer";
 import { InputPanel } from "../components/editor/InputPanel";
 import type { InputEditorHandle } from "../components/editor/InputEditor";
+import { Button } from "../components/ui/Button";
 import { Toast } from "../components/ui/Toast";
 import { TooltipProvider } from "../components/ui/Tooltip";
 import { useMediaQuery } from "../hooks/useMediaQuery";
@@ -194,9 +195,48 @@ function RectifierApp({ workerClient }: { readonly workerClient: WorkerClient })
     action();
   };
 
+  // Ctrl/Cmd+Enter runs the main action. Caught before the editor, which would
+  // add a line. Dialogs and the schema text keep their own keys.
+  const runMainAction = (): boolean => {
+    if (getActionEligibility(controller.state, "repair-json").enabled) {
+      repairFlow.startRepairAnalysis();
+      return true;
+    }
+    if (getActionEligibility(controller.state, "beautify").enabled) {
+      runAction(processing.beautify)();
+      return true;
+    }
+    return false;
+  };
+  const mainActionRef = useRef(runMainAction);
+  useEffect(() => {
+    mainActionRef.current = runMainAction;
+  });
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent): void => {
+      if (event.key !== "Enter" || !(event.ctrlKey || event.metaKey)) return;
+      if (event.repeat) return;
+      const { target } = event;
+      if (target instanceof Element && target.closest('[role="dialog"], textarea')) {
+        return;
+      }
+      if (document.querySelector('[aria-modal="true"]') !== null) return;
+      if (mainActionRef.current()) {
+        event.preventDefault();
+        event.stopPropagation();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown, true);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown, true);
+    };
+  }, []);
+
   const confirmedDiagnostics = controller.state.diagnostics.filter(
     (d) => d.reliability === "confirmed",
   );
+
+  const firstError = confirmedDiagnostics[0];
 
   const handleFocusLocation = useCallback((position: SourcePosition): void => {
     editorRef.current?.focusLocation(position);
@@ -296,6 +336,24 @@ function RectifierApp({ workerClient }: { readonly workerClient: WorkerClient })
                   <div
                     className={`${mobileTab === "input" ? "block" : "hidden"} h-full min-h-0 lg:block`}
                   >
+                    {/* On phones the error tray sits below the fold. */}
+                    {isNarrow && firstError !== undefined && !isRepaired && (
+                      <div className="mb-2 flex items-center justify-between gap-2 rounded-md border border-red-accent bg-white px-3 py-1">
+                        <p className="text-xs font-semibold">
+                          {confirmedDiagnostics.length.toLocaleString("en-US")} error
+                          {confirmedDiagnostics.length === 1 ? "" : "s"}, first on line{" "}
+                          {firstError.position.line}
+                        </p>
+                        <Button
+                          className="min-h-10 shrink-0 text-xs font-extrabold"
+                          onClick={() => {
+                            handleFocusLocation(firstError.position);
+                          }}
+                        >
+                          Go to first error
+                        </Button>
+                      </div>
+                    )}
                     <ActionDock
                       state={controller.state}
                       onBeautify={runAction(processing.beautify)}
@@ -305,6 +363,7 @@ function RectifierApp({ workerClient }: { readonly workerClient: WorkerClient })
                       onConvertToCsv={runAction(processing.convertToCsv)}
                       onRepair={repairFlow.startRepairAnalysis}
                       repairButtonRef={repairButtonRef}
+                      isRepaired={isRepaired}
                     />
                     {/* On phones a failed action is shown where the user is. */}
                     {isNarrow && resultError !== null && (

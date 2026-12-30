@@ -22,7 +22,8 @@ test("shows automatic validation diagnostics for broken JSON", async ({ page }) 
 /** Longer than the 1.5 s save delay. */
 const SAVE_WAIT_MS = 2_000;
 
-const button = (page: Page, name: string) => page.locator("button", { hasText: name });
+const button = (page: Page, name: string) =>
+  page.getByRole("button", { exact: true, name });
 const inputEditor = (page: Page) => page.locator(".cm-content").first();
 const resultEditor = (page: Page) => page.locator(".cm-content").nth(1);
 
@@ -30,7 +31,7 @@ test("enables the format actions on a first visit and after a reload", async ({
   page,
 }) => {
   await page.goto("/");
-  for (const name of ["Beautify", "Minify", "Convert"]) {
+  for (const name of ["Beautify", "Minify", "Convert to YAML"]) {
     await expect(button(page, name)).toBeEnabled();
   }
   await page.waitForTimeout(SAVE_WAIT_MS);
@@ -44,7 +45,6 @@ test("enables the format actions on a first visit and after a reload", async ({
 for (const format of ["YAML", "XML", "CSV"]) {
   test(`restores a ${format} result after a reload`, async ({ page }) => {
     await page.goto("/");
-    await button(page, "Convert").click();
     await button(page, `Convert to ${format}`).click();
     await expect(resultEditor(page)).toContainText("John");
     const shown = await resultEditor(page).innerText();

@@ -20,7 +20,7 @@ const WIDTHS = [
   { width: 1024, height: 768 },
   { width: 390, height: 844 },
 ];
-const ACTIONS = ["Beautify", "Minify", "Convert", "Repair JSON"];
+const ACTIONS = ["Beautify", "Minify", "Convert to YAML", "Repair JSON"];
 
 const box = async (locator: Locator) => {
   const found = await locator.boundingBox();
@@ -93,7 +93,7 @@ for (const viewport of WIDTHS) {
 
     if (isWide) {
       for (const name of ACTIONS) {
-        const action = page.locator("button", { hasText: name });
+        const action = page.getByRole("button", { exact: true, name });
         expect(await overlaps(action, drawer), name).toBe(false);
       }
       await expect(drawer).not.toHaveAttribute("aria-modal");
@@ -154,7 +154,7 @@ for (const viewport of WIDTHS) {
     await expect(page.locator(".cm-line").nth(2)).toHaveText('  #"b": 2');
 
     for (const name of ACTIONS) {
-      await bringUp(page.locator("button", { hasText: name }));
+      await bringUp(page.getByRole("button", { exact: true, name }));
     }
   });
 }

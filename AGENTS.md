@@ -295,7 +295,7 @@ Prefer design tokens over repeated raw colors:
 ```css
 :root {
   --color-black: #000000;
-  --color-red: #ea4242;
+  --color-red: #c9302f;
   --color-paper: #f6f4f1;
   --color-white: #ffffff;
 }

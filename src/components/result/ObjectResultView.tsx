@@ -1,12 +1,19 @@
 import { useRef, type ReactNode } from "react";
 import type { TreeRow } from "../../domain/tree";
 import { RowCapNotice, RowIndent, RowToggle, RowValue } from "./RowParts";
-import { collapsedText, rowKeyLabel, useTreeRows } from "./treeRows";
+import { rowKeyLabel, useTreeRows } from "./treeRows";
 import { cn } from "../../lib/cn";
 
 interface ObjectResultViewProps {
   readonly rows: readonly TreeRow[];
 }
+
+/** What a card holds, also while it is closed. */
+const containerSummary = ({ kind, childCount }: TreeRow): string => {
+  const noun = kind === "array" ? "item" : "key";
+  const count = childCount.toLocaleString("en-US");
+  return `${kind} \u00b7 ${count} ${noun}${childCount === 1 ? "" : "s"}`;
+};
 
 export function ObjectResultView({ rows }: ObjectResultViewProps): ReactNode {
   const parentRef = useRef<HTMLDivElement>(null);
@@ -48,39 +55,40 @@ export function ObjectResultView({ rows }: ObjectResultViewProps): ReactNode {
                   depth={row.depth}
                   className="[--indent:8px] lg:[--indent:20px]"
                 >
-                  <RowToggle
-                    row={row}
-                    isCollapsed={isCollapsed}
-                    symbol={isCollapsed ? "+" : "\u2212"}
-                    className="border border-line leading-none hover:bg-paper"
-                    onToggle={() => {
-                      view.toggle(item.index);
-                    }}
-                  />
+                  {null}
                 </RowIndent>
 
-                <div className="my-[7px] min-w-0 flex-1 whitespace-pre-wrap rounded-sm border border-line/30 bg-white px-2 py-1 text-xs leading-4 [overflow-wrap:anywhere] lg:my-[3px]">
-                  {rowKeyLabel(row) ? (
-                    <span className="mr-2 font-semibold text-muted">
-                      {rowKeyLabel(row)}
-                    </span>
-                  ) : null}
-                  <span className={cn(isContainer ? "text-muted" : "text-black")}>
-                    {isContainer ? (
-                      isCollapsed ? (
-                        collapsedText(row.kind)
+                <div className="my-[3px] flex min-w-0 flex-1 items-start gap-2 whitespace-pre-wrap rounded-sm border border-line/30 bg-white px-2 py-1 text-xs leading-4 [overflow-wrap:anywhere]">
+                  {isContainer && (
+                    <RowToggle
+                      row={row}
+                      isCollapsed={isCollapsed}
+                      symbol={isCollapsed ? "+" : "\u2212"}
+                      className="-my-1 shrink-0 border border-line/30 leading-none hover:bg-paper"
+                      onToggle={() => {
+                        view.toggle(item.index);
+                      }}
+                    />
+                  )}
+                  <span className={cn("min-w-0 flex-1", isContainer && "lg:py-1")}>
+                    {rowKeyLabel(row) ? (
+                      <span className="mr-2 font-semibold text-muted">
+                        {rowKeyLabel(row)}
+                      </span>
+                    ) : null}
+                    <span className={cn(isContainer ? "text-muted" : "text-black")}>
+                      {isContainer ? (
+                        containerSummary(row)
                       ) : (
-                        ""
-                      )
-                    ) : (
-                      <RowValue
-                        row={row}
-                        isExpanded={view.expanded.has(item.index)}
-                        onToggle={() => {
-                          view.toggleValue(item.index);
-                        }}
-                      />
-                    )}
+                        <RowValue
+                          row={row}
+                          isExpanded={view.expanded.has(item.index)}
+                          onToggle={() => {
+                            view.toggleValue(item.index);
+                          }}
+                        />
+                      )}
+                    </span>
                   </span>
                 </div>
               </div>

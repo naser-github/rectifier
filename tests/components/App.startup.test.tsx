@@ -116,7 +116,7 @@ describe("first visit and reload", () => {
     await waitFor(() => {
       expect(tray()).toHaveTextContent("JSON is valid");
     });
-    for (const name of ["Beautify", "Minify", "Convert"]) {
+    for (const name of ["Beautify", "Minify", "Convert to YAML"]) {
       expect(button(name)).toBeEnabled();
     }
   });

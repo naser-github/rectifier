@@ -50,7 +50,7 @@ describe("a missing closing quote after a property name", () => {
       [single, 1, 9],
     ]);
     expect(certain('{\n"a":1\n"name: "John"}')).toEqual([
-      ["Missing comma at line 3.", 3, 1],
+      ["Missing comma at the end of line 2.", 3, 1],
       [after("name"), 3, 1],
     ]);
   });
@@ -58,11 +58,11 @@ describe("a missing closing quote after a property name", () => {
   it("names every missing quote and comma of the user's example", () => {
     expect(certain(userExample)).toEqual([
       [after("name"), 2, 3],
-      ["Missing comma at line 4.", 4, 3],
+      ["Missing comma at the end of line 3.", 4, 3],
       [LINE_QUOTE, 6, 14],
-      ["Missing comma at line 8.", 8, 3],
+      ["Missing comma at the end of line 7.", 8, 3],
       [LINE_QUOTE, 9, 5],
-      ["Missing comma at line 10.", 10, 5],
+      ["Missing comma at the end of line 9.", 10, 5],
       [LINE_QUOTE, 10, 5],
     ]);
     expect(uncertainOffsets(userExample)).toEqual([]);
@@ -97,7 +97,7 @@ describe("text that runs over the end of its line", () => {
   it("names every such line, with the comma between them", () => {
     expect(certain('[\n  "editor\n  "viewer\n]')).toEqual([
       [LINE_QUOTE, 2, 3],
-      ["Missing comma at line 3.", 3, 3],
+      ["Missing comma at the end of line 2.", 3, 3],
       [LINE_QUOTE, 3, 3],
     ]);
   });
@@ -156,9 +156,9 @@ describe("what may be missing around all values", () => {
   it("points at the first name, and at the errors in the properties", () => {
     expect(certain('\n "a": 1\n "b": "x\n "c": True')).toEqual([
       [BRACES, 2, 2],
-      ["Missing comma at line 3.", 3, 2],
+      ["Missing comma at the end of line 2.", 3, 2],
       [LINE_QUOTE, 3, 7],
-      ["Missing comma at line 4.", 4, 2],
+      ["Missing comma at the end of line 3.", 4, 2],
       ["JSON writes this as true.", 4, 7],
     ]);
   });

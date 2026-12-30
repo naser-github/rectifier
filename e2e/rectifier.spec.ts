@@ -113,7 +113,6 @@ test.describe("Rectifier user flows", () => {
     await expect(page.getByText("JSON is valid")).toBeVisible({ timeout: 10000 });
 
     // Click Convert → Convert to CSV
-    await page.locator("button", { hasText: "Convert" }).click();
     await page.locator("button", { hasText: /csv/i }).click();
 
     // Result area should contain CSV row
@@ -314,7 +313,6 @@ test.describe("Result text on screen is the result", () => {
     await page.keyboard.press("Control+A");
     await page.keyboard.insertText(JSON.stringify([row]));
     await expect(page.getByText("JSON is valid")).toBeVisible({ timeout: 10000 });
-    await page.locator("button", { hasText: "Convert" }).click();
     await page.locator("button", { hasText: /csv/i }).click();
 
     // An edit at the end of the last record, far from the cells with breaks

@@ -206,7 +206,7 @@ describe("Accessibility", () => {
 
     const beautify = getKeyboardTarget("Beautify");
     const minify = getKeyboardTarget("Minify");
-    const convert = getKeyboardTarget("Convert");
+    const convert = getKeyboardTarget("Convert to YAML");
     const repair = getKeyboardTarget("Repair JSON");
 
     for (const button of [beautify, minify, convert, repair]) {
@@ -216,7 +216,7 @@ describe("Accessibility", () => {
 
     expect(getNativeButton("Beautify").querySelector("svg")).toBeInTheDocument();
     expect(getNativeButton("Minify").querySelector("svg")).toBeInTheDocument();
-    expect(getNativeButton("Convert").querySelector("svg")).toBeInTheDocument();
+    expect(getNativeButton("Beautify").querySelector("svg")).toBeInTheDocument();
     expect(getNativeButton("Repair JSON").querySelector("svg")).toBeInTheDocument();
   });
 

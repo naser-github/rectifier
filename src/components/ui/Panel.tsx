@@ -27,9 +27,9 @@ export function Panel({
         <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 border-b border-line px-3 py-1.5">
           {(title ?? status) && (
             <div>
-              {title && <span className="text-[13px] font-extrabold">{title}</span>}
+              {title && <h2 className="text-[13px] font-extrabold">{title}</h2>}
               {status && (
-                <p className="mt-0.5 text-[11px] font-semibold text-muted">{status}</p>
+                <p className="mt-0.5 text-xs font-semibold text-muted">{status}</p>
               )}
             </div>
           )}

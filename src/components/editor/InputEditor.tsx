@@ -76,10 +76,9 @@ import {
 const RED_ACCENT_VAR = "var(--color-red)";
 
 // Translucent red for the focused-error highlight. Derived from the
-// single red design token via color-mix (28% over transparent) so no raw hex is
-// duplicated and global.css stays untouched — matches the approved prototype's
-// selection background (rgba(234,66,66,.28)).
-const ERROR_SELECTION_BACKGROUND = `color-mix(in srgb, ${RED_ACCENT_VAR} 28%, transparent)`;
+// single red design token via color-mix (8% over transparent, so red text on it keeps 4.5:1) so no raw hex is
+// duplicated and global.css stays untouched.
+const ERROR_SELECTION_BACKGROUND = `color-mix(in srgb, ${RED_ACCENT_VAR} 8%, transparent)`;
 
 // CSS class applied to the .cm-editor element when the editor has errors.
 const ERROR_FOCUSED_CLASS = "cm-error-focused";

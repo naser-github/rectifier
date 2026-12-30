@@ -154,6 +154,5 @@ export async function click(name: string | RegExp): Promise<void> {
 }
 
 export async function convertTo(format: "YAML" | "XML" | "CSV"): Promise<void> {
-  await click(/^convert$/i);
   await click(`Convert to ${format}`);
 }

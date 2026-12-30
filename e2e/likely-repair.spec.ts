@@ -441,3 +441,27 @@ test("uses the repaired result as input, and Undo brings the text back", async (
   await expect(content).toContainText('"name: "John,');
   await expect(tray).toContainText("2 errors");
 });
+
+test("Ctrl+Enter runs the main action, and Repair turns plain once used", async ({
+  page,
+}) => {
+  await page.goto("/");
+  const content = page.locator(".cm-content").first();
+  const tray = page.getByRole("region", { name: "Validation status" });
+  await expect(tray).toContainText("JSON is valid");
+
+  // Valid JSON: the shortcut beautifies, and the editor gets no new line.
+  const before = await content.innerText();
+  await content.click();
+  await page.keyboard.press("Control+Enter");
+  await expect(page.locator(".cm-content")).toHaveCount(2);
+  expect(await content.innerText()).toBe(before);
+
+  await uploadAndRepair(page, '{\n  "name: "John,\n  "active": true\n}');
+  await page.getByRole("button", { name: "Accept likely repair" }).click();
+  await expect(tray).toContainText("Repaired.");
+  await page.mouse.move(0, 0);
+  await expect(
+    page.getByRole("button", { exact: true, name: "Repair JSON" }),
+  ).toHaveCSS("background-color", "rgb(255, 255, 255)");
+});

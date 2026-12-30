@@ -4,7 +4,7 @@ const resultEditor = (page: Page) => page.locator(".cm-content").nth(1);
 
 async function convert(page: Page, json: string, format: "XML" | "CSV") {
   await page.goto("/");
-  await expect(page.locator("button", { hasText: "Convert" })).toBeEnabled();
+  await expect(page.getByRole("button", { name: "Convert to YAML" })).toBeEnabled();
   await page
     .locator('input[type="file"]')
     .first()
@@ -15,8 +15,7 @@ async function convert(page: Page, json: string, format: "XML" | "CSV") {
     });
   await expect(page.locator(".cm-content").first()).toContainText("marker");
   await expect(page.getByText("JSON is valid")).toBeVisible();
-  await page.locator("button", { hasText: "Convert" }).click();
-  await page.locator("button", { hasText: `Convert to ${format}` }).click();
+  await page.getByRole("button", { name: `Convert to ${format}` }).click();
 }
 
 test("writes XML that the browser parses without an error", async ({ page }) => {

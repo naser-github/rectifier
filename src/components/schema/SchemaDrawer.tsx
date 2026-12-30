@@ -167,7 +167,7 @@ export function SchemaDrawer({
           onClick={(e) => {
             onToggle(e.currentTarget);
           }}
-          className="absolute right-0 top-[126px] z-20 flex h-[108px] w-[31px] items-center justify-center rounded-l-md border border-r-0 border-black bg-black text-[11px] font-extrabold uppercase tracking-widest text-white transition-all hover:w-9 hover:bg-red-accent"
+          className="absolute right-0 top-[126px] z-20 flex h-[108px] w-[31px] items-center justify-center rounded-l-md border border-r-0 border-black bg-black text-xs font-extrabold uppercase tracking-widest text-white transition-all hover:w-9 hover:bg-red-accent"
           style={{ writingMode: "vertical-rl" }}
         >
           Schema
@@ -198,7 +198,7 @@ export function SchemaDrawer({
           </div>
 
           <div className="min-h-0 flex-1 overflow-y-auto p-3">
-            <p className="mb-2.5 text-[11px] leading-relaxed text-muted">
+            <p className="mb-2.5 text-xs leading-relaxed text-muted">
               Paste optional rules. Schema checking needs valid JSON.
             </p>
 
@@ -211,7 +211,7 @@ export function SchemaDrawer({
               aria-label="Schema text"
               spellCheck={false}
               placeholder="Paste or upload a JSON Schema..."
-              className="block h-[310px] min-h-[240px] w-full resize-none rounded-md border border-line bg-white p-2.5 font-code text-xs leading-relaxed focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-accent"
+              className="placeholder:text-muted block h-[310px] min-h-[240px] w-full resize-none rounded-md border border-line bg-white p-2.5 font-code text-xs leading-relaxed focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-accent"
             />
 
             <input
@@ -264,7 +264,7 @@ export function SchemaDrawer({
             <div
               role="status"
               aria-label="Schema check result"
-              className="mt-3 space-y-1 break-words text-[11px] leading-relaxed"
+              className="mt-3 space-y-1 break-words text-xs leading-relaxed"
             >
               <p
                 className={cn(

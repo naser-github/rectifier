@@ -4,6 +4,7 @@ export type ActionId =
   | "beautify"
   | "minify"
   | "convert"
+  | "convert-csv"
   | "repair-json"
   | "schema-check";
 
@@ -28,6 +29,9 @@ export function getActionEligibility(
     case "minify":
     case "convert":
       return getFormatConversionEligibility(state);
+
+    case "convert-csv":
+      return getCsvEligibility(state);
 
     case "repair-json":
       return getRepairJsonEligibility(state);
@@ -62,6 +66,29 @@ function getFormatConversionEligibility(state: WorkspaceState): ActionEligibilit
   }
 
   return { enabled: true, reason: "" };
+}
+
+/**
+ * Looks only at how the valid JSON starts, so nothing is parsed here. A list that
+ * mixes objects with other values is still refused by the conversion itself.
+ */
+function getCsvEligibility(state: WorkspaceState): ActionEligibility {
+  const base = getFormatConversionEligibility(state);
+  if (!base.enabled) return base;
+
+  return /^\s*(\{|\[\s*\{)/.test(state.input)
+    ? base
+    : { enabled: false, reason: "CSV needs an object or a list of objects." };
+}
+
+/** The one line under "Actions" that says where the document stands. */
+export function getStateLabel(state: WorkspaceState, isRepaired: boolean): string {
+  if (!state.input) return "Waiting for input";
+  if (state.validationState === "failed") return "Stopped";
+  if (state.validationState !== "validated") return "Checking\u2026";
+  if (state.diagnostics.length === 0) return "Ready";
+  if (isRepaired) return "Repaired";
+  return state.eligibility?.isEligible ? "Repair available" : "Fix by hand";
 }
 
 function getRepairJsonEligibility(state: WorkspaceState): ActionEligibility {

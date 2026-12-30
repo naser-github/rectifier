@@ -1,6 +1,6 @@
 import "@testing-library/jest-dom/vitest";
 
-import { fireEvent, render, screen } from "@testing-library/react";
+import { render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 import { ActionDock } from "../../src/components/actions/ActionDock";
@@ -40,60 +40,42 @@ const dock = (state: WorkspaceState) => (
   </TooltipProvider>
 );
 
-const convert = () => screen.getByRole("button", { name: "Convert" });
-const yaml = () => screen.queryByRole("button", { name: "Convert to YAML" });
+const button = (name: string) => screen.getByRole("button", { name });
+const csvOf = (input: string) => ({ ...valid, input });
 
-describe("ActionDock Convert menu", () => {
-  it.each(["Convert", "Convert to XML"])(
-    "closes on Escape from %s and returns focus to Convert",
-    (from) => {
-      render(dock(valid));
-      fireEvent.click(convert());
-      expect(convert()).toHaveAttribute("aria-expanded", "true");
-      const target = screen.getByRole("button", { name: from });
-      target.focus();
-
-      fireEvent.keyDown(target, { key: "Escape" });
-
-      expect(yaml()).not.toBeInTheDocument();
-      expect(convert()).toHaveFocus();
-      expect(convert()).toHaveAttribute("aria-expanded", "false");
-    },
-  );
-
-  it("closes on Escape when nothing has focus", () => {
+describe("ActionDock conversions", () => {
+  it("offers three direct buttons", () => {
     render(dock(valid));
-    fireEvent.click(convert());
 
-    fireEvent.keyDown(document.body, { key: "Escape" });
-
-    expect(yaml()).not.toBeInTheDocument();
-    expect(convert()).toHaveFocus();
+    for (const format of ["YAML", "XML", "CSV"]) {
+      expect(button(`Convert to ${format}`)).toBeEnabled();
+    }
+    expect(screen.queryByRole("button", { name: "Convert" })).toBeNull();
   });
 
-  it("leaves Escape pressed elsewhere alone", () => {
-    render(
-      <>
-        <input aria-label="elsewhere" />
-        {dock(valid)}
-      </>,
-    );
-    fireEvent.click(convert());
+  it.each(['[{"a":1}]', ' \n [ \n {"a":1}]'])("offers CSV for %s", (input) => {
+    render(dock(csvOf(input)));
 
-    fireEvent.keyDown(screen.getByLabelText("elsewhere"), { key: "Escape" });
-
-    expect(yaml()).toBeInTheDocument();
+    expect(button("Convert to CSV")).toBeEnabled();
   });
 
-  it("closes when the input becomes invalid and stays closed", () => {
-    const view = render(dock(valid));
-    fireEvent.click(convert());
+  it.each(["[]", "[1]", '"text"', "12", "null"])("refuses CSV for %s", (input) => {
+    render(dock(csvOf(input)));
 
-    view.rerender(dock({ ...valid, diagnostics: [error] }));
-    expect(yaml()).not.toBeInTheDocument();
+    expect(button("Convert to CSV")).toHaveAttribute("aria-disabled", "true");
+    expect(button("Convert to YAML")).toBeEnabled();
+  });
+});
 
-    view.rerender(dock(valid));
-    expect(yaml()).not.toBeInTheDocument();
+describe("ActionDock state", () => {
+  it.each([
+    ["Waiting for input", INITIAL_WORKSPACE_STATE],
+    ["Ready", valid],
+    ["Fix by hand", { ...valid, diagnostics: [error] }],
+  ])("says %s", (label, state) => {
+    render(dock(state));
+
+    expect(screen.getByText(label)).toBeInTheDocument();
   });
 });
 
@@ -101,23 +83,16 @@ describe("ActionDock disabled actions", () => {
   it("exposes one button per disabled action", () => {
     render(dock(INITIAL_WORKSPACE_STATE));
 
-    for (const name of ["Beautify", "Minify", "Convert", "Repair JSON"]) {
+    for (const name of [
+      "Beautify",
+      "Minify",
+      "Convert to YAML",
+      "Convert to CSV",
+      "Repair JSON",
+    ]) {
       const controls = screen.getAllByRole("button", { name });
       expect(controls).toHaveLength(1);
       expect(controls[0]).toHaveAttribute("aria-disabled", "true");
     }
-  });
-});
-
-describe("ActionDock after a conversion is chosen", () => {
-  it.each(["YAML", "XML", "CSV"])("returns focus to Convert after %s", (format) => {
-    render(dock(valid));
-    fireEvent.click(convert());
-    const choice = screen.getByRole("button", { name: `Convert to ${format}` });
-    choice.focus();
-
-    fireEvent.click(choice);
-
-    expect(convert()).toHaveFocus();
   });
 });
