@@ -78,6 +78,7 @@ npx playwright test --headed
 | --- | --- | --- | --- |
 | Local, reloads on a change | `docker-compose.yml` | `make up` | `http://localhost:9001` |
 | Production, built files on nginx | `docker-compose.prod.yml` | `make prod` | `http://localhost:8080` |
+| orion server, behind Traefik | `docker-compose.orion.yml` | `make orion` | `https://rectifier.codyssey.xyz` |
 
 `make up` runs detached. The local container reads the project folder, so the page
 reloads when a file changes. Use `make logs` for the server output. After a change
@@ -93,6 +94,20 @@ docker compose -f docker-compose.prod.yml up -d --build
 ```
 
 Stop with `make down` or `make prod-down`. Run `make` to list all commands.
+
+### orion
+
+`nginx.conf` sets compression, cache and security headers for both production
+files. `docker-compose.orion.yml` publishes no server port: Traefik reaches the
+container over `orion-network`.
+
+First deploy, on orion:
+
+1. Cloudflare: add `A rectifier -> 130.110.111.202`, proxied.
+2. `git clone git@github.com:naser-github/rectifier.git /opt/apps/rectifier`
+3. `cd /opt/apps/rectifier && make orion`
+
+Update: `git pull --ff-only && make orion`.
 
 ## Project Structure
 

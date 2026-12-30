@@ -1,0 +1,25 @@
+# orion: the built files, served by nginx behind Traefik. No server port; Traefik reaches the
+# container over orion-network. Rules: server-infrastructure/hosts/orion/docs/joining-an-app.md
+name: rectifier
+
+services:
+  web:
+    container_name: rectifier-web
+    build:
+      context: .
+      target: runtime
+    restart: unless-stopped
+    networks:
+      - orion-network
+    labels:
+      traefik.enable: "true"
+      traefik.http.routers.rectifier-web.rule: Host(`rectifier.codyssey.xyz`)
+      traefik.http.routers.rectifier-web.entrypoints: websecure
+      traefik.http.routers.rectifier-web.tls: "true"
+      traefik.http.routers.rectifier-web.service: rectifier-web
+      traefik.http.services.rectifier-web.loadbalancer.server.port: "80"
+
+networks:
+  orion-network:
+    external: true
+    name: orion-network
