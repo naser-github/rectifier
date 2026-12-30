@@ -1,14 +1,19 @@
 // @vitest-environment node
 /** Random mistakes in random documents. The seeds are fixed, so a failure comes back. */
+import { isDeepStrictEqual } from "node:util";
 import { describe, expect, it } from "vitest";
 
 import type {
   RepairAnalysisResult,
+  RepairAssumption,
   RepairCandidate,
   SyntaxEdit,
   SyntaxEditKind,
 } from "../../src/domain/repair";
-import { analyzeJsonRepair } from "../../src/engine/repair/analyzeJson";
+import {
+  analyzeJsonRepair,
+  classifyRepairEligibility,
+} from "../../src/engine/repair/analyzeJson";
 import {
   createDocument,
   createRandom,
@@ -619,5 +624,265 @@ describe("mistakes that can collide", () => {
     console.log(`${String(CASES)} slips:`, offered);
     expect(wrong).toEqual([]);
     expect(offered.safe).toBeGreaterThan(1_000);
+  }, 120_000);
+});
+
+const PLAIN_LITERALS = ["true", "false", "null"];
+const NO_VALUE_WORDS = [
+  ...PLAIN_LITERALS,
+  "none",
+  "nil",
+  "undefined",
+  "nan",
+  "inf",
+  "infinity",
+];
+
+/** Lost, doubled, wrong or swapped letters: at most one of them between two words. */
+const isOneSlipAway = (word: string, literal: string): boolean => {
+  if (Math.abs(word.length - literal.length) > 1) return false;
+  let start = 0;
+  while (start < word.length && word[start] === literal[start]) start += 1;
+  const left = word.slice(start);
+  const right = literal.slice(start);
+  return (
+    left.slice(1) === right.slice(1) ||
+    left.slice(1) === right ||
+    left === right.slice(1) ||
+    left === right.charAt(1) + right.charAt(0) + right.slice(2)
+  );
+};
+
+/** The words that section B of the plan refuses, written down a second time. */
+const isRefusedWord = (word: string): boolean => {
+  const small = word.toLowerCase();
+  return (
+    NO_VALUE_WORDS.includes(small) ||
+    NO_VALUE_WORDS.some(
+      (first) =>
+        small.startsWith(first) && NO_VALUE_WORDS.includes(small.slice(first.length)),
+    ) ||
+    PLAIN_LITERALS.some((literal) => isOneSlipAway(small, literal))
+  );
+};
+
+const LETTERS = "abcdefghijklmnopqrstuvwxyz";
+
+const inAnyCapitals = (word: string, random: Random): string =>
+  Array.from(word, (char) => (random(3) === 0 ? char.toUpperCase() : char)).join("");
+
+/** One letter of the word lost, added, replaced or swapped with its neighbour. */
+const slipInWord = (word: string, random: Random): string => {
+  const at = random(word.length);
+  const letter = pick(random, Array.from(LETTERS));
+  const before = word.slice(0, at);
+  const after = word.slice(at);
+  return pick(random, [
+    before + after.slice(1),
+    before + letter + after,
+    word + letter,
+    before + letter + after.slice(1),
+    before + after.charAt(1) + after.charAt(0) + after.slice(2),
+  ]);
+};
+
+/** Names, words close to a literal, and letters in any order. */
+const createPlainWord = (random: Random): string => {
+  for (;;) {
+    const kind = random(3);
+    let word = pick(random, [
+      "John",
+      "active",
+      "yes",
+      "USD",
+      "x",
+      "trueish",
+      "falsely",
+    ]);
+    if (kind === 1) {
+      word = pick(random, NO_VALUE_WORDS);
+      for (let left = 2 + random(2); left > 0; left -= 1)
+        word = slipInWord(word, random);
+    }
+    if (kind === 2) {
+      word = Array.from({ length: 1 + random(12) }, () =>
+        pick(random, Array.from(LETTERS)),
+      ).join("");
+    }
+    word = inAnyCapitals(word, random);
+    if (word !== "" && !isRefusedWord(word)) return word;
+  }
+};
+
+const createRefusedWord = (random: Random): string => {
+  for (;;) {
+    const kind = random(3);
+    let word = pick(random, NO_VALUE_WORDS);
+    if (kind === 1) word += pick(random, NO_VALUE_WORDS);
+    if (kind === 2) word = slipInWord(pick(random, PLAIN_LITERALS), random);
+    word = inAnyCapitals(word, random);
+    // These six have a meaning of their own.
+    if (!["true", "false", "null", "True", "False", "None"].includes(word)) return word;
+  }
+};
+
+const isRepairOffered = (input: string): boolean =>
+  classifyRepairEligibility({ diagnosticCode: "json.missing-comma", input }).isEligible;
+
+const isScalar = ({ role }: JsonToken): boolean =>
+  role === "number" || role === "text" || role === "word";
+
+const hasNameTwice = (tokens: readonly JsonToken[]): boolean => {
+  const names = tokens
+    .filter(({ role }) => role === "name")
+    .map((token) => `${String(token.parent)} ${decode(token)}`);
+  return new Set(names).size < names.length;
+};
+
+/** A document in which one or more property values have lost both quotes. */
+const createPlainWordCase = (
+  random: Random,
+): { readonly tokens: JsonToken[]; readonly words: readonly JsonToken[] } => {
+  for (;;) {
+    const tokens = createDocument(random);
+    if (hasNameTwice(tokens)) continue;
+    const values = Array.from(tokens.keys()).filter((index) => {
+      const token = tokens[index];
+      return (
+        token !== undefined && isScalar(token) && tokens[index - 1]?.role === "colon"
+      );
+    });
+    if (values.length === 0) continue;
+    const always = pick(random, values);
+    const words: JsonToken[] = [];
+    for (const index of values) {
+      const value = tokens[index];
+      if (value === undefined || (index !== always && !isSome(random))) continue;
+      // Not a "word", which the mistakes take for a literal.
+      const word: JsonToken = {
+        ...value,
+        role: "text",
+        written: createPlainWord(random),
+      };
+      tokens[index] = word;
+      words.push(word);
+      const next = tokens[index + 1];
+      if (next !== undefined && isSome(random)) {
+        next.space = pick(random, [" ", "\t", "\n", " \r\n  "]);
+      }
+    }
+    return { tokens, words };
+  }
+};
+
+describe("plain words as property values", () => {
+  it.each([
+    ["John", false],
+    ["fal", false],
+    ["trueish", false],
+    ["flase", true],
+    ["NUL", true],
+    ["ttrue", true],
+    ["nulll", true],
+    ["tree", true],
+    ["noneNaN", true],
+  ])("knows if %s is refused", (word, is) => {
+    expect(isRefusedWord(word)).toBe(is);
+  });
+
+  it(`quotes the words and nothing else in ${String(CASES)} cases`, () => {
+    const random = createRandom(20_261_230);
+    const wrong: unknown[] = [];
+    let several = 0;
+
+    for (let count = 0; count < CASES; count += 1) {
+      const { tokens, words } = createPlainWordCase(random);
+      if (words.length > 1) several += 1;
+      const input = joinTokens(tokens);
+      const assumptions: RepairAssumption[] = [];
+      let at = 0;
+      for (const token of tokens) {
+        const startOffset = at + token.space.length;
+        at = startOffset + token.written.length;
+        if (words.includes(token)) {
+          assumptions.push({ endOffset: at, kind: "plain-property-word", startOffset });
+        }
+      }
+      for (const word of words) word.written = `"${word.written}"`;
+      const expected = joinTokens(tokens);
+
+      const analysis = analyzeJsonRepair(input);
+      const isGood =
+        isRepairOffered(input) &&
+        analysis.kind === "likely" &&
+        analysis.candidate.repairedText === expected &&
+        isDeepStrictEqual(analysis.candidate.assumptions, assumptions);
+      if (!isGood) wrong.push({ analysis, expected, input });
+    }
+
+    expect(wrong).toEqual([]);
+    expect(several).toBeGreaterThan(1_000);
+  }, 120_000);
+
+  it(`leaves a refused word to the user in ${String(CASES)} cases`, () => {
+    const random = createRandom(20_261_231);
+    const wrong: unknown[] = [];
+
+    for (let count = 0; count < CASES; count += 1) {
+      const { tokens, words } = createPlainWordCase(random);
+      pick(random, words).written = createRefusedWord(random);
+      const input = joinTokens(tokens);
+      const { kind } = analyzeJsonRepair(input);
+      if (kind !== "manual" || isRepairOffered(input)) {
+        wrong.push({ input, kind });
+      }
+    }
+
+    expect(wrong).toEqual([]);
+  }, 120_000);
+
+  it(`stays manual beside any other mistake in ${String(CASES)} cases`, () => {
+    const random = createRandom(20_270_101);
+    const others: Readonly<Record<string, Mistake>> = {
+      ...SAFE_MISTAKES,
+      ...LIKELY_MISTAKES,
+      ...STRUCTURE_MISTAKES,
+      ...LIKELY_STRUCTURE_MISTAKES,
+      "word in a list": inSome((token, _next, tokens) => {
+        if (!isScalar(token) || tokens[token.parent]?.written !== "[") return false;
+        token.written = createPlainWord(random);
+        return true;
+      }),
+      "name that comes back": (tokens) => {
+        const names = tokens.filter(({ role }) => role === "name");
+        const name = pick(random, names);
+        const other = names.find((one) => one !== name && one.parent === name.parent);
+        if (other === undefined) return 0;
+        other.written = name.written;
+        return 1;
+      },
+    };
+    const names = Object.keys(others).filter((name) => name !== "none");
+    const seen = new Map<string, number>();
+    const wrong: unknown[] = [];
+
+    for (let count = 0; count < CASES; count += 1) {
+      const name = pick(random, names);
+      let { tokens } = createPlainWordCase(random);
+      while ((others[name]?.(tokens, random) ?? 0) === 0) {
+        ({ tokens } = createPlainWordCase(random));
+      }
+      seen.set(name, (seen.get(name) ?? 0) + 1);
+      const input = joinTokens(tokens);
+      const { kind } = analyzeJsonRepair(input);
+      if (kind !== "manual" || isRepairOffered(input)) {
+        wrong.push({ input, kind, name });
+      }
+    }
+
+    expect(wrong).toEqual([]);
+    for (const name of names) {
+      expect([name, (seen.get(name) ?? 0) >= 100]).toEqual([name, true]);
+    }
   }, 120_000);
 });
