@@ -11,7 +11,8 @@ Plan: `docs/features/repair-likely-2/PLAN.md`. Dates: 2026-12-29 to 2026-12-30.
 | 4 final checks | this commit | Done, but see "Not run" |
 
 `{"a": John}` now has a likely repair to `{"a": "John"}`. `{"age:" 30}` stays manual. The code of step 2 is
-parked on the branch `wip/repair-inside-quotes`, commit `1edfcdc`, and is not for merging.
+parked on the branch `wip/repair-inside-quotes`, commit `1edfcdc`, and is not for merging. The user had the
+branch deleted after the work was merged to `main`.
 
 The 60 cases: 24 safe, 13 likely, 23 manual.
 
