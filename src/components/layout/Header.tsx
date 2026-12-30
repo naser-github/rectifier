@@ -86,8 +86,10 @@ export function Header({ onClearSaved }: HeaderProps): ReactNode {
         ) : (
           <p className="text-sm leading-relaxed text-muted">
             Rectifier saves the latest small workspace locally in this browser. Large
-            inputs are not auto-saved. No data is sent to a server. Clearing saved data
-            removes persisted work without clearing your currently open workspace.
+            inputs are not auto-saved. Your JSON is never sent to a server. The public
+            website counts page visits without cookies; nothing you paste or upload is
+            included. Clearing saved data removes persisted work without clearing your
+            currently open workspace.
           </p>
         )}
       </Dialog>

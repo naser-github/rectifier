@@ -8,6 +8,8 @@ services:
     build:
       context: .
       target: runtime
+      args:
+        UMAMI: "1"
     restart: unless-stopped
     networks:
       - orion-network

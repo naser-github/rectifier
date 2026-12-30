@@ -98,6 +98,8 @@ Rectifier is designed for:
 
 - JSON, schemas, repairs, and results stay inside the user's browser.
 - Rectifier must not send user data to a server.
+- The public website counts page views without cookies or custom events. JSON,
+  file names, and error text are never sent to analytics.
 
 ## 5. Main User Experience
 
@@ -1011,7 +1013,9 @@ users.
 ## 17. Privacy and Security Requirements
 
 - Rectifier has no backend requirement.
-- Rectifier does not upload JSON, schemas, or results.
+- Rectifier does not upload JSON, schemas, or results. Public website analytics
+  count page views only, without cookies or custom events, and never send JSON,
+  file names, or error text.
 - Rectifier does not execute code contained in user data.
 - Downloaded content is generated locally.
 - User content is treated as text and must not be inserted as executable HTML.

@@ -101,6 +101,10 @@ Stop with `make down` or `make prod-down`. Run `make` to list all commands.
 files. `docker-compose.orion.yml` publishes no server port: Traefik reaches the
 container over `orion-network`.
 
+Umami counts page visits. Renew the integrity value in `vite.config.ts` when
+Umami is upgraded, or counting stops while the app keeps working: `curl -fsS
+https://stats.codyssey.xyz/script.js | openssl dgst -sha384 -binary | openssl base64 -A`.
+
 First deploy, on orion:
 
 1. Cloudflare: add `A rectifier -> 130.110.111.202`, proxied.

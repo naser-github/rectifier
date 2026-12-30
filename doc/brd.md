@@ -260,6 +260,8 @@ Text view is not included.
 - Rectifier will be a fully client-side product.
 - All JSON processing and storage will work inside the user's browser.
 - Rectifier will not send the user's JSON outside the browser.
+- The public website counts page views without cookies or custom events. JSON,
+  file names, and error text are never sent to analytics.
 
 ## 8. User Experience Requirements
 
