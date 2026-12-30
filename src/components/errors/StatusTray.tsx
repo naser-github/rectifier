@@ -1,4 +1,5 @@
-import type { ReactNode } from "react";
+import { Check } from "lucide-react";
+import { useId, useState, type ReactNode } from "react";
 
 import {
   MAX_DIAGNOSTICS,
@@ -11,6 +12,7 @@ import {
 } from "../../domain/workspace";
 import { cn } from "../../lib/cn";
 import { Button } from "../ui/Button";
+import { DisabledReason } from "../ui/DisabledReason";
 import { ErrorTray } from "./ErrorTray";
 
 interface StatusTrayProps {
@@ -23,7 +25,22 @@ interface StatusTrayProps {
   readonly sizeError: string | null;
   readonly uploadError: string | null;
   readonly onFocusLocation: (position: SourcePosition) => void;
+  /** Set while the Result panel holds a repair of this input. */
+  readonly repair?: Repair | undefined;
 }
+
+interface Repair {
+  /** Changes with every new result, which folds the error list again. */
+  readonly id: number;
+  /** Why the result cannot become the input; empty when it can. */
+  readonly blockedReason: string;
+  readonly onUseAsInput: () => void;
+}
+
+const BUTTON_CLASS = "min-h-10 shrink-0 text-[11px] font-extrabold lg:min-h-8";
+
+const countOf = (errors: readonly Diagnostic[]): string =>
+  `${errors.length.toLocaleString("en-US")}${errors.length >= MAX_DIAGNOSTICS ? "+" : ""}`;
 
 interface Summary {
   readonly badge: string;
@@ -54,8 +71,7 @@ const summarize = ({
   }
   const [first] = errors;
   if (first !== undefined) {
-    const more = errors.length >= MAX_DIAGNOSTICS ? "+" : "";
-    const count = `${errors.length.toLocaleString("en-US")}${more}`;
+    const count = countOf(errors);
     const { line, column } = first.position;
     return {
       badge: count,
@@ -87,6 +103,7 @@ export function StatusTray({
   sizeError,
   uploadError,
   onFocusLocation,
+  repair,
 }: StatusTrayProps): ReactNode {
   const { badge, title, detail, isProblem } = summarize({
     hasInput,
@@ -94,6 +111,21 @@ export function StatusTray({
     errors,
   });
   const first = errors[0];
+  const listId = useId();
+  // The repair whose error list the user opened.
+  const [openedFor, setOpenedFor] = useState<number | null>(null);
+  const repaired = first === undefined ? undefined : repair;
+  const isListShown = repaired === undefined || openedFor === repaired.id;
+  const goToError = first !== undefined && (
+    <Button
+      className={BUTTON_CLASS}
+      onClick={() => {
+        onFocusLocation(first.position);
+      }}
+    >
+      Go to error
+    </Button>
+  );
 
   return (
     <section
@@ -102,36 +134,62 @@ export function StatusTray({
         "mx-3 mb-3 shrink-0 rounded-md border bg-white/75 px-[11px] py-[9px] lg:mx-5 lg:mb-[18px]",
         // 530px is the rest of the framed page with a usable workspace (App).
         "lg:max-h-[max(150px,calc(100dvh-530px))] lg:overflow-y-auto",
-        isProblem || sizeError !== null || uploadError !== null
+        (isProblem && repaired === undefined) ||
+          sizeError !== null ||
+          uploadError !== null
           ? "border-red-accent"
           : "border-line",
       )}
     >
-      <div className="flex items-center gap-[11px]">
-        <span
-          aria-hidden="true"
-          className={cn(
-            "grid h-8 min-w-8 shrink-0 place-items-center rounded-[5px] px-1 text-xs font-black text-white",
-            isProblem ? "bg-red-accent" : "bg-black",
-          )}
-        >
-          {badge}
-        </span>
-        <div className="min-w-0 flex-1">
-          <p className="text-xs font-bold">{title}</p>
-          <p className="text-[11px] text-muted">{detail}</p>
-        </div>
-        {first !== undefined && (
-          <Button
-            className="min-h-10 shrink-0 text-[11px] font-extrabold lg:min-h-8"
-            onClick={() => {
-              onFocusLocation(first.position);
-            }}
+      {repaired === undefined ? (
+        <div className="flex items-center gap-[11px]">
+          <span
+            aria-hidden="true"
+            className={cn(
+              "grid h-8 min-w-8 shrink-0 place-items-center rounded-[5px] px-1 text-xs font-black text-white",
+              isProblem ? "bg-red-accent" : "bg-black",
+            )}
           >
-            Go to error
-          </Button>
-        )}
-      </div>
+            {badge}
+          </span>
+          <div className="min-w-0 flex-1">
+            <p className="text-xs font-bold">{title}</p>
+            <p className="text-[11px] text-muted">{detail}</p>
+          </div>
+          {goToError}
+        </div>
+      ) : (
+        <div className="flex flex-wrap items-center gap-[11px]">
+          <Check size={18} aria-hidden="true" className="shrink-0" />
+          <p role="status" className="min-w-52 flex-1 text-xs">
+            <strong className="font-extrabold">Repaired.</strong> The fixed JSON is in
+            Result. Your input still has {countOf(errors)} error
+            {errors.length === 1 ? "" : "s"}.
+          </p>
+          <div className="flex flex-wrap items-center gap-2">
+            <DisabledReason reason={repaired.blockedReason}>
+              <Button
+                variant="primary"
+                className={BUTTON_CLASS}
+                disabled={repaired.blockedReason !== ""}
+                onClick={repaired.onUseAsInput}
+              >
+                Use as input
+              </Button>
+            </DisabledReason>
+            <Button
+              className={BUTTON_CLASS}
+              aria-expanded={isListShown}
+              aria-controls={listId}
+              onClick={() => {
+                setOpenedFor(isListShown ? null : repaired.id);
+              }}
+            >
+              {isListShown ? "Hide errors" : "Show errors"}
+            </Button>
+          </div>
+        </div>
+      )}
 
       {[uploadError, sizeError].map(
         (message) =>
@@ -146,16 +204,23 @@ export function StatusTray({
           ),
       )}
 
-      {first !== undefined && (
-        <div className="mt-2">
-          {hasUncertainErrors && (
-            <p className="mb-1 text-xs">
-              More errors may appear after you fix this one.
-            </p>
-          )}
-          <ErrorTray diagnostics={errors} onFocusLocation={onFocusLocation} />
-        </div>
-      )}
+      <div id={listId}>
+        {first !== undefined && isListShown && (
+          <div className="mt-2">
+            {repaired !== undefined && <div className="mb-1">{goToError}</div>}
+            {hasUncertainErrors && (
+              <p className="mb-1 text-xs">
+                More errors may appear after you fix this one.
+              </p>
+            )}
+            <ErrorTray
+              diagnostics={errors}
+              onFocusLocation={onFocusLocation}
+              {...(repaired && { status: "Fixed in Result" })}
+            />
+          </div>
+        )}
+      </div>
     </section>
   );
 }

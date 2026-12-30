@@ -13,6 +13,8 @@ interface InputPanelProps {
   readonly validationState: ValidationState;
   readonly isExample: boolean;
   readonly sizeError: string | null;
+  /** The Result panel holds a repair of this input. */
+  readonly isRepaired?: boolean;
   readonly editorRef?: React.RefObject<InputEditorHandle | null>;
   readonly onInputChange: (text: string) => void;
   readonly onOversizeInput?: () => void;
@@ -28,6 +30,7 @@ export function InputPanel({
   validationState,
   isExample,
   sizeError,
+  isRepaired = false,
   editorRef,
   onInputChange,
   onOversizeInput,
@@ -40,6 +43,7 @@ export function InputPanel({
     diagnostics,
     isExample,
     sizeError,
+    isRepaired,
   });
 
   return (
@@ -91,12 +95,14 @@ function getStatusText({
   diagnostics,
   isExample,
   sizeError,
+  isRepaired,
 }: {
   readonly input: string;
   readonly validationState: ValidationState;
   readonly diagnostics: readonly Diagnostic[];
   readonly isExample: boolean;
   readonly sizeError: string | null;
+  readonly isRepaired: boolean;
 }): string {
   if (sizeError !== null) {
     return "Input too large";
@@ -123,6 +129,7 @@ function getStatusText({
   ).length;
 
   if (confirmedCount > 0) {
+    if (isRepaired) return "Repaired in Result";
     return `${String(confirmedCount)} validation error${confirmedCount === 1 ? "" : "s"}`;
   }
 

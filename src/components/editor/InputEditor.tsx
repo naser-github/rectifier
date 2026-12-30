@@ -24,7 +24,12 @@
 
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from "react";
 
-import { defaultKeymap, history, historyKeymap } from "@codemirror/commands";
+import {
+  defaultKeymap,
+  history,
+  historyKeymap,
+  isolateHistory,
+} from "@codemirror/commands";
 import {
   Compartment,
   EditorState,
@@ -266,6 +271,8 @@ export interface InputEditorHandle {
   focusLocation(position: SourcePosition): void;
   /** Same, without a highlight: the caret goes exactly there, also at the end. */
   focusCaret(position: SourcePosition): void;
+  /** Replaces the whole document as one user edit, so Undo brings it back. */
+  replaceText(text: string): void;
 }
 
 // ---------------------------------------------------------------------------
@@ -420,6 +427,18 @@ export const InputEditor = forwardRef<InputEditorHandle, InputEditorProps>(
             scrollIntoView: true,
           });
           view.focus();
+        },
+        replaceText(text: string): void {
+          const view = viewRef.current;
+          if (view === null) return;
+
+          view.dispatch({
+            changes: { from: 0, to: view.state.doc.length, insert: text },
+            selection: { anchor: 0 },
+            annotations: isolateHistory.of("full"),
+            userEvent: "input.replace",
+            scrollIntoView: true,
+          });
         },
       }),
       [],

@@ -104,7 +104,8 @@ container over `orion-network`.
 First deploy, on orion:
 
 1. Cloudflare: add `A rectifier -> 130.110.111.202`, proxied.
-2. `git clone git@github.com:naser-github/rectifier.git /opt/apps/rectifier`
+2. `sudo install -d -o naser -g naser -m 755 /opt/apps/rectifier`, then
+   `git clone git@github.com:naser-github/rectifier.git /opt/apps/rectifier`
 3. `cd /opt/apps/rectifier && make orion`
 
 Update: `git pull --ff-only && make orion`.

@@ -418,3 +418,26 @@ for (const [width, height] of [
     });
   });
 }
+
+test("uses the repaired result as input, and Undo brings the text back", async ({
+  page,
+}) => {
+  await uploadAndRepair(page, '{\n  "name: "John,\n  "active": true\n}');
+  await page.getByRole("button", { name: "Accept likely repair" }).click();
+
+  const input = page.getByRole("region", { name: "Input JSON editor" });
+  const content = input.locator(".cm-content");
+  const tray = page.getByRole("region", { name: "Validation status" });
+  await expect(tray).toContainText("Repaired. The fixed JSON is in Result.");
+  await expect(page.getByText("Repaired in Result")).toBeVisible();
+  await expect(content).toContainText('"name: "John,');
+
+  await tray.getByRole("button", { name: "Use as input" }).click();
+  await expect(content).toContainText('"name": "John",');
+  await expect(tray).toContainText("JSON is valid");
+  await expect(content).toBeFocused();
+
+  await page.keyboard.press("Control+z");
+  await expect(content).toContainText('"name: "John,');
+  await expect(tray).toContainText("2 errors");
+});

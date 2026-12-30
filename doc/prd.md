@@ -50,7 +50,9 @@ Rectifier is designed for:
 ### 4.1 Original Input Is Protected
 
 - The left editor always contains the user's original JSON.
-- Product actions must not silently replace the original input.
+- Product actions must not silently replace the original input. The input changes
+  only when the user edits it, or clicks **Use as input** after a repair. Undo in
+  the input editor brings the original text back.
 - Repaired, formatted, or converted output appears in the result panel.
 
 ### 4.2 Automatic Validation
@@ -299,6 +301,17 @@ The following prototype behaviors must not be copied:
 - A refused upload or an input over the size limit shows as a red line inside
   the tray. A refused schema file also shows in the drawer while the drawer is a
   modal sheet and hides the tray.
+
+After the user accepts a repair, the tray folds into one calm block: **Repaired.
+The fixed JSON is in Result. Your input still has N errors.** It has two actions:
+
+- **Use as input** puts the result into the Input editor. It is disabled while the
+  edited result is invalid JSON.
+- **Show errors** opens the error list, where each error reads **Fixed in
+  Result**.
+
+The Input panel status reads **Repaired in Result**. An edit of the input brings
+the normal tray back.
 
 #### Repair Dialog
 
@@ -1035,7 +1048,8 @@ Rectifier v1 is accepted when:
 - Users can choose a reliable repair option or edit manually.
 - `{'jhon'}` requires manual editing and is never automatically repaired.
 - Unsupported repairs clearly explain why manual editing is required.
-- Original input stays unchanged after all result actions.
+- Original input stays unchanged after all result actions, until the user clicks
+  **Use as input**. Undo then restores it.
 - Valid JSON can be beautified and minified.
 - Valid JSON can be converted to YAML and XML.
 - Top-level objects and non-empty arrays of objects can be converted to CSV.

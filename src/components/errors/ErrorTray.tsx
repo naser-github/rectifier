@@ -30,6 +30,8 @@ export interface ErrorTrayProps {
   readonly diagnostics: readonly Diagnostic[];
   /** Called when the user activates an error item. */
   readonly onFocusLocation: (position: SourcePosition) => void;
+  /** Replaces the repair status of every error. */
+  readonly status?: string;
 }
 
 // Without the words "Repair JSON": only the action button may carry its name.
@@ -44,6 +46,7 @@ const REPAIR_STATUS: Readonly<Record<DiagnosticRepairState, string | null>> = {
 export function ErrorTray({
   diagnostics,
   onFocusLocation,
+  status: sharedStatus,
 }: ErrorTrayProps): ReactElement | null {
   const listId = useId();
   const [page, setPage] = useState(0);
@@ -78,7 +81,7 @@ export function ErrorTray({
       >
         {rows.map((d, index) => {
           const rowId = `${listId}-${String(shown.start + index)}`;
-          const status = REPAIR_STATUS[d.repairState];
+          const status = sharedStatus ?? REPAIR_STATUS[d.repairState];
           return (
             <li key={`${d.code}-${String(d.position.offset)}-${String(index)}`}>
               <button

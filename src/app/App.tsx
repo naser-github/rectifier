@@ -18,6 +18,7 @@ import { ResultPanel } from "../components/result/ResultPanel";
 import { SCHEMA_OPENER, SchemaDrawer } from "../components/schema/SchemaDrawer";
 import { InputPanel } from "../components/editor/InputPanel";
 import type { InputEditorHandle } from "../components/editor/InputEditor";
+import { Toast } from "../components/ui/Toast";
 import { TooltipProvider } from "../components/ui/Tooltip";
 import { useMediaQuery } from "../hooks/useMediaQuery";
 import { useProcessingActions } from "../hooks/useProcessingActions";
@@ -148,6 +149,23 @@ function RectifierApp({ workerClient }: { readonly workerClient: WorkerClient })
     controller.dispatch,
   );
 
+  // A new id restarts the toast when the input is replaced again.
+  const [replacedToast, setReplacedToast] = useState<number | null>(null);
+  const closeReplacedToast = useCallback((): void => {
+    setReplacedToast(null);
+  }, []);
+  const { result } = controller.state;
+  const isRepaired =
+    result?.action === "repair" &&
+    controller.state.diagnostics.some((d) => d.reliability === "confirmed");
+  const handleUseAsInput = (): void => {
+    if (result === null) return;
+    editorRef.current?.replaceText(result.text);
+    setReplacedToast((previous) => (previous ?? 0) + 1);
+    setMobileTab("input");
+    setFocusRequest({ target: "input", position: { offset: 0, line: 1, column: 1 } });
+  };
+
   const fileInputRef = useRef<HTMLInputElement>(null);
   // The button that opened the schema drawer; null while it is closed.
   const [schemaOpener, setSchemaOpener] = useState<HTMLElement | null>(null);
@@ -264,6 +282,7 @@ function RectifierApp({ workerClient }: { readonly workerClient: WorkerClient })
                       validationState={controller.state.validationState}
                       isExample={controller.state.isExample}
                       sizeError={controller.state.sizeError}
+                      isRepaired={isRepaired}
                       editorRef={editorRef}
                       onInputChange={controller.handleInputChange}
                       onOversizeInput={controller.handleInputRejected}
@@ -367,7 +386,25 @@ function RectifierApp({ workerClient }: { readonly workerClient: WorkerClient })
                 sizeError={controller.state.sizeError}
                 uploadError={controller.state.uploadError}
                 onFocusLocation={handleFocusLocation}
+                repair={
+                  isRepaired
+                    ? {
+                        id: resultGeneration,
+                        blockedReason: controller.state.isResultInvalid
+                          ? "The result is not valid JSON. Fix it first."
+                          : "",
+                        onUseAsInput: handleUseAsInput,
+                      }
+                    : undefined
+                }
               />
+              {replacedToast !== null && (
+                <Toast
+                  key={replacedToast}
+                  message="Input replaced. Undo in the input brings back your text."
+                  onClose={closeReplacedToast}
+                />
+              )}
             </div>
 
             <SchemaDrawer
